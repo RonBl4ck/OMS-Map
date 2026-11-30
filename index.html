@@ -21,11 +21,11 @@
     <script src="https://unpkg.com/papaparse@5.4.1/papaparse.min.js"></script>
 
     <link rel="stylesheet" href="assets/css/00-foundation.css?v=122a5600">
-    <link rel="stylesheet" href="assets/css/10-map.css?v=84b3b6f7">
+    <link rel="stylesheet" href="assets/css/10-map.css?v=b3d6e422">
     <link rel="stylesheet" href="assets/css/20-dashboard.css?v=6f8737c1">
-    <link rel="stylesheet" href="assets/css/30-responsive.css?v=4ea7206a">
+    <link rel="stylesheet" href="assets/css/30-responsive.css?v=844825ac">
     <link rel="stylesheet" href="assets/css/40-technicians.css?v=2edb63b4">
-    <link rel="stylesheet" href="assets/css/90-modern.css?v=38612cc7">
+    <link rel="stylesheet" href="assets/css/90-modern.css?v=fd1dfeab">
 </head>
 <body>
 
@@ -152,27 +152,33 @@
                 <div id="mapMultiEmpresa" class="custom-multiselect"><button type="button" class="multiselect-btn multiselect-btn--loading" disabled aria-busy="true">Empresa: —</button></div>
                 <div id="mapMultiFalla" class="custom-multiselect"><button type="button" class="multiselect-btn multiselect-btn--loading" disabled aria-busy="true">Falla: —</button></div>
                 <div id="mapMultiEstadoPluz" class="custom-multiselect" style="display: none;"><button type="button" class="multiselect-btn multiselect-btn--loading" disabled aria-busy="true">Estado (PLUZ): —</button></div>
+                <div id="mapMultiTecnicoPluz" class="custom-multiselect" style="display: none;"><button type="button" class="multiselect-btn multiselect-btn--loading" disabled aria-busy="true">Técnico: —</button></div>
                 <div id="mapMultiCapaSed" class="custom-multiselect" style="display: none;"><button type="button" class="multiselect-btn multiselect-btn--loading" disabled aria-busy="true">🗂️ Capa SED: —</button></div>
-                <label class="checkbox-filter-label map-filter-chip map-filter-chip--overdue" title="Filtrar por incidencias con 7 o más llamadas">
-                    <input type="checkbox" id="chk7LlamadasMap" data-requires-primary-data>
-                    <span>📞 ≥7 Llam.</span>
-                </label>
-                <label class="checkbox-filter-label map-filter-chip map-filter-chip--overdue" title="Filtrar por SEDs con más de 2 fallas en los últimos 7 días">
-                    <input type="checkbox" id="chkReincSedMap" data-requires-primary-data>
-                    <span>🚨 SED >2</span>
-                </label>
-                <label id="lblReincSuminMap" class="checkbox-filter-label map-filter-chip map-filter-chip--warning" title="Filtrar Suministros Reincidentes (≥2 fallas en la ventana configurada)">
-                    <input type="checkbox" id="chkReincSuminMap" data-requires-primary-data>
-                    <span>👤 S. Reincidentes</span>
-                </label>
-                <label id="lblImpSuminMap" class="checkbox-filter-label map-filter-chip map-filter-chip--overdue" style="display: none;" title="Filtrar Suministros Importantes (Exclusivo Perfil PLUZ)">
-                    <input type="checkbox" id="chkImpSuminMap" data-requires-primary-data>
-                    <span>🔴 S. Importantes</span>
-                </label>
-                <label id="lblCriticaMap" class="checkbox-filter-label map-filter-chip map-filter-chip--warning" title="Filtrar por SEDs más críticas y reincidentes (Top de Severidad)">
-                    <input type="checkbox" id="chkCriticaMap" data-requires-primary-data>
-                    <span>🚨 Top Críticas</span>
-                </label>
+                <div id="mapMultiFiltros" class="custom-multiselect map-criteria-dropdown">
+                    <button type="button" id="btnMapFiltros" class="multiselect-btn" aria-haspopup="true" aria-expanded="false" aria-controls="mapMultiFiltrosMenu" data-requires-primary-data>Filtros</button>
+                    <div id="mapMultiFiltrosMenu" class="multiselect-dropdown-menu map-criteria-menu" role="group" aria-label="Filtros adicionales del mapa">
+                        <label class="checkbox-filter-label map-filter-chip map-filter-chip--overdue map-criteria-item" title="Filtrar por incidencias con 7 o más llamadas">
+                            <input type="checkbox" id="chk7LlamadasMap" data-requires-primary-data>
+                            <span>📞 ≥7 Llam.</span>
+                        </label>
+                        <label class="checkbox-filter-label map-filter-chip map-filter-chip--overdue map-criteria-item" title="Filtrar por SEDs con más de 2 fallas en los últimos 7 días">
+                            <input type="checkbox" id="chkReincSedMap" data-requires-primary-data>
+                            <span>🚨 SED >2</span>
+                        </label>
+                        <label id="lblReincSuminMap" class="checkbox-filter-label map-filter-chip map-filter-chip--warning map-criteria-item" title="Filtrar Suministros Reincidentes (≥2 fallas en la ventana configurada)">
+                            <input type="checkbox" id="chkReincSuminMap" data-requires-primary-data>
+                            <span>👤 S. Reincidentes</span>
+                        </label>
+                        <label id="lblImpSuminMap" class="checkbox-filter-label map-filter-chip map-filter-chip--overdue map-criteria-item" style="display: none;" title="Filtrar Suministros Importantes (Exclusivo Perfil PLUZ)">
+                            <input type="checkbox" id="chkImpSuminMap" data-requires-primary-data>
+                            <span>🔴 S. Importantes</span>
+                        </label>
+                        <label id="lblCriticaMap" class="checkbox-filter-label map-filter-chip map-filter-chip--warning map-criteria-item" title="Filtrar por SEDs más críticas y reincidentes (Top de Severidad)">
+                            <input type="checkbox" id="chkCriticaMap" data-requires-primary-data>
+                            <span>🚨 Top Críticas</span>
+                        </label>
+                    </div>
+                </div>
                 <button class="btn-action-sm btn-reset" id="btnLimpiar" type="button" data-requires-primary-data>Limpiar</button>
             </div>
         </div>
@@ -720,6 +726,7 @@
                 <div id="closedFilterCompany" class="tech-control" title="Empresa"></div>
                 <div id="closedFilterTech" class="tech-control" title="Técnico"></div>
                 <div id="closedFilterZone" class="tech-control" title="Zona / SET"></div>
+                <div id="closedFilterFault" class="tech-control" title="Falla Real"></div>
                 <div id="closedFilterState" class="tech-control" title="Estado"></div>
                 <button id="btnResetClosedFilters" class="btn-action-sm btn-reset" type="button">Limpiar filtros</button>
             </div>
@@ -916,107 +923,176 @@
 
     <!-- MODAL DE SEGUIMIENTO Y REGISTRO DE SUPERVISIÓN PLUZ -->
     <div id="supervisorModalOverlay" class="tech-modal-overlay supervisor-slide-drawer" style="display: none;">
-        <div class="tech-detail-dialog" style="max-width: 620px;">
-            <div class="tech-detail-header" style="background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%); border-bottom: 2px solid var(--pluz-blue);">
+        <div class="tech-detail-dialog sup-modal-wide-dialog">
+            <div class="tech-detail-header" style="background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%); border-bottom: 2px solid var(--pluz-blue); padding: 11px 16px;">
                 <div>
                     <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                        <h3 style="margin: 0; font-size: 16px; font-weight: 800; color: #38bdf8; display: flex; align-items: center; gap: 6px;">
+                        <h3 style="margin: 0; font-size: 15px; font-weight: 800; color: #38bdf8; display: flex; align-items: center; gap: 6px;">
                             🛡️ Supervisión PLUZ — Ticket #<span id="supModalTicketNum">--</span>
                         </h3>
                         <span id="supModalBadgeEmpresa" class="tech-tag-badge tech-tag-empresa">--</span>
                         <span id="supModalBadgeEstadoOms" class="tech-tag-badge tech-tag-zona">--</span>
                         <button type="button" id="btnOpenCurrentInHistorialPluz" onclick="if(typeof openHistorialPluzForTicket==='function') { if(typeof closeSupervisorModal==='function') closeSupervisorModal(); openHistorialPluzForTicket(currentSupervisorTicket); }" style="background: rgba(56,189,248,0.2); color: #7dd3fc; border: 1px solid rgba(56,189,248,0.5); border-radius: 4px; padding: 2px 7px; font-size: 10px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;">📜 Ver en Historial Pluz</button>
                     </div>
-                    <p id="supModalSubtitle" style="margin: 4px 0 0; color: #94a3b8; font-size: 11px;">
+                    <p id="supModalSubtitle" style="margin: 3px 0 0; color: #94a3b8; font-size: 11px;">
                         SED: <b id="supModalSed">--</b> | Alimentador: <b id="supModalAlimentador">--</b> | Falla: <span id="supModalFalla">--</span>
                     </p>
                 </div>
                 <button id="btnCloseSupervisorModal" class="btn-close-modal" title="Cerrar (Esc)" type="button">✕</button>
             </div>
             
-            <div class="tech-detail-body" style="padding: 16px;">
-                <!-- HERO CARD: ÚLTIMA NOVEDAD REGISTRADA (Se muestra arriba cuando hay historial) -->
-                <div id="supHeroLatestContainer" style="display: none; margin-bottom: 14px;"></div>
+            <div class="tech-detail-body" style="padding: 12px 14px;">
+                <div class="sup-modal-two-col">
+                    <!-- COLUMNA IZQUIERDA: SEGUIMIENTO DEL TICKET + LÍNEA DE TIEMPO -->
+                    <div class="sup-col-ticket">
+                        <!-- Contenedor Hero preservado por compatibilidad (la última novedad se destaca en la Línea de Tiempo) -->
+                        <div id="supHeroLatestContainer" style="display: none;"></div>
 
-                <!-- Formulario para Registrar Nueva Novedad (2 Columnas: Operativo y Criticidad) -->
-                <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px; margin-bottom: 16px;">
-                    <h4 style="margin: 0 0 12px; font-size: 12px; font-weight: 700; color: #1e293b; text-transform: uppercase; letter-spacing: 0.5px; display: flex; align-items: center; gap: 6px;">
-                        ➕ Registrar Actualización de Supervisión
-                    </h4>
+                        <!-- Formulario compacto para Registrar Nueva Novedad -->
+                        <div class="sup-ticket-form-box">
+                            <h4 style="margin: 0 0 8px; font-size: 11.5px; font-weight: 700; color: #1e293b; text-transform: uppercase; letter-spacing: 0.4px; display: flex; align-items: center; gap: 6px;">
+                                ➕ Registrar Actualización de Supervisión
+                            </h4>
 
-                    <!-- BLOQUE 1: ESTADO OPERATIVO -->
-                    <div style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px 12px; margin-bottom: 12px;">
-                        <label style="font-size: 11px; font-weight: 700; color: #1e293b; display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
-                            <span>1️⃣ ESTADO OPERATIVO:</span>
-                            <span style="font-size: 10px; color: #64748b; font-weight: normal;">(Obligatorio u opcional según novedad)</span>
-                        </label>
-                        <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px;" id="supQuickOperativoChips">
-                            <button type="button" class="sup-chip-btn" data-val="PENDIENTE">⏳ PENDIENTE</button>
-                            <button type="button" class="sup-chip-btn" data-val="EN CAMINO">🚗 EN CAMINO</button>
-                            <button type="button" class="sup-chip-btn" data-val="EN EJECUCION">⚙️ EN EJECUCIÓN</button>
-                            <button type="button" class="sup-chip-btn" data-val="IMPEDIDO">⛔ IMPEDIDO</button>
-                            <button type="button" class="sup-chip-btn" data-val="DERIVADO">↗️ DERIVADO</button>
-                            <button type="button" class="sup-chip-btn" data-val="C. CAMPO" style="border-color: #10b981; color: #047857;">✅ C. CAMPO</button>
-                        </div>
-                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 6px;">
-                            <div>
-                                <label for="supInputJefeCuadrilla" style="font-size: 10px; font-weight: 700; color: #475569; display: flex; align-items: center; justify-content: space-between; margin-bottom: 3px;">
-                                    <span>JC:</span>
-                                    <button type="button" id="btnRefreshOperaLogJc" class="sup-jc-refresh-btn" title="Actualizar lista de JC desde OperaLog (BT)">🔄 OperaLog</button>
+                            <!-- BLOQUE 1: ESTADO OPERATIVO -->
+                            <div class="sup-form-subcard" style="border-color: #cbd5e1; margin-bottom: 8px;">
+                                <label style="font-size: 11px; font-weight: 700; color: #1e293b; display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px;">
+                                    <span>1️⃣ ESTADO OPERATIVO:</span>
+                                    <span style="font-size: 11px; color: #64748b; font-weight: normal;">(Obligatorio u opcional según novedad)</span>
                                 </label>
-                                <div class="sup-jc-combobox">
-                                    <input type="text" id="supInputJefeCuadrilla" autocomplete="off" placeholder="Buscar o escribir JC..." style="width: 100%; box-sizing: border-box; padding: 6px 10px; font-size: 11px; border: 1px solid #cbd5e1; border-radius: 4px; outline: none;">
-                                    <div id="supJcDropdown" class="sup-jc-dropdown" role="listbox" hidden></div>
+                                <div style="display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 6px;" id="supQuickOperativoChips">
+                                    <button type="button" class="sup-chip-btn" data-val="PENDIENTE">⏳ PENDIENTE</button>
+                                    <button type="button" class="sup-chip-btn" data-val="EN CAMINO">🚗 EN CAMINO</button>
+                                    <button type="button" class="sup-chip-btn" data-val="EN EJECUCION">⚙️ EN EJECUCIÓN</button>
+                                    <button type="button" class="sup-chip-btn" data-val="IMPEDIDO">⛔ IMPEDIDO</button>
+                                    <button type="button" class="sup-chip-btn" data-val="DERIVADO">↗️ DERIVADO</button>
+                                    <button type="button" class="sup-chip-btn" data-val="C. CAMPO" style="border-color: #10b981; color: #047857;">✅ C. CAMPO</button>
+                                </div>
+                                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 5px;">
+                                    <div>
+                                        <label for="supInputJefeCuadrilla" style="font-size: 11px; font-weight: 700; color: #475569; display: flex; align-items: center; justify-content: space-between; margin-bottom: 2px;">
+                                            <span>JC:</span>
+                                            <button type="button" id="btnRefreshOperaLogJc" class="sup-jc-refresh-btn" title="Actualizar lista de JC desde OperaLog (BT)">🔄 OperaLog</button>
+                                        </label>
+                                        <div class="sup-jc-combobox">
+                                            <input type="text" id="supInputJefeCuadrilla" autocomplete="off" placeholder="Buscar o escribir JC..." style="width: 100%; box-sizing: border-box; padding: 5px 8px; font-size: 11px; border: 1px solid #cbd5e1; border-radius: 4px; outline: none;">
+                                            <div id="supJcDropdown" class="sup-jc-dropdown" role="listbox" hidden></div>
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <label for="supInputFinEstimado" style="font-size: 11px; font-weight: 700; color: #b45309; display: block; margin-bottom: 2px;">⏱️ Fin Estimado (Fecha y Hora):</label>
+                                        <input type="datetime-local" id="supInputFinEstimado" style="width: 100%; box-sizing: border-box; padding: 4px 7px; font-size: 11px; border: 1px solid #fcd34d; border-radius: 4px; background: #fffdf5; outline: none; color: #1e293b;">
+                                    </div>
+                                </div>
+                                <div id="supJcContactCard" class="sup-jc-contact-card" style="display: none;"></div>
+                                <div style="margin-bottom: 5px;">
+                                    <input type="text" id="supInputEstadoOperativo" placeholder="Estado libre / Otro..." aria-label="Estado libre u otro" style="width: 100%; box-sizing: border-box; padding: 5px 8px; font-size: 11px; border: 1px solid #cbd5e1; border-radius: 4px; outline: none;">
+                                </div>
+                                <textarea id="supInputDetalleOperativo" rows="2" placeholder="Nueva novedad u observación operativa..." style="width: 100%; box-sizing: border-box; padding: 5px 8px; font-size: 11px; border: 1px solid #cbd5e1; border-radius: 4px; outline: none; resize: vertical; font-family: inherit;"></textarea>
+                            </div>
+
+                            <!-- BLOQUE 2: CRITICIDAD -->
+                            <div class="sup-form-subcard" style="border-color: #fbcfe8; margin-bottom: 8px;">
+                                <label style="font-size: 11px; font-weight: 700; color: #9d174d; display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px;">
+                                    <span>2️⃣ CRITICIDAD:</span>
+                                    <span style="font-size: 11px; color: #be185d; font-weight: normal;">(Quántico / Crítico / Vencido / Normal)</span>
+                                </label>
+                                <div style="display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 5px;" id="supQuickCriticoChips">
+                                    <button type="button" class="sup-chip-btn" data-val="">⚪ NORMAL / LIMPIAR</button>
+                                    <button type="button" class="sup-chip-btn" data-val="QUANTICO" style="border-color: #f472b6; color: #9d174d;">🔮 QUANTICO</button>
+                                    <button type="button" class="sup-chip-btn" data-val="CRITICO" style="border-color: #ef4444; color: #b91c1c;">🚨 CRITICO</button>
+                                    <button type="button" class="sup-chip-btn" data-val="VENCIDO" style="border-color: #f97316; color: #c2410c;">⏱️ VENCIDO</button>
+                                </div>
+                                <div style="display: grid; grid-template-columns: 0.7fr 1.3fr; gap: 6px;">
+                                    <input type="text" id="supInputEstadoCritico" placeholder="Estado criticidad..." style="width: 100%; box-sizing: border-box; padding: 5px 8px; font-size: 11px; border: 1px solid #cbd5e1; border-radius: 4px; outline: none;">
+                                    <textarea id="supInputDetalleCritico" rows="1" placeholder="Detalle de criticidad (quántico, plazo vencido, cliente sensible...)" style="width: 100%; box-sizing: border-box; padding: 5px 8px; font-size: 11px; border: 1px solid #cbd5e1; border-radius: 4px; outline: none; resize: vertical; font-family: inherit;"></textarea>
                                 </div>
                             </div>
-                            <div>
-                                <label for="supInputFinEstimado" style="font-size: 10px; font-weight: 700; color: #b45309; display: block; margin-bottom: 3px;">⏱️ Fin Estimado (Fecha y Hora):</label>
-                                <input type="datetime-local" id="supInputFinEstimado" style="width: 100%; box-sizing: border-box; padding: 5px 8px; font-size: 11px; border: 1px solid #fcd34d; border-radius: 4px; background: #fffdf5; outline: none; color: #1e293b;">
+
+                            <!-- Botón Guardar -->
+                            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                                <span id="supSaveFeedback" style="font-size: 11px; font-weight: 600; display: none;"></span>
+                                <button type="button" id="btnSaveSupervisorLog" style="margin-left: auto; background: var(--pluz-blue); color: white; border: none; border-radius: 6px; padding: 6px 15px; font-size: 12px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: background 0.2s;">
+                                    💾 Guardar Novedad
+                                </button>
                             </div>
                         </div>
-                        <div id="supJcContactCard" class="sup-jc-contact-card" style="display: none;"></div>
-                        <div style="margin-bottom: 6px;">
-                            <label for="supInputEstadoOperativo" style="font-size: 10px; font-weight: 700; color: #475569; display: block; margin-bottom: 3px;">Estado libre / Otro:</label>
-                            <input type="text" id="supInputEstadoOperativo" placeholder="O escribe otro estado..." style="width: 100%; box-sizing: border-box; padding: 6px 10px; font-size: 11px; border: 1px solid #cbd5e1; border-radius: 4px; outline: none;">
+
+                        <!-- Línea de Tiempo / Historial de Novedades del Ticket -->
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                            <h4 style="margin: 0; font-size: 12px; font-weight: 700; color: #334155; text-transform: uppercase; letter-spacing: 0.4px;">
+                                📜 Línea de Tiempo (<span id="supTimelineCount">0</span>)
+                            </h4>
+                            <span style="font-size: 11px; color: #64748b;">Más reciente primero</span>
                         </div>
-                        <textarea id="supInputDetalleOperativo" rows="2" placeholder="Nueva novedad u observación operativa..." style="width: 100%; box-sizing: border-box; padding: 6px 10px; font-size: 11px; border: 1px solid #cbd5e1; border-radius: 4px; outline: none; resize: vertical; font-family: inherit;"></textarea>
-                    </div>
-
-                    <!-- BLOQUE 2: CRITICIDAD -->
-                    <div style="background: #ffffff; border: 1px solid #fbcfe8; border-radius: 6px; padding: 10px 12px; margin-bottom: 12px;">
-                        <label style="font-size: 11px; font-weight: 700; color: #9d174d; display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
-                            <span>2️⃣ CRITICIDAD:</span>
-                            <span style="font-size: 10px; color: #be185d; font-weight: normal;">(Quántico / Crítico / Vencido / Normal)</span>
-                        </label>
-                        <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px;" id="supQuickCriticoChips">
-                            <button type="button" class="sup-chip-btn" data-val="">⚪ NORMAL / LIMPIAR</button>
-                            <button type="button" class="sup-chip-btn" data-val="QUANTICO" style="border-color: #f472b6; color: #9d174d;">🔮 QUANTICO</button>
-                            <button type="button" class="sup-chip-btn" data-val="CRITICO" style="border-color: #ef4444; color: #b91c1c;">🚨 CRITICO</button>
-                            <button type="button" class="sup-chip-btn" data-val="VENCIDO" style="border-color: #f97316; color: #c2410c;">⏱️ VENCIDO</button>
+                        
+                        <div id="supTimelineContainer" style="max-height: 230px; overflow-y: auto; padding-right: 4px;">
+                            <!-- Se llena dinámicamente -->
                         </div>
-                        <input type="text" id="supInputEstadoCritico" placeholder="Estado de criticidad..." style="width: 100%; box-sizing: border-box; padding: 6px 10px; font-size: 11px; border: 1px solid #cbd5e1; border-radius: 4px; outline: none; margin-bottom: 6px;">
-                        <textarea id="supInputDetalleCritico" rows="2" placeholder="Detalle de criticidad (motivo de quántico, plazo vencido, cliente sensible...)" style="width: 100%; box-sizing: border-box; padding: 6px 10px; font-size: 11px; border: 1px solid #cbd5e1; border-radius: 4px; outline: none; resize: vertical; font-family: inherit;"></textarea>
                     </div>
 
-                    <!-- Botón Guardar -->
-                    <div style="display: flex; justify-content: space-between; align-items: center;">
-                        <span id="supSaveFeedback" style="font-size: 11px; font-weight: 600; display: none;"></span>
-                        <button type="button" id="btnSaveSupervisorLog" style="margin-left: auto; background: var(--pluz-blue); color: white; border: none; border-radius: 6px; padding: 8px 18px; font-size: 12px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: background 0.2s;">
-                            💾 Guardar Novedad
-                        </button>
-                    </div>
-                </div>
+                    <!-- COLUMNA DERECHA: BITÁCORA PERMANENTE DE SED -->
+                    <div class="sup-col-sed-bitacora">
+                        <div class="sup-bitacora-header">
+                            <div class="sup-bitacora-title-group">
+                                <h4 class="sup-bitacora-title">
+                                    ⚡ BITÁCORA SED <span id="supBitacoraSedCode">--</span>
+                                </h4>
+                                <span class="sup-bitacora-perm-badge">Permanente</span>
+                                <span id="supBitacoraSedCount" class="sup-bitacora-count-badge">0</span>
+                            </div>
+                            <button type="button" id="btnToggleSedBitacoraConfig" class="sup-bd-config-btn" title="Configurar conexión de base de datos">⚙️ BD</button>
+                        </div>
 
-                <!-- Línea de Tiempo / Historial de Novedades -->
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                    <h4 style="margin: 0; font-size: 12px; font-weight: 700; color: #334155; text-transform: uppercase; letter-spacing: 0.5px;">
-                        📜 Línea de Tiempo (<span id="supTimelineCount">0</span>)
-                    </h4>
-                    <span style="font-size: 10px; color: #64748b;">Ordenado de más reciente a más antiguo</span>
-                </div>
-                
-                <div id="supTimelineContainer" style="max-height: 240px; overflow-y: auto; padding-right: 4px;">
-                    <!-- Se llena dinámicamente -->
+                        <!-- Mini Panel Colapsable de Configuración BD -->
+                        <div id="supBitacoraBdConfig" class="sup-bitacora-bd-config" style="display: none;">
+                            <div id="supBitacoraBdStatus" class="sup-bitacora-bd-status">Estado: verificando conexión...</div>
+                            <label for="inputSedBitacoraScriptUrl" style="font-size: 11px; font-weight: 700; color: #475569; display: block; margin-bottom: 3px;">
+                                URL Apps Script personalizada (opcional):
+                            </label>
+                            <input type="url" id="inputSedBitacoraScriptUrl" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" class="sup-bitacora-input" style="margin-bottom: 6px;">
+                            <div style="display: flex; gap: 6px; justify-content: flex-end;">
+                                <button type="button" id="btnResetSedBitacoraConfig" class="sup-bd-secondary-btn">Restaurar</button>
+                                <button type="button" id="btnSaveSedBitacoraConfig" class="sup-bd-primary-btn">Guardar URL</button>
+                            </div>
+                        </div>
+
+                        <!-- Formulario de Registro en Bitácora SED -->
+                        <div class="sup-bitacora-form">
+                            <div class="sup-bitacora-field-row">
+                                <label for="supBitacoraLlave" class="sup-bitacora-label">LLAVE:</label>
+                                <input type="text" id="supBitacoraLlave" placeholder="Ej. L2, L1A..." autocomplete="off" class="sup-bitacora-input">
+                            </div>
+
+                            <div style="margin-bottom: 7px;">
+                                <span class="sup-bitacora-label" style="display: block; margin-bottom: 4px;">TIPO DE FALLA (multi-selección):</span>
+                                <div id="supBitacoraFallaChips" class="sup-sed-falla-chips">
+                                    <button type="button" class="sup-sed-falla-chip" data-falla="SECCIONADOR" aria-pressed="false">🔌 Seccionador</button>
+                                    <button type="button" class="sup-sed-falla-chip" data-falla="FUSIBLE" aria-pressed="false">💥 Fusible</button>
+                                    <button type="button" class="sup-sed-falla-chip" data-falla="RED MONTADA" aria-pressed="false">🕸️ Red Montada</button>
+                                </div>
+                            </div>
+
+                            <div style="margin-bottom: 7px;">
+                                <textarea id="supBitacoraDescripcion" rows="2" placeholder="Descripción técnica para futuros tickets de esta SED..." class="sup-bitacora-textarea"></textarea>
+                            </div>
+
+                            <div class="sup-bitacora-actions">
+                                <span id="supBitacoraFeedback" class="sup-bitacora-feedback" style="display: none;"></span>
+                                <button type="button" id="btnSaveSedBitacora" class="sup-bitacora-save-btn">💾 Guardar en SED</button>
+                            </div>
+                        </div>
+
+                        <!-- Antecedentes Históricos de la SED -->
+                        <div class="sup-bitacora-history-section">
+                            <div class="sup-bitacora-history-header">
+                                <span>📚 ANTECEDENTES DE SED</span>
+                            </div>
+                            <div id="supBitacoraHistoryContainer" class="sup-bitacora-history-list">
+                                <!-- Se llena dinámicamente -->
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -1325,24 +1401,24 @@
     <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 
     <!-- Paquete unificado de Estado, Utilidades, Componentes y Servicios Modulares (1 petición en lugar de 13) -->
-    <script src="assets/js/00-modules.bundle.js?v=37f01173"></script>
+    <script src="assets/js/00-modules.bundle.js?v=1d5ad198"></script>
 
-    <script src="assets/js/00-core.js?v=fe34139c"></script>
+    <script src="assets/js/00-core.js?v=54baacf3"></script>
     <script src="assets/js/sed-geometry.js?v=3bed3b46"></script>
-    <script src="assets/js/10-map.js?v=f9434cfe"></script>
+    <script src="assets/js/10-map.js?v=e23f8360"></script>
     <script src="assets/js/components/pluz24hMatrix.js?v=3224b8e6"></script>
-    <script src="assets/js/20-dashboard.js?v=3248fb0a"></script>
+    <script src="assets/js/20-dashboard.js?v=807273fe"></script>
     <script src="assets/js/22-seguimiento-dia.js?v=1c987405"></script>
     <script src="assets/js/23-creacion-ordenes.js?v=b0c1c193"></script>
     <script src="assets/js/25-contractor-report.js?v=365acd1a"></script>
     <script src="assets/js/30-llamadas.js?v=a1479eae"></script>
     <script src="assets/js/35-critical-panel.js?v=f418f54f"></script>
     <script src="assets/js/40-tecnicos.js?v=b356233e"></script>
-    <script src="assets/js/services/cerradosService.js?v=4377a679"></script>
-    <script src="assets/js/42-seguimiento-cerrados.js?v=e8afb44b"></script>
+    <script src="assets/js/services/cerradosService.js?v=4e7374be"></script>
+    <script src="assets/js/42-seguimiento-cerrados.js?v=4f94cc37"></script>
     <script src="assets/js/45-historial-pluz.js?v=bb8692bd"></script>
     <script src="assets/js/50-navigation.js?v=b3400cdb"></script>
-    <script src="assets/js/60-auth.js?v=04bcaa6a"></script>
+    <script src="assets/js/60-auth.js?v=43bbf88e"></script>
     <script src="assets/js/70-admin.js?v=8b2c90a2"></script>
     <script src="assets/js/80-bootstrap.js?v=d0fcc834"></script>
 </body>

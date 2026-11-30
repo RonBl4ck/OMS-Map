@@ -94,12 +94,18 @@ test('buildClosedTicketsList aplana Tickets_Detalle, ordena por cierre descenden
     assert.equal(result.tickets[0].tecnico, 'Luis R.');
     assert.equal(result.tickets[0].empresa, 'LARI');
 
+    // Ticket 1 sin Falla Real distinta en ejecutados: tipoFallaReal toma el tipo de cierre
+    const t1 = result.tickets.find(t => t.ticket === '2600300001');
+    assert.ok(t1);
+    assert.equal(t1.tipoFallaReal, 'BORNES');
+
     // Ticket 2 complementado desde BASE_EJECUTADOS (suministro, alimentador, fallaReal, nota fallback)
     const t2 = result.tickets.find(t => t.ticket === '2600300002');
     assert.ok(t2);
     assert.equal(t2.suministro, '1234567');
     assert.equal(t2.alimentador, 'A-12');
     assert.equal(t2.fallaReal, 'INTERRUPTOR TERMOMAGNETICO');
+    assert.equal(t2.tipoFallaReal, 'INTERRUPTOR TERMOMAGNETICO');
     assert.equal(t2.nota, 'Se normalizo termico por defecto interno');
 });
 
@@ -180,9 +186,13 @@ test('La pestaña Seguimiento de Cerrados está restringida exclusivamente a PLU
 
     assert.match(html, /id="tabCerrados"[^>]*style="display:\s*none;"/);
     assert.match(html, /id="cerradosModalOverlay"/);
+    assert.match(html, /id="closedFilterFault"/);
     assert.match(navJs, /function showCerradosView[\s\S]*sessionStorage\.getItem\('oms_user_role'\) !== 'admin'\) return;/);
     assert.match(authJs, /tabCerrados\.style\.display = isAdmin \? '' : 'none'/);
     assert.doesNotMatch(html, /cerradosModalOverlay[\s\S]{0,2000}\bSLA\b/);
+
+    const cerradosJs = fs.readFileSync(path.join(root, 'assets', 'js', '42-seguimiento-cerrados.js'), 'utf8');
+    assert.match(cerradosJs, /tipoFallaReal:\s*'closedFilterFault'/);
 });
 
 test('createBaselineSnapshot conserva más de 2000 keys sin generar falsos recién cerrados', () => {

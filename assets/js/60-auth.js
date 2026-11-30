@@ -427,8 +427,13 @@ function updateUserBadge() {
     if (lblFilterQC) lblFilterQC.style.display = isAdmin ? 'inline-flex' : 'none';
     const mapMultiEstadoPluz = document.getElementById("mapMultiEstadoPluz");
     if (mapMultiEstadoPluz) mapMultiEstadoPluz.style.display = isAdmin ? '' : 'none';
+    const mapMultiTecnicoPluz = document.getElementById("mapMultiTecnicoPluz");
+    if (mapMultiTecnicoPluz) mapMultiTecnicoPluz.style.display = isAdmin ? '' : 'none';
     const mapMultiCapaSed = document.getElementById("mapMultiCapaSed");
     if (mapMultiCapaSed) mapMultiCapaSed.style.display = isAdmin ? '' : 'none';
+    if (typeof window !== 'undefined' && typeof window.updateMapFiltrosDropdownLabel === 'function') {
+        window.updateMapFiltrosDropdownLabel();
+    }
     const tdFilterGroupEstadoPluz = document.getElementById("tdFilterGroupEstadoPluz");
     if (tdFilterGroupEstadoPluz) tdFilterGroupEstadoPluz.style.display = isAdmin ? '' : 'none';
     const tdFilterGroupCapaSed = document.getElementById("tdFilterGroupCapaSed");
@@ -699,6 +704,15 @@ async function loadData() {
                 setSedLayersList([]);
             }
         })();
+
+        // Precarga paralela y no bloqueante de Bitácora Permanente por SED (exclusivo PLUZ / admin)
+        if (isAdmin && typeof SedBitacoraService !== 'undefined' && typeof SedBitacoraService.loadSedBitacoraFromApi === 'function') {
+            SedBitacoraService.loadSedBitacoraFromApi().catch((e) => {
+                console.warn("⚠️ No se pudo precargar BITACORA_SED desde /api/sed-bitacora:", e);
+            });
+        } else if (!isAdmin && typeof SedBitacoraService !== 'undefined' && typeof SedBitacoraService.setSedBitacoraEntries === 'function') {
+            SedBitacoraService.setSedBitacoraEntries([]);
+        }
 
         const suministrosImportantesPromise = (async () => {
             if (isAdmin && GOOGLE_SHEET_SUMINISTROS_IMPORTANTES_URL) {

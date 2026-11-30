@@ -173,15 +173,15 @@ const sampleDataset = [
     }
 ];
 
-test('processRawData reutiliza los 11 controles multiselect con setBaseOptions y setOptions sin recrearlos', () => {
+test('processRawData reutiliza los 12 controles multiselect con setBaseOptions y setOptions sin recrearlos', () => {
     const { context, initMultiSelectCalls } = createMapContext();
 
     // Primera carga: inicializa controles
     context.processRawData(sampleDataset);
-    assert.equal(initMultiSelectCalls.length, 11, 'La primera carga debe inicializar los 11 controles');
+    assert.equal(initMultiSelectCalls.length, 12, 'La primera carga debe inicializar los 12 controles');
 
     const mapControlNames = [
-        'mapCtrlDia', 'mapCtrlEstado', 'mapCtrlEmpresa', 'mapCtrlFalla', 'mapCtrlEstadoPluz'
+        'mapCtrlDia', 'mapCtrlEstado', 'mapCtrlEmpresa', 'mapCtrlFalla', 'mapCtrlEstadoPluz', 'mapCtrlTecnicoPluz'
     ];
     const tdControlNames = [
         'tdCtrlDia', 'tdCtrlIntervalo', 'tdCtrlEmpresa', 'tdCtrlFalla', 'tdCtrlEstado', 'tdCtrlEstadoPluz'

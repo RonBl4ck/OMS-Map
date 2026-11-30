@@ -1719,60 +1719,12 @@
             if (feedback) feedback.style.display = 'none';
             if (inFinEst) inFinEst.value = (supLatest && supLatest.finEstimado) ? formatForDateTimeLocal(supLatest.finEstimado) : '';
 
-            // HERO CARD: Mostrar última novedad arriba si existe historial
+            // HERO CARD: En el layout ancho de 2 columnas (Propuesta A), la última novedad
+            // se destaca directamente como primer elemento de la Línea de Tiempo abajo.
             const heroEl = document.getElementById("supHeroLatestContainer");
             if (heroEl) {
-                if (supLatest) {
-                    const opEst = clean(supLatest.estadoOperativo || supLatest.estado) || 'PENDIENTE';
-                    const critEst = clean(supLatest.estadoCritico);
-                    const opBadgeClass = getSupervisorBadgeClass(opEst);
-                    const critBadgeClass = critEst ? getCriticoBadgeClass(critEst) : '';
-                    const jcVal = clean(supLatest.jefeCuadrilla);
-                    const opDet = clean(supLatest.detalleOperativo || supLatest.detalle);
-                    const critDet = clean(supLatest.detalleCritico);
-
-                    let borderClass = 'is-en-ejecucion';
-                    const critNorm = String(critEst).toLowerCase();
-                    const opNorm = String(opEst).toLowerCase();
-                    if (critNorm.includes('crit')) borderClass = 'has-critico';
-                    else if (critNorm.includes('quant')) borderClass = 'has-quantico';
-                    else if (critNorm.includes('vencid')) borderClass = 'has-vencido';
-                    else if (opNorm.includes('impedid')) borderClass = 'has-impedido';
-                    else if (opNorm.includes('normaliz') || opNorm.includes('cerrad') || opNorm.includes('campo')) borderClass = 'has-normalizado';
-
-                    heroEl.innerHTML = `
-                        <div class="sup-hero-card ${borderClass}">
-                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-wrap: wrap; gap: 4px;">
-                                <div style="display: flex; align-items: center; gap: 6px;">
-                                    <span style="font-size: 11px; font-weight: 800; color: #0f172a; text-transform: uppercase; letter-spacing: 0.3px;">📌 Última Novedad:</span>
-                                    <span class="sup-status-badge ${opBadgeClass}">⚙️ ${escapeHtml(opEst)}</span>
-                                    ${critEst ? `<span class="sup-status-badge ${critBadgeClass}">${escapeHtml(critEst)}</span>` : ''}
-                                </div>
-                                <span style="font-size: 10px; color: #64748b; font-weight: 600;">🕒 ${escapeHtml(supLatest.fecha || '')} • por <b>${escapeHtml(supLatest.usuario || 'PLUZ')}</b></span>
-                            </div>
-                            ${jcVal ? `<div class="sup-hero-jc-row"><span>JC: <span style="font-weight: 600; color: #1e293b;">${escapeHtml(jcVal)}</span></span><span id="supHeroJcMeta" class="sup-hero-jc-meta"></span></div>` : ''}
-                            ${supLatest && supLatest.finEstimado ? (() => {
-                                const fInfo = getSupervisorFinEstimadoInfo(rec);
-                                if (!fInfo) return `<div style="font-size: 11px; color: #b45309; margin-bottom: 4px; font-weight: 600;">⏱️ Fin Estimado: ${escapeHtml(supLatest.finEstimado)}</div>`;
-                                return fInfo.isOverdue ? `
-                                    <div style="font-size: 11px; color: #92400e; margin-bottom: 4px; font-weight: 700; background: #fef3c7; padding: 3px 8px; border-radius: 4px; border: 1px solid #fde68a; display: inline-flex; align-items: center; gap: 4px;">
-                                        <span>⚠️</span>
-                                        <span>Fin Estimado VENCIDO: <b>${escapeHtml(fInfo.fullLabel)}</b> (${escapeHtml(fInfo.timeLabel)})</span>
-                                    </div>
-                                ` : `
-                                    <div style="font-size: 11px; color: #0369a1; margin-bottom: 4px; font-weight: 600;">
-                                        ⏱️ Fin Estimado: <b>${escapeHtml(fInfo.fullLabel)}</b>
-                                    </div>
-                                `;
-                            })() : ''}
-                            ${opDet ? `<div style="font-size: 11px; color: #334155; line-height: 1.35; margin-bottom: 3px;"><b>Operativo:</b> ${escapeHtml(opDet)}</div>` : ''}
-                            ${critDet ? `<div style="font-size: 11px; color: #9d174d; line-height: 1.35;"><b>Criticidad:</b> ${escapeHtml(critDet)}</div>` : ''}
-                        </div>
-                    `;
-                    heroEl.style.display = "block";
-                } else {
-                    heroEl.style.display = "none";
-                }
+                heroEl.innerHTML = "";
+                heroEl.style.display = "none";
             }
 
             // Heredar JC, estados seleccionados y detalle de criticidad previo (la nueva novedad operativa sí inicia limpia, nunca 'N/A')
@@ -1783,6 +1735,13 @@
                     empresa: clean(rec.empresa) || clean(supLatest ? supLatest.empresa : '') || '',
                     heroJcName: clean(supLatest ? supLatest.jefeCuadrilla : ''),
                     inputJcValue: inJc ? inJc.value : ''
+                });
+            }
+            if (typeof ModalsManager !== 'undefined' && typeof ModalsManager.syncSedBitacoraContext === 'function') {
+                ModalsManager.syncSedBitacoraContext({
+                    ticket: cleanTicket,
+                    sed: clean(rec.sed) || clean(supLatest ? supLatest.sed : '') || '',
+                    alimentador: clean(rec.alimentador) || clean(supLatest ? supLatest.alimentador : '') || ''
                 });
             }
             if (inEstOp) inEstOp.value = clean(supLatest ? (supLatest.estadoOperativo || supLatest.estado) : '') || 'PENDIENTE';
@@ -1863,7 +1822,8 @@
 
             const clean = (typeof cleanSupVal === 'function') ? cleanSupVal : (v => (!v || /^n\/?a$/i.test(String(v).trim()) || String(v).trim() === '--' || String(v).trim() === 'null') ? '' : String(v).trim());
 
-            container.innerHTML = history.map(entry => {
+            container.innerHTML = history.map((entry, idx) => {
+                const isLatest = idx === 0;
                 const opEst = clean(entry.estadoOperativo || entry.estado) || 'PENDIENTE';
                 const critEst = clean(entry.estadoCritico);
                 const opBadgeClass = getSupervisorBadgeClass(opEst);
@@ -1885,13 +1845,14 @@
                 else if (opNorm.includes('normaliz') || opNorm.includes('cerrad') || opNorm.includes('campo')) cardModifier = 'is-normalizado';
 
                 return `
-                    <div class="sup-timeline-card ${cardModifier}">
+                    <div class="sup-timeline-card ${cardModifier}${isLatest ? ' is-latest-entry' : ''}">
                         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-wrap: wrap; gap: 4px;">
-                            <div style="display: flex; align-items: center; gap: 4px;">
+                            <div style="display: flex; align-items: center; gap: 4px; flex-wrap: wrap;">
+                                ${isLatest ? '<span class="sup-timeline-latest-badge">📌 ÚLTIMA</span>' : ''}
                                 <span class="sup-status-badge ${opBadgeClass}">⚙️ ${escapeHtml(opEst)}</span>
                                 ${critEst ? `<span class="sup-status-badge ${critBadgeClass}">⚡ ${escapeHtml(critEst)}</span>` : ''}
                             </div>
-                            <span style="font-size: 10px; color: #64748b; font-weight: 600;">🕒 ${escapeHtml(entry.fecha || '')}</span>
+                            <span style="font-size: 11px; color: #64748b; font-weight: 600;">🕒 ${escapeHtml(entry.fecha || '')}</span>
                         </div>
                         ${jcVal ? `
                             <div style="font-size: 11px; color: #0f172a; margin-bottom: 3px; font-weight: 700;">
@@ -2821,6 +2782,9 @@
 
             if (typeof ModalsManager !== 'undefined' && typeof ModalsManager.initOperaLogJcEvents === 'function') {
                 ModalsManager.initOperaLogJcEvents();
+            }
+            if (typeof ModalsManager !== 'undefined' && typeof ModalsManager.initSedBitacoraEvents === 'function') {
+                ModalsManager.initSedBitacoraEvents();
             }
 
             // Checkbox Filtro Quántico / Crítico en la barra de filtros superiores

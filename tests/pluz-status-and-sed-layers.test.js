@@ -82,6 +82,73 @@ test('syncRecordsPluzStatus updates tdOmsRecords and mapLocations optimistically
     assert.equal(rec2.estado_pluz, 'SIN REGISTRO');
 });
 
+test('getTicketPluzTechnician resolves latest JC, falls back to history or detalleOperativo, and defaults to SIN TÉCNICO', () => {
+    const ctx = createCoreContext();
+    assert.equal(ctx.getTicketPluzTechnician('9002001'), 'SIN TÉCNICO');
+
+    // 1. Directo en latest (trim + espacios colapsados + mayúsculas)
+    ctx.addSupervisorLogOptimistic({
+        ticket: '9002001',
+        sed: '03033A',
+        estadoOperativo: 'EN EJECUCION',
+        jefeCuadrilla: '  carlos   mendoza  '
+    });
+    assert.equal(ctx.getTicketPluzTechnician('9002001'), 'CARLOS MENDOZA');
+
+    // 2. Nuevo evento sin JC hereda del historial previo
+    ctx.addSupervisorLogOptimistic({
+        ticket: '9002001',
+        sed: '03033A',
+        estadoOperativo: 'EN SITIO',
+        jefeCuadrilla: ''
+    });
+    assert.equal(ctx.getTicketPluzTechnician('9002001'), 'CARLOS MENDOZA');
+
+    // 3. Fallback desde detalleOperativo ("JC: ...")
+    ctx.addSupervisorLogOptimistic({
+        ticket: '9002002',
+        sed: '04512B',
+        estadoOperativo: 'EN CAMINO',
+        detalleOperativo: 'Unidad asignada | JC: Luis   Torres'
+    });
+    assert.equal(ctx.getTicketPluzTechnician('9002002'), 'LUIS TORRES');
+
+    // 4. Fallback desde detalleOperativo ("Jefe de Cuadrilla: ...")
+    ctx.addSupervisorLogOptimistic({
+        ticket: '9002003',
+        sed: '04512C',
+        estadoOperativo: 'EN CAMINO',
+        detalleOperativo: 'Jefe de Cuadrilla: Ana Gómez\nObs: sin novedad'
+    });
+    assert.equal(ctx.getTicketPluzTechnician('9002003'), 'ANA GÓMEZ');
+});
+
+test('syncRecordsPluzStatus actualiza tecnico_pluz en tdOmsRecords y mapLocations y refresca mapCtrlTecnicoPluz', () => {
+    const ctx = createCoreContext();
+    const rec1 = { ticket: '33333', sed: '03033A', estado_pluz: 'SIN REGISTRO', tecnico_pluz: 'SIN TÉCNICO' };
+    const rec2 = { ticket: '44444', sed: '04512B', estado_pluz: 'SIN REGISTRO', tecnico_pluz: 'SIN TÉCNICO' };
+    ctx.tdOmsRecords.push(rec1, rec2);
+    ctx.mapLocations.push(rec1);
+    const updatedBase = [];
+    const updatedOpts = [];
+    ctx.window.mapCtrlTecnicoPluz = {
+        setBaseOptions(opts) { updatedBase.push(opts); },
+        setOptions(opts) { updatedOpts.push(opts); }
+    };
+
+    ctx.addSupervisorLogOptimistic({
+        ticket: '33333',
+        sed: '03033A',
+        estadoOperativo: 'EN EJECUCION',
+        jefeCuadrilla: 'PEDRO RAMOS'
+    });
+
+    assert.equal(rec1.tecnico_pluz, 'PEDRO RAMOS');
+    assert.equal(rec2.tecnico_pluz, 'SIN TÉCNICO');
+    assert.deepEqual(Array.from(updatedBase.at(-1)), ['PEDRO RAMOS']);
+    assert.deepEqual(Array.from(updatedOpts.at(-1)), ['PEDRO RAMOS']);
+});
+
 test('parseSedListInput and recordMatchesSedLayers filter tickets by named SED layers (e.g. DAN)', () => {
     const ctx = createCoreContext();
 

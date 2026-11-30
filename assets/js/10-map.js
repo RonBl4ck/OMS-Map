@@ -144,9 +144,9 @@
             leafletMap.on('zoomend', syncSedCloudLabelVisibility);
         }
 
-        let mapCtrlDia, mapCtrlEstado, mapCtrlEmpresa, mapCtrlFalla, mapCtrlEstadoPluz, mapCtrlCapaSed;
+        let mapCtrlDia, mapCtrlEstado, mapCtrlEmpresa, mapCtrlFalla, mapCtrlEstadoPluz, mapCtrlTecnicoPluz, mapCtrlCapaSed;
         let tdCtrlDia, tdCtrlIntervalo, tdCtrlEmpresa, tdCtrlFalla, tdCtrlEstado, tdCtrlEstadoPluz, tdCtrlCapaSed;
-        const MAP_FILTER_FIELDS = { dia: 'mapMultiDia', estado: 'mapMultiEstado', empresa: 'mapMultiEmpresa', falla: 'mapMultiFalla', estado_pluz: 'mapMultiEstadoPluz' };
+        const MAP_FILTER_FIELDS = { dia: 'mapMultiDia', estado: 'mapMultiEstado', empresa: 'mapMultiEmpresa', falla: 'mapMultiFalla', estado_pluz: 'mapMultiEstadoPluz', tecnico_pluz: 'mapMultiTecnicoPluz' };
         const TD_FILTER_FIELDS = { dia: 'tdMultiDia', intervalo: 'tdMultiIntervalo', empresa: 'tdMultiEmpresa', falla: 'tdMultiFalla', estado: 'tdMultiEstado', estado_pluz: 'tdMultiEstadoPluz' };
 
         function filterSelections(controls) {
@@ -161,7 +161,7 @@
         }
 
         function applyMapFilters() {
-            const controls = { mapMultiDia: mapCtrlDia, mapMultiEstado: mapCtrlEstado, mapMultiEmpresa: mapCtrlEmpresa, mapMultiFalla: mapCtrlFalla, mapMultiEstadoPluz: mapCtrlEstadoPluz };
+            const controls = { mapMultiDia: mapCtrlDia, mapMultiEstado: mapCtrlEstado, mapMultiEmpresa: mapCtrlEmpresa, mapMultiFalla: mapCtrlFalla, mapMultiEstadoPluz: mapCtrlEstadoPluz, mapMultiTecnicoPluz: mapCtrlTecnicoPluz };
             refreshFacetedControls(mapLocations, MAP_FILTER_FIELDS, controls);
             filterMapMarkers();
         }
@@ -354,6 +354,7 @@
                 });
 
                 const estadoPluzVal = (typeof getTicketPluzStatus === 'function') ? getTicketPluzStatus(ticket) : 'SIN REGISTRO';
+                const tecnicoPluzVal = (typeof getTicketPluzTechnician === 'function') ? getTicketPluzTechnician(ticket) : 'SIN TÉCNICO';
                 const isAdminRecord = (typeof isCurrentUserAdmin === 'function')
                     ? isCurrentUserAdmin()
                     : (typeof sessionStorage !== 'undefined' && (sessionStorage.getItem('oms_user_role') === 'admin' || sessionStorage.getItem('oms_user_role') === '*'));
@@ -364,7 +365,7 @@
                 const suministroImportanteTitular = impSuministroInfo ? impSuministroInfo.titular : '';
 
                 const record = {
-                    lat, lon, ticket, odm, estado: est, estado_pluz: estadoPluzVal, empresa: emp, falla: fal, prioridad, duracion, sla,
+                    lat, lon, ticket, odm, estado: est, estado_pluz: estadoPluzVal, tecnico_pluz: tecnicoPluzVal, empresa: emp, falla: fal, prioridad, duracion, sla,
                     sla_max_horas: slaMaxHoras, fecha_limite_sla: fechaLimiteSla,
                     cadena, suministro, suministro_count: finalSuministroCount, suministro_historial: parsedHistorialItems, suministro_ventana_dias: parsedDias, suministro_reincidente: isSuministroReincidente,
                     es_suministro_importante: esSuministroImportante, suministro_importante_titular: suministroImportanteTitular,
@@ -382,7 +383,7 @@
                 tdOmsRecords.push(record);
             });
 
-            function syncMultiSelectControl(existingCtrl, containerId, titlePrefix, valuesList, onChangeCallback) {
+            function syncMultiSelectControl(existingCtrl, containerId, titlePrefix, valuesList, onChangeCallback, config) {
                 if (existingCtrl && typeof existingCtrl.setOptions === 'function') {
                     if (typeof existingCtrl.setBaseOptions === 'function') {
                         existingCtrl.setBaseOptions(valuesList);
@@ -397,7 +398,7 @@
                 const prevSelected = existingCtrl && typeof existingCtrl.getSelected === 'function'
                     ? existingCtrl.getSelected()
                     : [];
-                const nextCtrl = initMultiSelect(containerId, titlePrefix, valuesList, onChangeCallback);
+                const nextCtrl = initMultiSelect(containerId, titlePrefix, valuesList, onChangeCallback, undefined, config);
                 if (hadPrev && !wasAll && nextCtrl && typeof nextCtrl.setSelected === 'function') {
                     nextCtrl.setSelected(prevSelected, false);
                 }
@@ -425,6 +426,14 @@
             mapCtrlEmpresa = syncMultiSelectControl(mapCtrlEmpresa, "mapMultiEmpresa", "Empresa", mapLocations.map(m => m.empresa), applyMapFilters);
             mapCtrlFalla = syncMultiSelectControl(mapCtrlFalla, "mapMultiFalla", "Falla", mapLocations.map(m => m.falla), applyMapFilters);
             mapCtrlEstadoPluz = syncMultiSelectControl(mapCtrlEstadoPluz, "mapMultiEstadoPluz", "Estado (PLUZ)", mapLocations.map(m => m.estado_pluz), applyMapFilters);
+            mapCtrlTecnicoPluz = syncMultiSelectControl(
+                mapCtrlTecnicoPluz,
+                "mapMultiTecnicoPluz",
+                "Técnico",
+                mapLocations.map(m => m.tecnico_pluz),
+                applyMapFilters,
+                { searchable: true, searchPlaceholder: "Buscar técnico..." }
+            );
             if (typeof initSedLayerMultiSelect === 'function') {
                 mapCtrlCapaSed = syncSedLayerControl(mapCtrlCapaSed, "mapMultiCapaSed", "Capa SED", applyMapFilters);
             }
@@ -446,6 +455,7 @@
                 window.mapCtrlEmpresa = mapCtrlEmpresa;
                 window.mapCtrlFalla = mapCtrlFalla;
                 window.mapCtrlEstadoPluz = mapCtrlEstadoPluz;
+                window.mapCtrlTecnicoPluz = mapCtrlTecnicoPluz;
                 window.mapCtrlCapaSed = mapCtrlCapaSed;
                 window.tdCtrlDia = tdCtrlDia;
                 window.tdCtrlIntervalo = tdCtrlIntervalo;
@@ -1250,6 +1260,7 @@
             const selEmps = mapCtrlEmpresa ? mapCtrlEmpresa.getSelected() : [];
             const selFallas = mapCtrlFalla ? mapCtrlFalla.getSelected() : [];
             const selEstPluz = mapCtrlEstadoPluz ? mapCtrlEstadoPluz.getSelected() : [];
+            const selTecPluz = mapCtrlTecnicoPluz ? mapCtrlTecnicoPluz.getSelected() : [];
             const selCapasSed = mapCtrlCapaSed ? mapCtrlCapaSed.getSelected() : [];
             const chk7 = document.getElementById("chk7LlamadasMap");
             const only7Llamadas = chk7 ? chk7.checked : false;
@@ -1288,6 +1299,8 @@
                 const matchFal = matchesMultiSelection(item.falla, selFallas);
                 const itemEstPluz = item.estado_pluz || (typeof getTicketPluzStatus === 'function' ? getTicketPluzStatus(item.ticket) : 'SIN REGISTRO');
                 const matchEstPluz = !isAdmin || !mapCtrlEstadoPluz || matchesMultiSelection(itemEstPluz, selEstPluz);
+                const itemTecPluz = item.tecnico_pluz || (typeof getTicketPluzTechnician === 'function' ? getTicketPluzTechnician(item.ticket) : 'SIN TÉCNICO');
+                const matchTecPluz = !isAdmin || !mapCtrlTecnicoPluz || matchesMultiSelection(itemTecPluz, selTecPluz);
                 const matchCapaSed = !isAdmin || !mapCtrlCapaSed || (typeof recordMatchesSedLayers === 'function' ? recordMatchesSedLayers(item, selCapasSed) : true);
                 const numLlamadas = parseInt(item.llamadas || 0, 10) || 0;
                 const matchLlamadas = !only7Llamadas || numLlamadas >= 7;
@@ -1298,7 +1311,7 @@
                 const isImpSum = isAdmin && Boolean(item.es_suministro_importante || (typeof isSuministroImportante === 'function' && isSuministroImportante(item.suministro)));
                 const matchImp = !onlyImpSum || isImpSum;
 
-                return matchQuery && matchDia && matchEst && matchEmp && matchFal && matchEstPluz && matchCapaSed && matchLlamadas && matchSed && matchSum && matchCrit && matchImp;
+                return matchQuery && matchDia && matchEst && matchEmp && matchFal && matchEstPluz && matchTecPluz && matchCapaSed && matchLlamadas && matchSed && matchSum && matchCrit && matchImp;
             }
 
             // Contar el total de incidencias que cumplen el filtro (incluyendo las no georreferenciadas / sin GPS)
@@ -1595,6 +1608,51 @@
             });
         }
 
+        function updateMapFiltrosDropdownLabel() {
+            const btn = document.getElementById("btnMapFiltros");
+            const menu = document.getElementById("mapMultiFiltrosMenu");
+            if (!btn || !menu) return;
+            const checkboxes = menu.querySelectorAll('input[type="checkbox"]');
+            let count = 0;
+            checkboxes.forEach(chk => {
+                const parentLabel = typeof chk.closest === 'function' ? chk.closest('label') : null;
+                if (parentLabel && parentLabel.style && parentLabel.style.display === 'none') return;
+                if (chk.checked) count++;
+            });
+            btn.textContent = count > 0 ? `Filtros (${count})` : 'Filtros';
+            if (btn.classList) {
+                btn.classList.toggle('multiselect-btn--active', count > 0);
+            }
+        }
+        if (typeof window !== 'undefined') {
+            window.updateMapFiltrosDropdownLabel = updateMapFiltrosDropdownLabel;
+        }
+
+        const btnMapFiltrosEl = document.getElementById("btnMapFiltros");
+        const mapMultiFiltrosMenuEl = document.getElementById("mapMultiFiltrosMenu");
+        if (btnMapFiltrosEl && mapMultiFiltrosMenuEl) {
+            btnMapFiltrosEl.addEventListener("click", (e) => {
+                e.stopPropagation();
+                document.querySelectorAll('.multiselect-dropdown-menu.show').forEach(openMenu => {
+                    if (openMenu !== mapMultiFiltrosMenuEl && openMenu.classList) {
+                        openMenu.classList.remove('show');
+                    }
+                });
+                const isOpen = mapMultiFiltrosMenuEl.classList.toggle('show');
+                btnMapFiltrosEl.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+            });
+            mapMultiFiltrosMenuEl.addEventListener("click", (e) => {
+                e.stopPropagation();
+            });
+            mapMultiFiltrosMenuEl.addEventListener("keydown", (e) => {
+                if (e.key === 'Escape') {
+                    mapMultiFiltrosMenuEl.classList.remove('show');
+                    btnMapFiltrosEl.setAttribute('aria-expanded', 'false');
+                    if (typeof btnMapFiltrosEl.focus === 'function') btnMapFiltrosEl.focus();
+                }
+            });
+        }
+
         const btnLimpiarEl = document.getElementById("btnLimpiar");
         if (btnLimpiarEl) {
             btnLimpiarEl.addEventListener("click", () => {
@@ -1619,21 +1677,28 @@
                 if (mapCtrlEmpresa) mapCtrlEmpresa.reset();
                 if (mapCtrlFalla) mapCtrlFalla.reset();
                 if (mapCtrlEstadoPluz) mapCtrlEstadoPluz.reset();
+                if (mapCtrlTecnicoPluz) mapCtrlTecnicoPluz.reset();
                 if (mapCtrlCapaSed) mapCtrlCapaSed.reset();
+                updateMapFiltrosDropdownLabel();
                 filterMapMarkers();
             });
         }
 
+        const onMapExtraFilterChange = () => {
+            updateMapFiltrosDropdownLabel();
+            filterMapMarkers();
+        };
         const chkMap7 = document.getElementById("chk7LlamadasMap");
-        if (chkMap7) chkMap7.addEventListener("change", filterMapMarkers);
+        if (chkMap7) chkMap7.addEventListener("change", onMapExtraFilterChange);
         const chkMapSed = document.getElementById("chkReincSedMap");
-        if (chkMapSed) chkMapSed.addEventListener("change", filterMapMarkers);
+        if (chkMapSed) chkMapSed.addEventListener("change", onMapExtraFilterChange);
         const chkMapSum = document.getElementById("chkReincSuminMap");
-        if (chkMapSum) chkMapSum.addEventListener("change", filterMapMarkers);
+        if (chkMapSum) chkMapSum.addEventListener("change", onMapExtraFilterChange);
         const chkMapCrit = document.getElementById("chkCriticaMap");
-        if (chkMapCrit) chkMapCrit.addEventListener("change", filterMapMarkers);
+        if (chkMapCrit) chkMapCrit.addEventListener("change", onMapExtraFilterChange);
         const chkMapImp = document.getElementById("chkImpSuminMap");
-        if (chkMapImp) chkMapImp.addEventListener("change", filterMapMarkers);
+        if (chkMapImp) chkMapImp.addEventListener("change", onMapExtraFilterChange);
+        updateMapFiltrosDropdownLabel();
 
         if (btnAddressSearchEl) btnAddressSearchEl.addEventListener('click', buscarDireccionEnMapa);
         if (typeof window !== 'undefined') window.addEventListener('resize', syncAddressResultPosition);

@@ -155,6 +155,19 @@
                 max-height: 180px;
             }
 
+            .map-criteria-dropdown .multiselect-btn,
+            #btnMapFiltros {
+                width: 100%;
+                min-width: 0;
+            }
+
+            .map-criteria-menu {
+                width: 100%;
+                min-width: 0;
+                box-sizing: border-box;
+                max-height: 220px;
+            }
+
             .checkbox-filter-label {
                 width: 100%;
                 justify-content: center;
@@ -171,6 +184,12 @@
                 overflow: hidden;
                 min-width: 0;
                 box-sizing: border-box;
+            }
+
+            .checkbox-filter-label.map-filter-chip.map-criteria-item {
+                flex: 0 0 auto;
+                width: 100%;
+                padding: 7px 10px;
             }
 
             .checkbox-filter-label.td-filter-chip {

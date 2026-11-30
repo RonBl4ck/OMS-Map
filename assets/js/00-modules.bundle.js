@@ -915,12 +915,15 @@
     }
 
     // === COMPONENTE MULTI-SELECT CHECKBOX ===
-    function initMultiSelect(containerId, titlePrefix, valuesList, onChangeCallback, labelFormatter = value => value) {
+    function initMultiSelect(containerId, titlePrefix, valuesList, onChangeCallback, labelFormatter = value => value, config = {}) {
         if (typeof document === 'undefined') return null;
         const container = document.getElementById(containerId);
         if (!container) return null;
         container.innerHTML = "";
         container.className = "custom-multiselect";
+
+        const isSearchable = Boolean(config && config.searchable);
+        const searchPlaceholder = (config && config.searchPlaceholder) ? String(config.searchPlaceholder) : "Buscar...";
 
         const resolveSortDias = (typeof root !== 'undefined' && root.sortDias) || (typeof sortDias === 'function' ? sortDias : null);
         const resolveSortIntervals = (typeof root !== 'undefined' && root.sortIntervals) || (typeof sortIntervals === 'function' ? sortIntervals : null);
@@ -966,6 +969,20 @@
             }
         }
 
+        let searchInput = null;
+        if (isSearchable) {
+            const searchBox = document.createElement("div");
+            searchBox.className = "multiselect-search-box";
+            searchInput = document.createElement("input");
+            searchInput.type = "search";
+            searchInput.className = "multiselect-search-input";
+            searchInput.placeholder = searchPlaceholder;
+            searchInput.setAttribute("aria-label", searchPlaceholder);
+            searchInput.setAttribute("autocomplete", "off");
+            searchBox.appendChild(searchInput);
+            menu.appendChild(searchBox);
+        }
+
         const allItem = document.createElement("label");
         allItem.className = "multiselect-item";
         allItem.style.fontWeight = "bold";
@@ -982,17 +999,59 @@
 
         const optionList = document.createElement("div");
         menu.appendChild(optionList);
-        let optionCbs = [];
+        let optionItems = [];
+
+        function getNormalizedQuery() {
+            return searchInput ? normalizeKey(searchInput.value) : '';
+        }
+
+        function syncAllCheckbox() {
+            const query = getNormalizedQuery();
+            if (query) {
+                const visible = optionItems.filter(entry => entry.item.style.display !== 'none');
+                allCb.checked = visible.length > 0 && visible.every(entry => entry.cb.checked);
+            } else {
+                allCb.checked = isAllSelectedState || (options.length > 0 && selectedVals.size === options.length);
+            }
+        }
+
+        function applySearchFilter() {
+            const query = getNormalizedQuery();
+            optionItems.forEach(entry => {
+                entry.item.style.display = (!query || entry.searchKey.includes(query)) ? '' : 'none';
+            });
+            syncAllCheckbox();
+        }
+
+        function clearSearch() {
+            if (searchInput && searchInput.value !== '') {
+                searchInput.value = '';
+            }
+            applySearchFilter();
+        }
+
+        if (searchInput) {
+            searchInput.addEventListener("input", () => {
+                applySearchFilter();
+            });
+            searchInput.addEventListener("keydown", (event) => {
+                if (event.key === "Escape" && searchInput.value) {
+                    event.stopPropagation();
+                    clearSearch();
+                }
+            });
+        }
 
         function renderOptions() {
             optionList.innerHTML = "";
-            optionCbs = options.map(val => {
+            optionItems = options.map(val => {
                 const item = document.createElement("label");
                 item.className = "multiselect-item";
                 const cb = document.createElement("input");
                 cb.type = "checkbox";
                 cb.value = val;
                 cb.checked = selectedVals.has(val);
+                const labelText = labelFormatter(val);
                 cb.addEventListener("change", () => {
                     if (cb.checked) {
                         selectedVals.add(val);
@@ -1002,31 +1061,52 @@
                         intendedSelectedVals.delete(val);
                     }
                     isAllSelectedState = options.length > 0 && selectedVals.size === options.length;
-                    allCb.checked = isAllSelectedState;
+                    syncAllCheckbox();
                     updateBtnLabel();
                     onChangeCallback(Array.from(selectedVals));
                 });
                 item.appendChild(cb);
-                item.appendChild(document.createTextNode(labelFormatter(val)));
+                item.appendChild(document.createTextNode(labelText));
                 optionList.appendChild(item);
-                return cb;
+                return {
+                    item,
+                    cb,
+                    val,
+                    searchKey: normalizeKey(`${labelText} ${val}`)
+                };
             });
-            allCb.checked = isAllSelectedState || (options.length > 0 && selectedVals.size === options.length);
+            applySearchFilter();
             updateBtnLabel();
         }
 
         allCb.addEventListener("change", () => {
             const checkAll = allCb.checked;
-            selectedVals.clear();
-            intendedSelectedVals.clear();
-            isAllSelectedState = checkAll;
-            optionCbs.forEach(cb => {
-                cb.checked = checkAll;
-                if (checkAll) {
-                    selectedVals.add(cb.value);
-                    intendedSelectedVals.add(cb.value);
-                }
-            });
+            const query = getNormalizedQuery();
+            if (query) {
+                const visible = optionItems.filter(entry => entry.item.style.display !== 'none');
+                visible.forEach(entry => {
+                    entry.cb.checked = checkAll;
+                    if (checkAll) {
+                        selectedVals.add(entry.val);
+                        intendedSelectedVals.add(entry.val);
+                    } else {
+                        selectedVals.delete(entry.val);
+                        intendedSelectedVals.delete(entry.val);
+                    }
+                });
+                isAllSelectedState = options.length > 0 && selectedVals.size === options.length;
+            } else {
+                selectedVals.clear();
+                intendedSelectedVals.clear();
+                isAllSelectedState = checkAll;
+                optionItems.forEach(entry => {
+                    entry.cb.checked = checkAll;
+                    if (checkAll) {
+                        selectedVals.add(entry.val);
+                        intendedSelectedVals.add(entry.val);
+                    }
+                });
+            }
             updateBtnLabel();
             onChangeCallback(Array.from(selectedVals));
         });
@@ -1037,13 +1117,22 @@
                 if (m !== menu) m.classList.remove("show");
             });
             menu.classList.toggle("show");
-            btn.setAttribute("aria-expanded", String(menu.classList.contains("show")));
+            const isOpen = menu.classList.contains("show");
+            btn.setAttribute("aria-expanded", String(isOpen));
+            if (searchInput) {
+                if (isOpen) {
+                    setTimeout(() => searchInput.focus(), 0);
+                } else {
+                    clearSearch();
+                }
+            }
         });
 
         menu.addEventListener("keydown", event => {
             if (event.key !== "Escape") return;
             menu.classList.remove("show");
             btn.setAttribute("aria-expanded", "false");
+            if (searchInput) clearSearch();
             btn.focus();
         });
 
@@ -1055,6 +1144,7 @@
             getSelected: () => Array.from(selectedVals),
             isAllSelected: () => isAllSelectedState || (options.length > 0 && selectedVals.size === options.length),
             reset: () => {
+                if (searchInput) searchInput.value = '';
                 options = [...initialOptions];
                 selectedVals = new Set(options);
                 intendedSelectedVals = new Set(options);
@@ -1067,10 +1157,10 @@
                 selectedVals = new Set(list.filter(v => options.includes(v)));
                 intendedSelectedVals = new Set(selectedVals);
                 isAllSelectedState = options.length > 0 && selectedVals.size === options.length;
-                allCb.checked = isAllSelectedState;
-                optionCbs.forEach(cb => {
-                    cb.checked = selectedVals.has(cb.value);
+                optionItems.forEach(entry => {
+                    entry.cb.checked = selectedVals.has(entry.val);
                 });
+                syncAllCheckbox();
                 updateBtnLabel();
                 if (triggerChange && typeof onChangeCallback === 'function') {
                     onChangeCallback(Array.from(selectedVals));
@@ -2790,6 +2880,7 @@
         const mapEmp = (typeof mapCtrlEmpresa !== 'undefined') ? mapCtrlEmpresa : (typeof window !== 'undefined' ? window.mapCtrlEmpresa : null);
         const mapFal = (typeof mapCtrlFalla !== 'undefined') ? mapCtrlFalla : (typeof window !== 'undefined' ? window.mapCtrlFalla : null);
         const mapEstPluz = (typeof mapCtrlEstadoPluz !== 'undefined') ? mapCtrlEstadoPluz : (typeof window !== 'undefined' ? window.mapCtrlEstadoPluz : null);
+        const mapTecPluz = (typeof mapCtrlTecnicoPluz !== 'undefined') ? mapCtrlTecnicoPluz : (typeof window !== 'undefined' ? window.mapCtrlTecnicoPluz : null);
         const mapCapaSed = (typeof mapCtrlCapaSed !== 'undefined') ? mapCtrlCapaSed : (typeof window !== 'undefined' ? window.mapCtrlCapaSed : null);
 
         const selDias = mapDia ? mapDia.getSelected() : [];
@@ -2797,6 +2888,7 @@
         const selEmps = mapEmp ? mapEmp.getSelected() : [];
         const selFallas = mapFal ? mapFal.getSelected() : [];
         const selEstPluz = mapEstPluz ? mapEstPluz.getSelected() : [];
+        const selTecPluz = mapTecPluz ? mapTecPluz.getSelected() : [];
         const selCapasSed = mapCapaSed ? mapCapaSed.getSelected() : [];
 
         const chk7 = document.getElementById("chk7LlamadasMap");
@@ -2834,6 +2926,8 @@
             const matchFal = (typeof matchesMultiSelection === 'function') ? matchesMultiSelection(item.falla, selFallas) : true;
             const itemEstPluz = item.estado_pluz || (typeof getTicketPluzStatus === 'function' ? getTicketPluzStatus(item.ticket) : 'SIN REGISTRO');
             const matchEstPluz = !isAdmin || !mapEstPluz || ((typeof matchesMultiSelection === 'function') ? matchesMultiSelection(itemEstPluz, selEstPluz) : true);
+            const itemTecPluz = item.tecnico_pluz || (typeof getTicketPluzTechnician === 'function' ? getTicketPluzTechnician(item.ticket) : 'SIN TÉCNICO');
+            const matchTecPluz = !isAdmin || !mapTecPluz || ((typeof matchesMultiSelection === 'function') ? matchesMultiSelection(itemTecPluz, selTecPluz) : true);
             const matchCapaSed = !isAdmin || !mapCapaSed || ((typeof recordMatchesSedLayers === 'function') ? recordMatchesSedLayers(item, selCapasSed) : true);
             const numLlamadas = parseInt(item.llamadas || 0, 10) || 0;
             const matchLlamadas = !only7Llamadas || numLlamadas >= 7;
@@ -2844,7 +2938,7 @@
             const isImpSum = isAdmin && Boolean(item.es_suministro_importante || (typeof isSuministroImportante === 'function' && isSuministroImportante(item.suministro)));
             const matchImp = !onlyImpSum || isImpSum;
 
-            return matchQuery && matchDia && matchEst && matchEmp && matchFal && matchEstPluz && matchCapaSed && matchLlamadas && matchSed && matchSum && matchCrit && matchImp;
+            return matchQuery && matchDia && matchEst && matchEmp && matchFal && matchEstPluz && matchTecPluz && matchCapaSed && matchLlamadas && matchSed && matchSum && matchCrit && matchImp;
         }
 
         const allRecordsSource = (tdRecords && tdRecords.length > 0) ? tdRecords : locs;
@@ -3834,6 +3928,363 @@
 
 
 ;/* --- End: assets/js/services/supervisorService.js --- */
+
+/* --- Begin: assets/js/services/sedBitacoraService.js --- */
+/**
+ * SED Bitácora Service - Bitácora Permanente por SED (Supervisión PLUZ)
+ * Almacena, indexa y sincroniza observaciones técnicas acumulativas por código de SED
+ * contra /api/sed-bitacora (Google Sheets pestaña BITACORA_SED + respaldo local).
+ */
+(function (root, factory) {
+    const api = factory(root);
+    if (typeof module === 'object' && module.exports) {
+        module.exports = api;
+        module.exports.default = api;
+    }
+    if (root) {
+        root.SedBitacoraService = api;
+        Object.assign(root, api);
+        if (typeof window !== 'undefined' && window !== root) {
+            window.SedBitacoraService = api;
+            Object.assign(window, api);
+        }
+    }
+}(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this), function () {
+
+    const STORAGE_KEY = 'oms_bitacora_sed_script_url';
+
+    let entriesBySed = new Map();
+    let allEntries = [];
+    let isLoaded = false;
+    let lastSource = '';
+
+    /**
+     * Normaliza un código de SED removiendo prefijos "SED", espacios y valores vacíos/placeholder.
+     */
+    function normalizeBitacoraSed(sed) {
+        if (sed === null || sed === undefined) return '';
+        const raw = String(sed).trim();
+        if (!raw) return '';
+        if (/^(n\/?a|--|-|null|undefined|sin\s+sed)$/i.test(raw)) return '';
+
+        const cleaned = raw
+            .replace(/^sed[\s:\-_#.]*/i, '')
+            .replace(/\s+/g, '')
+            .toUpperCase();
+
+        if (!cleaned || /^(N\/?A|--|-|NULL|UNDEFINED)$/.test(cleaned)) return '';
+        return cleaned;
+    }
+
+    /**
+     * Convierte una cadena de fecha a milisegundos para ordenamiento cronológico descendente.
+     */
+    function parseBitacoraTimestamp(fecha) {
+        if (!fecha) return 0;
+        const str = String(fecha).trim();
+        if (!str) return 0;
+
+        // YYYY-MM-DD HH:MM(:SS)?
+        const ymd = str.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})(?:[T\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+        if (ymd) {
+            const yyyy = parseInt(ymd[1], 10);
+            const mm = parseInt(ymd[2], 10) - 1;
+            const dd = parseInt(ymd[3], 10);
+            const hh = parseInt(ymd[4] || '0', 10);
+            const mi = parseInt(ymd[5] || '0', 10);
+            const ss = parseInt(ymd[6] || '0', 10);
+            return Date.UTC(yyyy, mm, dd, hh, mi, ss);
+        }
+
+        // DD/MM/YYYY HH:MM(:SS)?
+        const dmy = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})(?:[T\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+        if (dmy) {
+            const dd = parseInt(dmy[1], 10);
+            const mm = parseInt(dmy[2], 10) - 1;
+            const yyyy = parseInt(dmy[3], 10);
+            const hh = parseInt(dmy[4] || '0', 10);
+            const mi = parseInt(dmy[5] || '0', 10);
+            const ss = parseInt(dmy[6] || '0', 10);
+            return Date.UTC(yyyy, mm, dd, hh, mi, ss);
+        }
+
+        const parsed = Date.parse(str);
+        return Number.isNaN(parsed) ? 0 : parsed;
+    }
+
+    function compareEntriesDesc(a, b) {
+        const ta = parseBitacoraTimestamp(a && a.fecha);
+        const tb = parseBitacoraTimestamp(b && b.fecha);
+        if (tb !== ta) return tb - ta;
+        const fa = String((a && a.fecha) || '');
+        const fb = String((b && b.fecha) || '');
+        if (fb !== fa) return fb.localeCompare(fa);
+        return 0;
+    }
+
+    function normalizeEntry(raw) {
+        if (!raw || typeof raw !== 'object') return null;
+        const sed = normalizeBitacoraSed(raw.sed || raw.SED);
+        if (!sed) return null;
+
+        const tipoFallaRaw = raw.tipoFalla !== undefined ? raw.tipoFalla : raw.Tipo_Falla;
+        const tipoFalla = Array.isArray(tipoFallaRaw)
+            ? tipoFallaRaw.map(x => String(x || '').trim().toUpperCase()).filter(Boolean).join(', ')
+            : String(tipoFallaRaw || '').trim().toUpperCase();
+
+        return {
+            fecha: String(raw.fecha || raw.Fecha_Hora || '').trim(),
+            sed: sed,
+            alimentador: String(raw.alimentador || raw.Alimentador || '').trim().toUpperCase(),
+            ticket: String(raw.ticket || raw.Ticket || '').trim(),
+            llave: String(raw.llave || raw.Llave || '').trim().toUpperCase(),
+            tipoFalla: tipoFalla,
+            descripcion: String(raw.descripcion || raw.Descripcion || '').trim(),
+            usuario: String(raw.usuario || raw.Usuario || 'PLUZ').trim() || 'PLUZ'
+        };
+    }
+
+    /**
+     * Reemplaza e indexa en memoria todos los registros de la bitácora por SED normalizada,
+     * ordenando cada lista de más reciente a más antiguo por fecha.
+     */
+    function setSedBitacoraEntries(entries, source) {
+        entriesBySed = new Map();
+        const normalizedAll = [];
+
+        if (Array.isArray(entries)) {
+            for (let i = 0; i < entries.length; i++) {
+                const item = normalizeEntry(entries[i]);
+                if (!item) continue;
+                normalizedAll.push(item);
+                if (!entriesBySed.has(item.sed)) {
+                    entriesBySed.set(item.sed, []);
+                }
+                entriesBySed.get(item.sed).push(item);
+            }
+        }
+
+        normalizedAll.sort(compareEntriesDesc);
+        entriesBySed.forEach((list) => {
+            list.sort(compareEntriesDesc);
+        });
+
+        allEntries = normalizedAll;
+        isLoaded = true;
+        if (source === 'sheets' || source === 'local' || source === '') {
+            lastSource = source;
+        }
+    }
+
+    /**
+     * Devuelve los registros de bitácora de una SED ordenados de más reciente a más antiguo.
+     */
+    function getSedBitacoraForSed(sed) {
+        const norm = normalizeBitacoraSed(sed);
+        if (!norm) return [];
+        const list = entriesBySed.get(norm);
+        return list ? list.slice() : [];
+    }
+
+    /**
+     * Devuelve la cantidad exacta de registros en bitácora para una SED (0 si no hay registros).
+     */
+    function getSedBitacoraCount(sed) {
+        const norm = normalizeBitacoraSed(sed);
+        if (!norm) return 0;
+        const list = entriesBySed.get(norm);
+        return list ? list.length : 0;
+    }
+
+    /**
+     * Inserta un nuevo registro en memoria sin borrar los anteriores,
+     * manteniendo el orden de más reciente a más antiguo.
+     */
+    function appendSedBitacoraLocal(entry) {
+        const item = normalizeEntry(entry);
+        if (!item) return null;
+
+        allEntries.unshift(item);
+        allEntries.sort(compareEntriesDesc);
+
+        if (!entriesBySed.has(item.sed)) {
+            entriesBySed.set(item.sed, []);
+        }
+        const sedList = entriesBySed.get(item.sed);
+        sedList.unshift(item);
+        sedList.sort(compareEntriesDesc);
+
+        isLoaded = true;
+        return item;
+    }
+
+    /**
+     * Lee la URL personalizada del Apps Script de Bitácora SED desde localStorage (seguro en Node).
+     */
+    function getCustomBitacoraScriptUrl() {
+        try {
+            if (typeof localStorage === 'undefined' || !localStorage) return '';
+            return String(localStorage.getItem(STORAGE_KEY) || '').trim();
+        } catch (_) {
+            return '';
+        }
+    }
+
+    /**
+     * Guarda o limpia la URL personalizada del Apps Script de Bitácora SED en localStorage (seguro en Node).
+     */
+    function setCustomBitacoraScriptUrl(url) {
+        try {
+            if (typeof localStorage === 'undefined' || !localStorage) return;
+            const cleaned = String(url || '').trim();
+            if (cleaned) {
+                localStorage.setItem(STORAGE_KEY, cleaned);
+            } else {
+                localStorage.removeItem(STORAGE_KEY);
+            }
+        } catch (_) {
+            // Ignorar errores de almacenamiento en entornos restringidos
+        }
+    }
+
+    function getAuthContext() {
+        let token = '';
+        let role = 'admin';
+        try {
+            if (typeof sessionStorage !== 'undefined' && sessionStorage) {
+                token = String(sessionStorage.getItem('oms_auth_token') || '').trim();
+                role = String(sessionStorage.getItem('oms_user_role') || 'admin').trim() || 'admin';
+            }
+        } catch (_) {
+            // Fallback seguro
+        }
+        return { token, role };
+    }
+
+    /**
+     * Carga la bitácora completa de SEDs desde GET /api/sed-bitacora?role=admin.
+     */
+    async function loadSedBitacoraFromApi(force = false) {
+        if (isLoaded && !force) {
+            return allEntries.slice();
+        }
+        if (typeof fetch !== 'function') {
+            return allEntries.slice();
+        }
+
+        const { token, role } = getAuthContext();
+        const customUrl = getCustomBitacoraScriptUrl();
+        let url = `/api/sed-bitacora?role=${encodeURIComponent(role || 'admin')}`;
+        if (customUrl) {
+            url += `&scriptUrl=${encodeURIComponent(customUrl)}`;
+        }
+
+        const headers = {
+            'Authorization': `Bearer ${token}`,
+            'X-User-Role': role || 'admin'
+        };
+
+        try {
+            const resp = await fetch(url, {
+                method: 'GET',
+                headers
+            });
+            if (!resp || !resp.ok) {
+                return allEntries.slice();
+            }
+            const data = await resp.json();
+            if (data && Array.isArray(data.entries)) {
+                const source = data.source === 'local' ? 'local' : 'sheets';
+                setSedBitacoraEntries(data.entries, source);
+                return allEntries.slice();
+            }
+        } catch (err) {
+            console.warn('⚠️ Error cargando Bitácora SED desde /api/sed-bitacora:', err);
+        }
+
+        return allEntries.slice();
+    }
+
+    /**
+     * Guarda una nueva observación en POST /api/sed-bitacora y actualiza el store local.
+     */
+    async function saveSedBitacoraEntry({ sed, alimentador, ticket, llave, tipoFalla, descripcion } = {}) {
+        const normSed = normalizeBitacoraSed(sed);
+        const { token, role } = getAuthContext();
+        const customUrl = getCustomBitacoraScriptUrl();
+
+        const payload = {
+            sed: normSed,
+            alimentador: String(alimentador || '').trim().toUpperCase(),
+            ticket: String(ticket || '').trim(),
+            llave: String(llave || '').trim().toUpperCase(),
+            tipoFalla: Array.isArray(tipoFalla)
+                ? tipoFalla.map(x => String(x || '').trim().toUpperCase()).filter(Boolean)
+                : String(tipoFalla || '').trim().toUpperCase(),
+            descripcion: String(descripcion || '').trim(),
+            role: role || 'admin'
+        };
+
+        if (customUrl) {
+            payload.scriptUrl = customUrl;
+        }
+
+        const resp = await fetch('/api/sed-bitacora', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${token}`,
+                'X-User-Role': role || 'admin'
+            },
+            body: JSON.stringify(payload)
+        });
+
+        const data = await resp.json();
+
+        if (resp.ok && data && data.success) {
+            const source = data.syncedToSheets ? 'sheets' : 'local';
+            if (Array.isArray(data.entries) && data.entries.length > 0) {
+                setSedBitacoraEntries(data.entries, source);
+            } else if (data.entry) {
+                appendSedBitacoraLocal(data.entry);
+                lastSource = source;
+            }
+        }
+
+        return data;
+    }
+
+    function isSedBitacoraLoaded() {
+        return isLoaded;
+    }
+
+    function getSedBitacoraStatus() {
+        return {
+            loaded: isLoaded,
+            source: lastSource,
+            totalEntries: allEntries.length,
+            customUrl: getCustomBitacoraScriptUrl()
+        };
+    }
+
+    return {
+        STORAGE_KEY,
+        normalizeBitacoraSed,
+        setSedBitacoraEntries,
+        getSedBitacoraForSed,
+        getSedBitacoraCount,
+        appendSedBitacoraLocal,
+        getCustomBitacoraScriptUrl,
+        setCustomBitacoraScriptUrl,
+        loadSedBitacoraFromApi,
+        saveSedBitacoraEntry,
+        isSedBitacoraLoaded,
+        getSedBitacoraStatus
+    };
+}));
+
+
+;/* --- End: assets/js/services/sedBitacoraService.js --- */
 
 /* --- Begin: assets/js/services/operalogService.js --- */
 /**
@@ -5889,8 +6340,11 @@
 
     let currentSupervisorTicket = null;
     let currentSupervisorEmpresa = '';
+    let currentSupervisorSed = '';
+    let currentSupervisorAlimentador = '';
     let currentHeroJcName = '';
     let operaLogJcEventsBound = false;
+    let sedBitacoraEventsBound = false;
 
     function getCurrentSupervisorTicket() {
         return currentSupervisorTicket;
@@ -5904,6 +6358,13 @@
         if (typeof OperaLogService !== 'undefined') return OperaLogService;
         if (typeof window !== 'undefined' && window.OperaLogService) return window.OperaLogService;
         if (root && root.OperaLogService) return root.OperaLogService;
+        return null;
+    }
+
+    function getSedBitacoraSvc() {
+        if (typeof SedBitacoraService !== 'undefined') return SedBitacoraService;
+        if (typeof window !== 'undefined' && window.SedBitacoraService) return window.SedBitacoraService;
+        if (root && root.SedBitacoraService) return root.SedBitacoraService;
         return null;
     }
 
@@ -6114,8 +6575,12 @@
         }
 
         const clean = (typeof cleanSupVal === 'function') ? cleanSupVal : (v => (!v || /^n\/?a$/i.test(String(v).trim()) || String(v).trim() === '--' || String(v).trim() === 'null') ? '' : String(v).trim());
+        const cleanTk = String(ticket || '').trim().toLowerCase();
+        const ticketRec = (typeof tdOmsRecords !== 'undefined' && Array.isArray(tdOmsRecords) ? tdOmsRecords.find(r => String(r.ticket || '').trim().toLowerCase() === cleanTk) : null) ||
+                          (typeof mapLocations !== 'undefined' && Array.isArray(mapLocations) ? mapLocations.find(l => String(l.ticket || '').trim().toLowerCase() === cleanTk) : null) || null;
 
-        container.innerHTML = history.map(entry => {
+        container.innerHTML = history.map((entry, idx) => {
+            const isLatest = idx === 0;
             const opEst = clean(entry.estadoOperativo || entry.estado) || 'PENDIENTE';
             const critEst = clean(entry.estadoCritico);
             const opBadgeClass = getBadgeClass(opEst);
@@ -6136,10 +6601,39 @@
             else if (opNorm.includes('camino')) cardModifier = 'is-en-camino';
             else if (opNorm.includes('normaliz') || opNorm.includes('cerrad') || opNorm.includes('campo')) cardModifier = 'is-normalizado';
 
+            let finEstHtml = '';
+            if (entry.finEstimado) {
+                if (isLatest && ticketRec && typeof getSupervisorFinEstimadoInfo === 'function') {
+                    const fInfo = getSupervisorFinEstimadoInfo(ticketRec);
+                    if (fInfo && fInfo.isOverdue) {
+                        finEstHtml = `
+                            <div style="font-size: 10.5px; color: #92400e; margin-bottom: 3px; font-weight: 700; background: #fef3c7; padding: 2px 7px; border-radius: 4px; border: 1px solid #fde68a; display: inline-flex; align-items: center; gap: 4px;">
+                                <span>⚠️</span>
+                                <span>Fin Estimado VENCIDO: <b>${esc(fInfo.fullLabel)}</b> (${esc(fInfo.timeLabel)})</span>
+                            </div>
+                        `;
+                    } else if (fInfo) {
+                        finEstHtml = `
+                            <div style="font-size: 10.5px; color: #0369a1; margin-bottom: 3px; font-weight: 600;">
+                                ⏱️ Fin Estimado: <b>${esc(fInfo.fullLabel)}</b>
+                            </div>
+                        `;
+                    }
+                }
+                if (!finEstHtml) {
+                    finEstHtml = `
+                        <div style="font-size: 10.5px; color: #b45309; margin-bottom: 3px; font-weight: 600;">
+                            ⏱️ Fin Estimado: <span>${esc(fmtShort(entry.finEstimado) || entry.finEstimado)}</span>
+                        </div>
+                    `;
+                }
+            }
+
             return `
-                <div class="sup-timeline-card ${cardModifier}">
+                <div class="sup-timeline-card ${cardModifier} ${isLatest ? 'is-latest-entry' : ''}">
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-wrap: wrap; gap: 4px;">
-                        <div style="display: flex; align-items: center; gap: 4px;">
+                        <div style="display: flex; align-items: center; gap: 4px; flex-wrap: wrap;">
+                            ${isLatest ? `<span class="sup-timeline-latest-badge">📌 ÚLTIMA</span>` : ''}
                             <span class="sup-status-badge ${opBadgeClass}">⚙️ ${esc(opEst)}</span>
                             ${critEst ? `<span class="sup-status-badge ${critBadgeClass}">⚡ ${esc(critEst)}</span>` : ''}
                         </div>
@@ -6150,11 +6644,7 @@
                             JC: <span style="font-weight: 600; color: #1e293b;">${esc(jcVal)}</span>
                         </div>
                     ` : ''}
-                    ${entry.finEstimado ? `
-                        <div style="font-size: 10.5px; color: #b45309; margin-bottom: 3px; font-weight: 600;">
-                            ⏱️ Fin Estimado: <span>${esc(fmtShort(entry.finEstimado) || entry.finEstimado)}</span>
-                        </div>
-                    ` : ''}
+                    ${finEstHtml}
                     ${opDet ? `
                         <div style="font-size: 11px; color: #1e293b; line-height: 1.35; margin-bottom: 4px;">
                             <b>Operativo:</b> ${esc(opDet)}
@@ -6171,6 +6661,139 @@
                 </div>
             `;
         }).join("");
+    }
+
+    /**
+     * Renderiza el panel derecho de Bitácora Permanente por SED
+     */
+    function renderSedBitacoraPanel(sed) {
+        if (typeof document === 'undefined') return;
+        const sedCodeEl = document.getElementById('supBitacoraSedCode');
+        const countEl = document.getElementById('supBitacoraSedCount');
+        const historyEl = document.getElementById('supBitacoraHistoryContainer');
+        const bdStatusEl = document.getElementById('supBitacoraBdStatus');
+
+        const svc = getSedBitacoraSvc();
+        const esc = (typeof escapeHtml === 'function')
+            ? escapeHtml
+            : (s => String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' })[c]));
+
+        const normSed = svc && typeof svc.normalizeBitacoraSed === 'function'
+            ? svc.normalizeBitacoraSed(sed)
+            : String(sed || '').trim().replace(/^sed[\s:\-_#.]*/i, '').replace(/\s+/g, '').toUpperCase();
+
+        const entries = (svc && normSed && typeof svc.getSedBitacoraForSed === 'function')
+            ? svc.getSedBitacoraForSed(normSed)
+            : [];
+
+        if (sedCodeEl) sedCodeEl.textContent = normSed || 'Sin SED';
+        if (countEl) countEl.textContent = String(entries.length);
+
+        if (bdStatusEl && svc && typeof svc.getSedBitacoraStatus === 'function') {
+            const st = svc.getSedBitacoraStatus();
+            const sourceLabel = st.source === 'sheets'
+                ? 'Google Sheets (sincronizado)'
+                : (st.source === 'local' ? 'Respaldo local (sin sync Sheets)' : 'Pendiente de carga');
+            const urlTag = st.customUrl ? ' • URL personalizada activa' : '';
+            bdStatusEl.textContent = `Estado: ${sourceLabel} (${st.totalEntries} registros)${urlTag}`;
+        }
+
+        if (!historyEl) return;
+
+        if (!normSed) {
+            historyEl.innerHTML = `
+                <div style="text-align: center; padding: 18px 10px; color: #92400e; font-size: 11px; background: #ffffff; border-radius: 6px; border: 1px dashed #fcd34d;">
+                    ℹ️ Este ticket no tiene un código de SED válido asociado.
+                </div>
+            `;
+            return;
+        }
+
+        if (entries.length === 0) {
+            historyEl.innerHTML = `
+                <div style="text-align: center; padding: 20px 10px; color: #92400e; font-size: 11px; background: #ffffff; border-radius: 6px; border: 1px dashed #fcd34d;">
+                    ⚡ Aún no hay antecedentes permanentes para la SED <b>${esc(normSed)}</b>.<br>
+                    Registra arriba llave, tipo de falla o notas técnicas para futuros tickets.
+                </div>
+            `;
+            return;
+        }
+
+        historyEl.innerHTML = entries.map(entry => {
+            const llaveHtml = entry.llave
+                ? `<span class="sup-sed-llave-badge">🔑 ${esc(entry.llave)}</span>`
+                : '';
+            const fallas = String(entry.tipoFalla || '')
+                .split(',')
+                .map(s => s.trim())
+                .filter(Boolean);
+            const fallasHtml = fallas
+                .map(f => `<span class="sup-sed-falla-tag">${esc(f)}</span>`)
+                .join('');
+            const ticketTag = entry.ticket ? `Ticket #${esc(entry.ticket)}` : 'Registro directo SED';
+
+            return `
+                <div class="sup-sed-history-card">
+                    <div class="sup-sed-history-top">
+                        <div class="sup-sed-history-tags">
+                            ${llaveHtml}
+                            ${fallasHtml}
+                        </div>
+                        <span class="sup-sed-history-date">🕒 ${esc(entry.fecha || '')}</span>
+                    </div>
+                    ${entry.descripcion ? `<div class="sup-sed-history-desc">${esc(entry.descripcion)}</div>` : ''}
+                    <div class="sup-sed-history-footer">
+                        <span>${ticketTag}</span>
+                        <span>Por: <b>${esc(entry.usuario || 'PLUZ')}</b></span>
+                    </div>
+                </div>
+            `;
+        }).join('');
+    }
+
+    function syncSedBitacoraContext({ ticket, sed, alimentador } = {}) {
+        if (ticket) {
+            currentSupervisorTicket = String(ticket).trim();
+            if (typeof globalThis !== 'undefined') globalThis.currentSupervisorTicket = currentSupervisorTicket;
+            if (typeof window !== 'undefined') window.currentSupervisorTicket = currentSupervisorTicket;
+        }
+        currentSupervisorSed = String(sed || '').trim();
+        currentSupervisorAlimentador = String(alimentador || '').trim();
+
+        initSedBitacoraEvents();
+        resetSedBitacoraForm();
+        renderSedBitacoraPanel(currentSupervisorSed);
+
+        const svc = getSedBitacoraSvc();
+        if (svc && typeof svc.isSedBitacoraLoaded === 'function' && !svc.isSedBitacoraLoaded() && typeof svc.loadSedBitacoraFromApi === 'function') {
+            const sedAtOpen = currentSupervisorSed;
+            svc.loadSedBitacoraFromApi(false)
+                .then(() => {
+                    if (currentSupervisorSed === sedAtOpen) {
+                        renderSedBitacoraPanel(sedAtOpen);
+                    }
+                })
+                .catch(() => {});
+        }
+    }
+
+    function resetSedBitacoraForm() {
+        if (typeof document === 'undefined') return;
+        const inLlave = document.getElementById('supBitacoraLlave');
+        const inDesc = document.getElementById('supBitacoraDescripcion');
+        const feedback = document.getElementById('supBitacoraFeedback');
+        const chips = document.querySelectorAll('#supBitacoraFallaChips .sup-sed-falla-chip');
+
+        if (inLlave) inLlave.value = '';
+        if (inDesc) inDesc.value = '';
+        if (feedback) {
+            feedback.style.display = 'none';
+            feedback.textContent = '';
+        }
+        chips.forEach(btn => {
+            btn.classList.remove('active');
+            btn.setAttribute('aria-pressed', 'false');
+        });
     }
 
     /**
@@ -6215,71 +6838,24 @@
 
         if (tNum) tNum.textContent = cleanTicket;
         currentSupervisorEmpresa = clean(rec.empresa) || clean(supLatest ? supLatest.empresa : '') || '';
+        currentSupervisorSed = clean(rec.sed) || clean(supLatest ? supLatest.sed : '') || '';
+        currentSupervisorAlimentador = clean(rec.alimentador) || clean(supLatest ? supLatest.alimentador : '') || '';
         currentHeroJcName = clean(supLatest ? supLatest.jefeCuadrilla : '');
         if (bEmp) bEmp.textContent = currentSupervisorEmpresa || 'N/A';
         if (bEst) bEst.textContent = clean(rec.estado) || (supLatest ? clean(supLatest.estadoOperativo || supLatest.estado) : '') || 'PENDIENTE';
-        if (sSed) sSed.textContent = clean(rec.sed) || clean(supLatest ? supLatest.sed : '') || 'N/A';
-        if (sAli) sAli.textContent = clean(rec.alimentador) || clean(supLatest ? supLatest.alimentador : '') || 'N/A';
+        if (sSed) sSed.textContent = currentSupervisorSed || 'N/A';
+        if (sAli) sAli.textContent = currentSupervisorAlimentador || 'N/A';
         if (sFal) sFal.textContent = clean(rec.falla) || 'Sin falla especificada';
 
         if (feedback) feedback.style.display = 'none';
         const fmtDateTimeLocal = (typeof formatForDateTimeLocal === 'function') ? formatForDateTimeLocal : (v => v);
         if (inFinEst) inFinEst.value = (supLatest && supLatest.finEstimado) ? fmtDateTimeLocal(supLatest.finEstimado) : '';
 
-        // Hero Card
+        // Hero Card oculto: la última novedad ahora se destaca directamente arriba de la Línea de Tiempo
         const heroEl = document.getElementById("supHeroLatestContainer");
         if (heroEl) {
-            if (supLatest) {
-                const opEst = clean(supLatest.estadoOperativo || supLatest.estado) || 'PENDIENTE';
-                const critEst = clean(supLatest.estadoCritico);
-                const opBadgeClass = getBadgeClass(opEst);
-                const critBadgeClass = critEst ? getCritBadge(critEst) : '';
-                const jcVal = clean(supLatest.jefeCuadrilla);
-                const opDet = clean(supLatest.detalleOperativo || supLatest.detalle);
-                const critDet = clean(supLatest.detalleCritico);
-
-                let borderClass = 'is-en-ejecucion';
-                const critNorm = String(critEst).toLowerCase();
-                const opNorm = String(opEst).toLowerCase();
-                if (critNorm.includes('crit')) borderClass = 'has-critico';
-                else if (critNorm.includes('quant')) borderClass = 'has-quantico';
-                else if (critNorm.includes('vencid')) borderClass = 'has-vencido';
-                else if (opNorm.includes('impedid')) borderClass = 'has-impedido';
-                else if (opNorm.includes('normaliz') || opNorm.includes('cerrad') || opNorm.includes('campo')) borderClass = 'has-normalizado';
-
-                heroEl.innerHTML = `
-                    <div class="sup-hero-card ${borderClass}">
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-wrap: wrap; gap: 4px;">
-                            <div style="display: flex; align-items: center; gap: 6px;">
-                                <span style="font-size: 11px; font-weight: 800; color: #0f172a; text-transform: uppercase; letter-spacing: 0.3px;">📌 Última Novedad:</span>
-                                <span class="sup-status-badge ${opBadgeClass}">⚙️ ${esc(opEst)}</span>
-                                ${critEst ? `<span class="sup-status-badge ${critBadgeClass}">${esc(critEst)}</span>` : ''}
-                            </div>
-                            <span style="font-size: 10px; color: #64748b; font-weight: 600;">🕒 ${esc(supLatest.fecha || '')} • por <b>${esc(supLatest.usuario || 'PLUZ')}</b></span>
-                        </div>
-                        ${jcVal ? `<div class="sup-hero-jc-row"><span>JC: <span style="font-weight: 600; color: #1e293b;">${esc(jcVal)}</span></span><span id="supHeroJcMeta" class="sup-hero-jc-meta"></span></div>` : ''}
-                        ${supLatest && supLatest.finEstimado ? (() => {
-                            const fInfo = (typeof getSupervisorFinEstimadoInfo === 'function') ? getSupervisorFinEstimadoInfo(rec) : null;
-                            if (!fInfo) return `<div style="font-size: 11px; color: #b45309; margin-bottom: 4px; font-weight: 600;">⏱️ Fin Estimado: ${esc(supLatest.finEstimado)}</div>`;
-                            return fInfo.isOverdue ? `
-                                <div style="font-size: 11px; color: #92400e; margin-bottom: 4px; font-weight: 700; background: #fef3c7; padding: 3px 8px; border-radius: 4px; border: 1px solid #fde68a; display: inline-flex; align-items: center; gap: 4px;">
-                                    <span>⚠️</span>
-                                    <span>Fin Estimado VENCIDO: <b>${esc(fInfo.fullLabel)}</b> (${esc(fInfo.timeLabel)})</span>
-                                </div>
-                            ` : `
-                                <div style="font-size: 11px; color: #0369a1; margin-bottom: 4px; font-weight: 600;">
-                                    ⏱️ Fin Estimado: <b>${esc(fInfo.fullLabel)}</b>
-                                </div>
-                            `;
-                        })() : ''}
-                        ${opDet ? `<div style="font-size: 11px; color: #334155; line-height: 1.35; margin-bottom: 3px;"><b>Operativo:</b> ${esc(opDet)}</div>` : ''}
-                        ${critDet ? `<div style="font-size: 11px; color: #9d174d; line-height: 1.35;"><b>Criticidad:</b> ${esc(critDet)}</div>` : ''}
-                    </div>
-                `;
-                heroEl.style.display = "block";
-            } else {
-                heroEl.style.display = "none";
-            }
+            heroEl.style.display = "none";
+            heroEl.innerHTML = "";
         }
 
         if (inJc) inJc.value = clean(supLatest ? supLatest.jefeCuadrilla : '');
@@ -6303,6 +6879,20 @@
         updateSupervisorCriticoChipSelection(inEstCrit ? inEstCrit.value : '');
         renderSupervisorTimeline(cleanTicket);
 
+        // Bitácora Permanente de SED (columna derecha)
+        resetSedBitacoraForm();
+        const bdConfigEl = document.getElementById('supBitacoraBdConfig');
+        if (bdConfigEl) bdConfigEl.style.display = 'none';
+        renderSedBitacoraPanel(currentSupervisorSed);
+        const sedSvc = getSedBitacoraSvc();
+        if (sedSvc && typeof sedSvc.isSedBitacoraLoaded === 'function' && !sedSvc.isSedBitacoraLoaded() && typeof sedSvc.loadSedBitacoraFromApi === 'function') {
+            const targetSed = currentSupervisorSed;
+            sedSvc.loadSedBitacoraFromApi(false).then(() => {
+                if (currentSupervisorTicket !== cleanTicket) return;
+                renderSedBitacoraPanel(targetSed);
+            }).catch(() => {});
+        }
+
         if (modal) {
             modal.style.display = "flex";
             setTimeout(() => {
@@ -6317,11 +6907,15 @@
     function closeSupervisorModal() {
         if (typeof document !== 'undefined') {
             hideJcDropdown();
+            const bdConfigEl = document.getElementById('supBitacoraBdConfig');
+            if (bdConfigEl) bdConfigEl.style.display = 'none';
             const modal = document.getElementById("supervisorModalOverlay");
             if (modal) modal.style.display = "none";
         }
         currentSupervisorTicket = null;
         currentSupervisorEmpresa = '';
+        currentSupervisorSed = '';
+        currentSupervisorAlimentador = '';
         currentHeroJcName = '';
         if (typeof globalThis !== 'undefined') globalThis.currentSupervisorTicket = null;
         if (typeof window !== 'undefined') window.currentSupervisorTicket = null;
@@ -6583,6 +7177,9 @@
         // Combobox JC + Copiar celular desde OperaLog (Solo lectura BT)
         initOperaLogJcEvents();
 
+        // Eventos de la Bitácora Permanente de SED (columna derecha)
+        initSedBitacoraEvents();
+
         // Checkbox Filtro Quántico / Crítico en la barra superior
         const chkQC = document.getElementById("checkFilterQuanticoCritico");
         if (chkQC) {
@@ -6733,6 +7330,169 @@
         }
     }
 
+    function setSedBitacoraFeedback(msg, isError) {
+        if (typeof document === 'undefined') return;
+        const feedback = document.getElementById('supBitacoraFeedback');
+        if (!feedback) return;
+        feedback.textContent = msg;
+        feedback.style.color = isError ? '#b91c1c' : '#15803d';
+        feedback.style.display = msg ? 'inline-block' : 'none';
+    }
+
+    function initSedBitacoraEvents() {
+        if (typeof document === 'undefined' || sedBitacoraEventsBound) return;
+        sedBitacoraEventsBound = true;
+
+        const chipsWrap = document.getElementById('supBitacoraFallaChips');
+        const btnSaveBitacora = document.getElementById('btnSaveSedBitacora');
+        const inLlave = document.getElementById('supBitacoraLlave');
+        const inDesc = document.getElementById('supBitacoraDescripcion');
+
+        const btnToggleBd = document.getElementById('btnToggleSedBitacoraConfig');
+        const bdConfigBox = document.getElementById('supBitacoraBdConfig');
+        const inScriptUrl = document.getElementById('inputSedBitacoraScriptUrl');
+        const btnSaveBd = document.getElementById('btnSaveSedBitacoraConfig');
+        const btnResetBd = document.getElementById('btnResetSedBitacoraConfig');
+
+        if (chipsWrap) {
+            chipsWrap.addEventListener('click', (e) => {
+                const chip = e.target.closest('.sup-sed-falla-chip');
+                if (!chip) return;
+                const willBeActive = !chip.classList.contains('active');
+                chip.classList.toggle('active', willBeActive);
+                chip.setAttribute('aria-pressed', willBeActive ? 'true' : 'false');
+            });
+        }
+
+        const handleSaveBitacora = async () => {
+            const svc = getSedBitacoraSvc();
+            if (!svc || typeof svc.saveSedBitacoraEntry !== 'function') {
+                setSedBitacoraFeedback('❌ Servicio de Bitácora SED no disponible.', true);
+                return;
+            }
+
+            const normSed = typeof svc.normalizeBitacoraSed === 'function'
+                ? svc.normalizeBitacoraSed(currentSupervisorSed)
+                : String(currentSupervisorSed || '').trim();
+            if (!normSed) {
+                setSedBitacoraFeedback('⚠️ Este ticket no tiene código de SED válido.', true);
+                return;
+            }
+
+            const llave = inLlave ? String(inLlave.value || '').trim() : '';
+            const descripcion = inDesc ? String(inDesc.value || '').trim() : '';
+            const selectedFallas = [];
+            if (chipsWrap) {
+                chipsWrap.querySelectorAll('.sup-sed-falla-chip.active').forEach(btn => {
+                    const val = String(btn.getAttribute('data-falla') || '').trim();
+                    if (val) selectedFallas.push(val);
+                });
+            }
+
+            if (!llave && selectedFallas.length === 0 && !descripcion) {
+                setSedBitacoraFeedback('⚠️ Ingresa llave, tipo de falla o descripción.', true);
+                return;
+            }
+
+            const originalBtnText = btnSaveBitacora ? btnSaveBitacora.textContent : '';
+            if (btnSaveBitacora) {
+                btnSaveBitacora.disabled = true;
+                btnSaveBitacora.textContent = '⏳ Guardando...';
+            }
+            setSedBitacoraFeedback('', false);
+
+            try {
+                const res = await svc.saveSedBitacoraEntry({
+                    sed: normSed,
+                    alimentador: currentSupervisorAlimentador,
+                    ticket: currentSupervisorTicket || '',
+                    llave,
+                    tipoFalla: selectedFallas,
+                    descripcion
+                });
+
+                if (res && res.success) {
+                    resetSedBitacoraForm();
+                    renderSedBitacoraPanel(normSed);
+                    setSedBitacoraFeedback(
+                        res.syncedToSheets
+                            ? '✅ Guardado en Bitácora SED (Sheets).'
+                            : '⚠️ Guardado localmente (pendiente de sync Sheets).',
+                        false
+                    );
+                } else {
+                    setSedBitacoraFeedback(`❌ ${(res && res.message) || 'No se pudo guardar.'}`, true);
+                }
+            } catch (err) {
+                setSedBitacoraFeedback(`❌ Error de red: ${(err && err.message) || 'sin conexión'}`, true);
+            } finally {
+                if (btnSaveBitacora) {
+                    btnSaveBitacora.disabled = false;
+                    btnSaveBitacora.textContent = originalBtnText || '💾 Guardar en SED';
+                }
+            }
+        };
+
+        if (btnSaveBitacora) {
+            btnSaveBitacora.addEventListener('click', handleSaveBitacora);
+        }
+
+        if (inDesc) {
+            inDesc.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                    e.preventDefault();
+                    handleSaveBitacora();
+                }
+            });
+        }
+
+        if (btnToggleBd && bdConfigBox) {
+            btnToggleBd.addEventListener('click', () => {
+                const isHidden = bdConfigBox.style.display === 'none' || !bdConfigBox.style.display;
+                bdConfigBox.style.display = isHidden ? 'block' : 'none';
+                if (isHidden) {
+                    const svc = getSedBitacoraSvc();
+                    if (inScriptUrl && svc && typeof svc.getCustomBitacoraScriptUrl === 'function') {
+                        inScriptUrl.value = svc.getCustomBitacoraScriptUrl();
+                    }
+                    renderSedBitacoraPanel(currentSupervisorSed);
+                }
+            });
+        }
+
+        if (btnSaveBd) {
+            btnSaveBd.addEventListener('click', async () => {
+                const svc = getSedBitacoraSvc();
+                if (!svc) return;
+                const url = inScriptUrl ? String(inScriptUrl.value || '').trim() : '';
+                if (typeof svc.setCustomBitacoraScriptUrl === 'function') {
+                    svc.setCustomBitacoraScriptUrl(url);
+                }
+                if (typeof svc.loadSedBitacoraFromApi === 'function') {
+                    await svc.loadSedBitacoraFromApi(true);
+                }
+                renderSedBitacoraPanel(currentSupervisorSed);
+                setSedBitacoraFeedback(url ? '✅ URL de BD guardada y recargada.' : '✅ Usando BD por defecto.', false);
+            });
+        }
+
+        if (btnResetBd) {
+            btnResetBd.addEventListener('click', async () => {
+                const svc = getSedBitacoraSvc();
+                if (!svc) return;
+                if (inScriptUrl) inScriptUrl.value = '';
+                if (typeof svc.setCustomBitacoraScriptUrl === 'function') {
+                    svc.setCustomBitacoraScriptUrl('');
+                }
+                if (typeof svc.loadSedBitacoraFromApi === 'function') {
+                    await svc.loadSedBitacoraFromApi(true);
+                }
+                renderSedBitacoraPanel(currentSupervisorSed);
+                setSedBitacoraFeedback('✅ Conexión restaurada por defecto.', false);
+            });
+        }
+    }
+
     return {
         openSupervisorModal,
         closeSupervisorModal,
@@ -6742,10 +7502,13 @@
         updateSupervisorOperativoChipSelection,
         updateSupervisorCriticoChipSelection,
         renderSupervisorTimeline,
+        renderSedBitacoraPanel,
         updateBulkPluzCounter,
         initSupervisorModalEvents,
         initOperaLogJcEvents,
+        initSedBitacoraEvents,
         syncSupervisorOperaLogContext,
+        syncSedBitacoraContext,
         hideJcDropdown,
         getCurrentSupervisorTicket,
         setCurrentSupervisorTicket

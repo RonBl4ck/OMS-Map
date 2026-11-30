@@ -28,6 +28,17 @@ var SUPERVISOR_HEADERS = [
 var MAX_HISTORIAL_JSON_CHARS = 48000;
 var DEFAULT_RETENTION_DAYS = 7;
 
+var BITACORA_SED_HEADERS = [
+  "Fecha_Hora",
+  "SED",
+  "Alimentador",
+  "Ticket",
+  "Llave",
+  "Tipo_Falla",
+  "Descripcion",
+  "Usuario"
+];
+
 function doPost(e) {
   var lock = LockService.getScriptLock();
   var locked = lock.tryLock(15000);
@@ -105,6 +116,21 @@ function doPost(e) {
     }
 
     // --------------------------------------------------------------------------
+    // 2B. BITÁCORA PERMANENTE POR SED (APPEND-ONLY EN HOJA BITACORA_SED)
+    // --------------------------------------------------------------------------
+    if (data.action === "append_sed_bitacora") {
+      var bitResult = appendBitacoraSedEntry(ss, data.entry || data);
+      return jsonResponse(bitResult);
+    }
+
+    if (data.action === "get_sed_bitacora") {
+      return jsonResponse({
+        success: true,
+        entries: readBitacoraSedFromSheet(ss)
+      });
+    }
+
+    // --------------------------------------------------------------------------
     // 3. SINCRONIZACIÓN DE USUARIOS Y ACCESOS
     // --------------------------------------------------------------------------
     if (data.users && Array.isArray(data.users)) {
@@ -148,6 +174,13 @@ function doGet(e) {
       return jsonResponse({
         success: true,
         layers: readCapasSedFromSheet(ss)
+      });
+    }
+    if (action === "get_sed_bitacora") {
+      var ssBit = SpreadsheetApp.getActiveSpreadsheet();
+      return jsonResponse({
+        success: true,
+        entries: readBitacoraSedFromSheet(ssBit)
       });
     }
     return jsonResponse({ success: true, status: "OK" });
@@ -598,6 +631,81 @@ function readCapasSedFromSheet(ss) {
     });
   }
   return layers;
+}
+
+function ensureBitacoraSedSheet(ss) {
+  var sheet = ss.getSheetByName("BITACORA_SED") || ss.getSheetByName("bitacora_sed");
+  if (!sheet) {
+    sheet = ss.insertSheet("BITACORA_SED");
+    sheet.getRange(1, 1, 1, BITACORA_SED_HEADERS.length).setValues([BITACORA_SED_HEADERS]);
+    sheet.setFrozenRows(1);
+  } else if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1, 1, BITACORA_SED_HEADERS.length).setValues([BITACORA_SED_HEADERS]);
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+function appendBitacoraSedEntry(ss, raw) {
+  var sheet = ensureBitacoraSedSheet(ss);
+  var nowStr = Utilities.formatDate(new Date(), "GMT-5", "yyyy-MM-dd HH:mm:ss");
+  var fecha = cleanSupField(raw.fecha || raw.Fecha_Hora) || nowStr;
+  var sed = cleanSupField(raw.sed || raw.SED).toUpperCase();
+  var alimentador = cleanSupField(raw.alimentador || raw.Alimentador).toUpperCase();
+  var ticket = cleanSupField(raw.ticket || raw.Ticket);
+  var llave = cleanSupField(raw.llave || raw.Llave).toUpperCase();
+  var tipoFalla = Array.isArray(raw.tipoFalla)
+    ? raw.tipoFalla.map(function(x) { return cleanSupField(x).toUpperCase(); }).filter(Boolean).join(", ")
+    : cleanSupField(raw.tipoFalla || raw.Tipo_Falla).toUpperCase();
+  var descripcion = cleanSupField(raw.descripcion || raw.Descripcion);
+  var usuario = cleanSupField(raw.usuario || raw.Usuario) || "PLUZ";
+
+  if (!sed) {
+    return { success: false, message: "El código de SED es obligatorio." };
+  }
+  if (!llave && !tipoFalla && !descripcion) {
+    return { success: false, message: "Debe ingresar llave, tipo de falla o descripción." };
+  }
+
+  sheet.appendRow([fecha, sed, alimentador, ticket, llave, tipoFalla, descripcion, usuario]);
+
+  return {
+    success: true,
+    message: "Registro guardado en BITACORA_SED para SED " + sed + ".",
+    entry: {
+      fecha: fecha,
+      sed: sed,
+      alimentador: alimentador,
+      ticket: ticket,
+      llave: llave,
+      tipoFalla: tipoFalla,
+      descripcion: descripcion,
+      usuario: usuario
+    }
+  };
+}
+
+function readBitacoraSedFromSheet(ss) {
+  var sheet = ss.getSheetByName("BITACORA_SED") || ss.getSheetByName("bitacora_sed");
+  if (!sheet || sheet.getLastRow() <= 1) return [];
+  var values = sheet.getDataRange().getValues();
+  var out = [];
+  for (var i = 1; i < values.length; i++) {
+    var row = values[i];
+    var sed = cleanSupField(row[1]).toUpperCase();
+    if (!sed) continue;
+    out.push({
+      fecha: formatCellDateLima(row[0]),
+      sed: sed,
+      alimentador: cleanSupField(row[2]).toUpperCase(),
+      ticket: cleanSupField(row[3]),
+      llave: cleanSupField(row[4]).toUpperCase(),
+      tipoFalla: cleanSupField(row[5]).toUpperCase(),
+      descripcion: cleanSupField(row[6]),
+      usuario: cleanSupField(row[7]) || "PLUZ"
+    });
+  }
+  return out;
 }
 
 function jsonResponse(obj) {

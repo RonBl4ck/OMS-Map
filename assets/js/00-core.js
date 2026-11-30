@@ -164,12 +164,42 @@
             return op;
         }
 
+        function getTicketPluzTechnician(ticket) {
+            const sup = getSupervisorDataForTicket(ticket);
+            if (!sup || !sup.latest) return 'SIN TÉCNICO';
+            const latest = sup.latest;
+            const history = Array.isArray(sup.history) ? sup.history : [latest];
+
+            let jc = cleanSupVal(latest.jefeCuadrilla || latest.jc);
+            if (!jc) {
+                for (let i = 0; i < history.length; i++) {
+                    const entry = history[i];
+                    const candidate = cleanSupVal(entry && (entry.jefeCuadrilla || entry.jc));
+                    if (candidate) {
+                        jc = candidate;
+                        break;
+                    }
+                }
+            }
+            if (!jc) {
+                const opDet = cleanSupVal(latest.detalleOperativo || latest.detalle);
+                if (opDet) {
+                    const jcMatch = opDet.match(/(?:^|\n|\|)\s*(?:jc|jefe\s+de\s+cuadrilla)\s*[:\-]\s*([^\n|]+)/i);
+                    if (jcMatch && jcMatch[1]) {
+                        jc = cleanSupVal(jcMatch[1]);
+                    }
+                }
+            }
+            return jc ? jc.replace(/\s+/g, ' ').trim().toUpperCase() : 'SIN TÉCNICO';
+        }
+
         function syncRecordsPluzStatus() {
             const updateList = (list) => {
                 if (!Array.isArray(list)) return;
                 list.forEach(r => {
                     if (r && typeof r === 'object') {
                         r.estado_pluz = getTicketPluzStatus(r.ticket);
+                        r.tecnico_pluz = getTicketPluzTechnician(r.ticket);
                     }
                 });
             };
@@ -184,6 +214,15 @@
                     }
                     if (typeof window.mapCtrlEstadoPluz.setOptions === 'function') {
                         window.mapCtrlEstadoPluz.setOptions(mapOpts);
+                    }
+                }
+                if (window.mapCtrlTecnicoPluz && Array.isArray(mapLocations)) {
+                    const mapTecOpts = mapLocations.map(m => m.tecnico_pluz || getTicketPluzTechnician(m.ticket));
+                    if (typeof window.mapCtrlTecnicoPluz.setBaseOptions === 'function') {
+                        window.mapCtrlTecnicoPluz.setBaseOptions(mapTecOpts);
+                    }
+                    if (typeof window.mapCtrlTecnicoPluz.setOptions === 'function') {
+                        window.mapCtrlTecnicoPluz.setOptions(mapTecOpts);
                     }
                 }
                 if (window.tdCtrlEstadoPluz && Array.isArray(tdOmsRecords)) {
@@ -253,6 +292,7 @@
             window.getSupervisorDataForTicket = getSupervisorDataForTicket;
             window.getSupervisorLogsForSed = getSupervisorLogsForSed;
             window.getTicketPluzStatus = getTicketPluzStatus;
+            window.getTicketPluzTechnician = getTicketPluzTechnician;
             window.syncRecordsPluzStatus = syncRecordsPluzStatus;
             window.addSupervisorLogOptimistic = addSupervisorLogOptimistic;
             window.supervisorRecordsMap = supervisorRecordsMap;
@@ -1180,14 +1220,21 @@
         }
 
         // === COMPONENTE MULTI-SELECT CHECKBOX ===
-        function initMultiSelect(containerId, titlePrefix, valuesList, onChangeCallback, labelFormatter = value => value) {
+        function initMultiSelect(containerId, titlePrefix, valuesList, onChangeCallback, labelFormatter = value => value, config = {}) {
             if (typeof DomUtils !== 'undefined' && typeof DomUtils.initMultiSelect === 'function') {
-                return DomUtils.initMultiSelect(containerId, titlePrefix, valuesList, onChangeCallback, labelFormatter);
+                return DomUtils.initMultiSelect(containerId, titlePrefix, valuesList, onChangeCallback, labelFormatter, config);
             }
             const container = document.getElementById(containerId);
             if (!container) return null;
             container.innerHTML = "";
             container.className = "custom-multiselect";
+
+            const isSearchable = Boolean(config && config.searchable);
+            const searchPlaceholder = (config && config.searchPlaceholder) ? String(config.searchPlaceholder) : "Buscar...";
+            const normalizeSearchKey = (str) => {
+                if (!str) return '';
+                return String(str).trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+            };
 
             const isDiaFilter = titlePrefix === "Día" || titlePrefix === "Dia";
             const sortFn = (titlePrefix === "Intervalo") ? sortIntervals 
@@ -1231,6 +1278,20 @@
                 }
             }
 
+            let searchInput = null;
+            if (isSearchable) {
+                const searchBox = document.createElement("div");
+                searchBox.className = "multiselect-search-box";
+                searchInput = document.createElement("input");
+                searchInput.type = "search";
+                searchInput.className = "multiselect-search-input";
+                searchInput.placeholder = searchPlaceholder;
+                searchInput.setAttribute("aria-label", searchPlaceholder);
+                searchInput.setAttribute("autocomplete", "off");
+                searchBox.appendChild(searchInput);
+                menu.appendChild(searchBox);
+            }
+
             const allItem = document.createElement("label");
             allItem.className = "multiselect-item";
             allItem.style.fontWeight = "bold";
@@ -1247,17 +1308,59 @@
 
             const optionList = document.createElement("div");
             menu.appendChild(optionList);
-            let optionCbs = [];
+            let optionItems = [];
+
+            function getNormalizedQuery() {
+                return searchInput ? normalizeSearchKey(searchInput.value) : '';
+            }
+
+            function syncAllCheckbox() {
+                const query = getNormalizedQuery();
+                if (query) {
+                    const visible = optionItems.filter(entry => entry.item.style.display !== 'none');
+                    allCb.checked = visible.length > 0 && visible.every(entry => entry.cb.checked);
+                } else {
+                    allCb.checked = isAllSelectedState || (options.length > 0 && selectedVals.size === options.length);
+                }
+            }
+
+            function applySearchFilter() {
+                const query = getNormalizedQuery();
+                optionItems.forEach(entry => {
+                    entry.item.style.display = (!query || entry.searchKey.includes(query)) ? '' : 'none';
+                });
+                syncAllCheckbox();
+            }
+
+            function clearSearch() {
+                if (searchInput && searchInput.value !== '') {
+                    searchInput.value = '';
+                }
+                applySearchFilter();
+            }
+
+            if (searchInput) {
+                searchInput.addEventListener("input", () => {
+                    applySearchFilter();
+                });
+                searchInput.addEventListener("keydown", (event) => {
+                    if (event.key === "Escape" && searchInput.value) {
+                        event.stopPropagation();
+                        clearSearch();
+                    }
+                });
+            }
 
             function renderOptions() {
                 optionList.innerHTML = "";
-                optionCbs = options.map(val => {
+                optionItems = options.map(val => {
                     const item = document.createElement("label");
                     item.className = "multiselect-item";
                     const cb = document.createElement("input");
                     cb.type = "checkbox";
                     cb.value = val;
                     cb.checked = selectedVals.has(val);
+                    const labelText = labelFormatter(val);
                     cb.addEventListener("change", () => {
                         if (cb.checked) {
                             selectedVals.add(val);
@@ -1267,31 +1370,52 @@
                             intendedSelectedVals.delete(val);
                         }
                         isAllSelectedState = options.length > 0 && selectedVals.size === options.length;
-                        allCb.checked = isAllSelectedState;
+                        syncAllCheckbox();
                         updateBtnLabel();
                         onChangeCallback(Array.from(selectedVals));
                     });
                     item.appendChild(cb);
-                    item.appendChild(document.createTextNode(labelFormatter(val)));
+                    item.appendChild(document.createTextNode(labelText));
                     optionList.appendChild(item);
-                    return cb;
+                    return {
+                        item,
+                        cb,
+                        val,
+                        searchKey: normalizeSearchKey(`${labelText} ${val}`)
+                    };
                 });
-                allCb.checked = isAllSelectedState || (options.length > 0 && selectedVals.size === options.length);
+                applySearchFilter();
                 updateBtnLabel();
             }
 
             allCb.addEventListener("change", () => {
                 const checkAll = allCb.checked;
-                selectedVals.clear();
-                intendedSelectedVals.clear();
-                isAllSelectedState = checkAll;
-                optionCbs.forEach(cb => {
-                    cb.checked = checkAll;
-                    if (checkAll) {
-                        selectedVals.add(cb.value);
-                        intendedSelectedVals.add(cb.value);
-                    }
-                });
+                const query = getNormalizedQuery();
+                if (query) {
+                    const visible = optionItems.filter(entry => entry.item.style.display !== 'none');
+                    visible.forEach(entry => {
+                        entry.cb.checked = checkAll;
+                        if (checkAll) {
+                            selectedVals.add(entry.val);
+                            intendedSelectedVals.add(entry.val);
+                        } else {
+                            selectedVals.delete(entry.val);
+                            intendedSelectedVals.delete(entry.val);
+                        }
+                    });
+                    isAllSelectedState = options.length > 0 && selectedVals.size === options.length;
+                } else {
+                    selectedVals.clear();
+                    intendedSelectedVals.clear();
+                    isAllSelectedState = checkAll;
+                    optionItems.forEach(entry => {
+                        entry.cb.checked = checkAll;
+                        if (checkAll) {
+                            selectedVals.add(entry.val);
+                            intendedSelectedVals.add(entry.val);
+                        }
+                    });
+                }
                 updateBtnLabel();
                 onChangeCallback(Array.from(selectedVals));
             });
@@ -1302,13 +1426,22 @@
                     if (m !== menu) m.classList.remove("show");
                 });
                 menu.classList.toggle("show");
-                btn.setAttribute("aria-expanded", String(menu.classList.contains("show")));
+                const isOpen = menu.classList.contains("show");
+                btn.setAttribute("aria-expanded", String(isOpen));
+                if (searchInput) {
+                    if (isOpen) {
+                        setTimeout(() => searchInput.focus(), 0);
+                    } else {
+                        clearSearch();
+                    }
+                }
             });
 
             menu.addEventListener("keydown", event => {
                 if (event.key !== "Escape") return;
                 menu.classList.remove("show");
                 btn.setAttribute("aria-expanded", "false");
+                if (searchInput) clearSearch();
                 btn.focus();
             });
 
@@ -1320,6 +1453,7 @@
                 getSelected: () => Array.from(selectedVals),
                 isAllSelected: () => isAllSelectedState || (options.length > 0 && selectedVals.size === options.length),
                 reset: () => {
+                    if (searchInput) searchInput.value = '';
                     options = [...initialOptions];
                     selectedVals = new Set(options);
                     intendedSelectedVals = new Set(options);
@@ -1332,10 +1466,10 @@
                     selectedVals = new Set(list.filter(v => options.includes(v)));
                     intendedSelectedVals = new Set(selectedVals);
                     isAllSelectedState = options.length > 0 && selectedVals.size === options.length;
-                    allCb.checked = isAllSelectedState;
-                    optionCbs.forEach(cb => {
-                        cb.checked = selectedVals.has(cb.value);
+                    optionItems.forEach(entry => {
+                        entry.cb.checked = selectedVals.has(entry.val);
                     });
+                    syncAllCheckbox();
                     updateBtnLabel();
                     if (triggerChange && typeof onChangeCallback === 'function') {
                         onChangeCallback(Array.from(selectedVals));

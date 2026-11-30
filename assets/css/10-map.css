@@ -619,6 +619,69 @@
             background: var(--border-default);
             margin: 4px 0;
         }
+        .multiselect-search-box {
+            position: sticky;
+            top: 0;
+            z-index: 2;
+            background: var(--surface-card);
+            padding: 6px 8px;
+            border-bottom: 1px solid var(--border-default);
+        }
+        .multiselect-search-input,
+        .search-container-map .multiselect-search-box .multiselect-search-input {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 5px 8px;
+            font-family: var(--font-sans);
+            font-size: 12px;
+            color: var(--ink-primary);
+            background: var(--surface-subtle);
+            border: 1px solid var(--border-strong);
+            border-radius: var(--radius-sm);
+            outline: none;
+            transition: border-color var(--duration-fast) var(--ease-out);
+        }
+        .multiselect-search-input:focus-visible,
+        .search-container-map .multiselect-search-box .multiselect-search-input:focus-visible {
+            border-color: var(--pluz-blue);
+            box-shadow: 0 0 0 2px rgba(60, 90, 159, 0.18);
+        }
+        [data-theme="dark"] .multiselect-search-input,
+        [data-theme="dark"] .search-container-map .multiselect-search-box .multiselect-search-input {
+            background: var(--surface-canvas);
+        }
+        .multiselect-btn--active {
+            background: var(--pluz-blue-subtle);
+            border-color: var(--pluz-blue);
+            color: var(--pluz-blue-active);
+        }
+        .multiselect-btn--active:after {
+            color: var(--pluz-blue-active);
+        }
+        [data-theme="dark"] .multiselect-btn--active {
+            background: rgba(60, 90, 159, 0.28);
+            border-color: #6b8dd6;
+            color: #dbeafe;
+        }
+        [data-theme="dark"] .multiselect-btn--active:after {
+            color: #dbeafe;
+        }
+        .map-criteria-dropdown .multiselect-btn {
+            min-width: 104px;
+        }
+        .map-criteria-menu {
+            padding: 6px;
+            min-width: 215px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        .map-criteria-item {
+            width: 100%;
+            box-sizing: border-box;
+            justify-content: flex-start;
+            padding: 7px 10px;
+        }
 
         /* LEYENDA EN ESQUINA INFERIOR DERECHA */
         .map-legend-bottom-right {

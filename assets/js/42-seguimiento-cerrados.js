@@ -13,6 +13,7 @@
         empresa: 'closedFilterCompany',
         tecnico: 'closedFilterTech',
         zona: 'closedFilterZone',
+        tipoFallaReal: 'closedFilterFault',
         estado: 'closedFilterState'
     };
     const CLOSED_FILTER_LABELS = {
@@ -20,6 +21,7 @@
         closedFilterCompany: 'Empresa',
         closedFilterTech: 'Técnico',
         closedFilterZone: 'Zona / SET',
+        closedFilterFault: 'Falla Real',
         closedFilterState: 'Estado'
     };
 
@@ -586,6 +588,9 @@
     function onEjecutadosRecordsUpdatedForCerrados() {
         if (!isPluzAdmin() || !allClosedTickets.length) return;
         rebuildClosedTicketsFromSources();
+        if (closedFiltersInitialized) {
+            refreshClosedFilterOptions();
+        }
         const isViewingClosed = typeof document !== 'undefined' && document.body?.dataset?.primaryView === 'closedTracking';
         if (isViewingClosed) {
             renderSeguimientoCerrados();

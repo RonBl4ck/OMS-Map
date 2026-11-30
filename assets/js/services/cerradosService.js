@@ -214,6 +214,7 @@
                 const alimentador = execMatch ? getProp(execMatch, 'Alimentador', 'alimentador', 'ALIMENTADOR') : '';
                 const fallaRealRaw = execMatch ? getProp(execMatch, 'Falla Real', 'falla_real', 'Objeto Técnico', 'Objeto Tecnico', 'Objeto Tcnico') : '';
                 const fallaReal = (fallaRealRaw && fallaRealRaw.toUpperCase() !== tipo.toUpperCase()) ? fallaRealRaw : '';
+                const tipoFallaReal = fallaReal || tipo;
 
                 const notaTech = cleanText(item.nota || item.Nota);
                 const notaExec = execMatch ? getProp(execMatch, 'Nota específica', 'Nota especifica', 'nota_especifica', 'nota', 'Observaciones') : '';
@@ -242,6 +243,7 @@
                     alimentador: alimentador || '',
                     tipo,
                     fallaReal,
+                    tipoFallaReal,
                     estado,
                     inicio: inicioRaw || '--',
                     fin: finRaw || '--',

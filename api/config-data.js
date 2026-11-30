@@ -74,6 +74,7 @@ module.exports = async (req, res) => {
         let sheetsUrlSedCriticas = process.env.SHEETS_URL_SED_CRITICAS || "";
         let sheetsUrlSuministrosImportantes = process.env.SHEETS_URL_SUMINISTROS_IMPORTANTES || "";
         let sheetsUrlSupervisor = process.env.SHEETS_URL_SUPERVISOR || "";
+        let sheetsUrlBitacoraSed = process.env.SHEETS_URL_BITACORA_SED || "";
         let sheetsUrlCreacionOdm = process.env.SHEETS_URL_CREACION_ODM || "";
         let operalogGasUrl = process.env.OPERALOG_GAS_URL || "";
 
@@ -89,7 +90,7 @@ module.exports = async (req, res) => {
                           process.env.NEXT_PUBLIC_CARTO_KEY || "";
 
         // Fallback a config.json si alguna variable no está en process.env
-        if (!sheetsUrl || !sheetsUrlEjecutados || !sheetsUrlLlamadas || !sheetsUrlTecnicos || !sheetsUrlSedCriticas || !sheetsUrlSuministrosImportantes || !sheetsUrlSupervisor || !sheetsUrlCreacionOdm || !operalogGasUrl || !cartoApiKey) {
+        if (!sheetsUrl || !sheetsUrlEjecutados || !sheetsUrlLlamadas || !sheetsUrlTecnicos || !sheetsUrlSedCriticas || !sheetsUrlSuministrosImportantes || !sheetsUrlSupervisor || !sheetsUrlBitacoraSed || !sheetsUrlCreacionOdm || !operalogGasUrl || !cartoApiKey) {
             const fs = require('fs');
             const path = require('path');
             try {
@@ -103,6 +104,7 @@ module.exports = async (req, res) => {
                     if (!sheetsUrlSedCriticas && cfg.sheets_url_sed_criticas) sheetsUrlSedCriticas = cfg.sheets_url_sed_criticas;
                     if (!sheetsUrlSuministrosImportantes && cfg.sheets_url_suministros_importantes) sheetsUrlSuministrosImportantes = cfg.sheets_url_suministros_importantes;
                     if (!sheetsUrlSupervisor && cfg.sheets_url_supervisor) sheetsUrlSupervisor = cfg.sheets_url_supervisor;
+                    if (!sheetsUrlBitacoraSed && cfg.sheets_url_bitacora_sed) sheetsUrlBitacoraSed = cfg.sheets_url_bitacora_sed;
                     if (!sheetsUrlCreacionOdm && cfg.sheets_url_creacion_odm) sheetsUrlCreacionOdm = cfg.sheets_url_creacion_odm;
                     if (!operalogGasUrl && cfg.operalog_gas_url) operalogGasUrl = cfg.operalog_gas_url;
                     if (!cartoApiKey && (cfg.carto_api_key || cfg.cartoApiKey || cfg.carto_key)) {
@@ -141,6 +143,7 @@ module.exports = async (req, res) => {
             sheets_url_sed_criticas: isAdmin ? sheetsUrlSedCriticas : "",
             sheets_url_suministros_importantes: isAdmin ? sheetsUrlSuministrosImportantes : "",
             sheets_url_supervisor: isAdmin ? sheetsUrlSupervisor : "",
+            sheets_url_bitacora_sed: isAdmin ? sheetsUrlBitacoraSed : "",
             sheets_url_creacion_odm: isAdmin ? sheetsUrlCreacionOdm : "",
             operalog_gas_url: isAdmin ? operalogGasUrl : "",
             carto_api_key: cartoApiKey

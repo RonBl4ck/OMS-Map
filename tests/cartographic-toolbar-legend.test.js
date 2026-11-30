@@ -9,15 +9,23 @@ const mapCss = fs.readFileSync(path.join(root, 'assets', 'css', '10-map.css'), '
 const mapJs = fs.readFileSync(path.join(root, 'assets', 'js', '10-map.js'), 'utf8');
 
 test('index.html usa clases semánticas en #mapSearchToolbar sin estilos inline de alarma en chips inactivos', () => {
-  const toolbarMatch = html.match(/id="mapSearchToolbar"[\s\S]*?<\/div>\s*<\/div>/);
-  assert.ok(toolbarMatch, 'Debe existir #mapSearchToolbar');
-  const toolbarHtml = toolbarMatch[0];
+  const toolbarStart = html.indexOf('id="mapSearchToolbar"');
+  const legendStart = html.indexOf('id="addressResultBox"');
+  assert.ok(toolbarStart !== -1 && legendStart > toolbarStart, 'Debe existir #mapSearchToolbar');
+  const toolbarHtml = html.slice(toolbarStart, legendStart);
   assert.doesNotMatch(toolbarHtml, /background:\s*#(fff1f2|fef2f2|ccfbf1|fee2e2|fef3c7)/i, 'Chips inactivos no deben tener fondos de alerta inline');
   assert.match(toolbarHtml, /class="checkbox-filter-label map-filter-chip/);
   assert.match(toolbarHtml, /id="searchTypeMap"[^>]*class="map-filter-select"/);
   assert.match(toolbarHtml, /id="lblImpSuminMap"[^>]*style="display:\s*none;"/, '#lblImpSuminMap debe mantener style="display: none;"');
   assert.match(toolbarHtml, /id="mapMultiEstadoPluz"[^>]*style="display:\s*none;"/, '#mapMultiEstadoPluz debe mantener style="display: none;"');
+  assert.match(toolbarHtml, /id="mapMultiTecnicoPluz"[^>]*style="display:\s*none;"/, '#mapMultiTecnicoPluz debe mantener style="display: none;"');
   assert.match(toolbarHtml, /id="mapMultiCapaSed"[^>]*style="display:\s*none;"/, '#mapMultiCapaSed debe mantener style="display: none;"');
+  assert.match(toolbarHtml, /id="btnMapFiltros"[^>]*>Filtros<\/button>/, '#btnMapFiltros debe decir exactamente Filtros sin emojis');
+  const menuMatch = toolbarHtml.match(/id="mapMultiFiltrosMenu"[\s\S]*?<\/div>/);
+  assert.ok(menuMatch, 'Debe existir #mapMultiFiltrosMenu');
+  for (const chkId of ['chk7LlamadasMap', 'chkReincSedMap', 'chkReincSuminMap', 'chkImpSuminMap', 'chkCriticaMap']) {
+    assert.match(menuMatch[0], new RegExp(`id="${chkId}"`), `#mapMultiFiltrosMenu debe contener #${chkId}`);
+  }
 });
 
 test('10-map.css respeta DESIGN.md: cero Segoe UI, chips quietos en reposo, sin dark glow en leyenda y hover con media query', () => {
@@ -62,8 +70,8 @@ test('30-responsive.css y 10-map.css corrigen checkbox móvil, solapamiento leye
   assert.match(mapCss, /\.map-legend-bottom-right[\s\S]*right:\s*58px/, 'Leyenda desktop debe dejar libre el control Zoom derecho');
 });
 
-test('index.html incluye placeholders disabled en los 6 multiselect del mapa para evitar salto de layout (CLS)', () => {
-  for (const id of ['mapMultiDia', 'mapMultiEstado', 'mapMultiEmpresa', 'mapMultiFalla', 'mapMultiEstadoPluz', 'mapMultiCapaSed']) {
+test('index.html incluye placeholders disabled en los 7 multiselect del mapa para evitar salto de layout (CLS)', () => {
+  for (const id of ['mapMultiDia', 'mapMultiEstado', 'mapMultiEmpresa', 'mapMultiFalla', 'mapMultiEstadoPluz', 'mapMultiTecnicoPluz', 'mapMultiCapaSed']) {
     const rx = new RegExp(`id="${id}"[^>]*class="custom-multiselect"[^>]*><button[^>]*class="multiselect-btn multiselect-btn--loading"[^>]*disabled`);
     assert.match(html, rx, `El contenedor #${id} debe incluir un botón placeholder deshabilitado desde el inicio`);
   }

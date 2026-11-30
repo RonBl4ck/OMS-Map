@@ -155,12 +155,15 @@
     }
 
     // === COMPONENTE MULTI-SELECT CHECKBOX ===
-    function initMultiSelect(containerId, titlePrefix, valuesList, onChangeCallback, labelFormatter = value => value) {
+    function initMultiSelect(containerId, titlePrefix, valuesList, onChangeCallback, labelFormatter = value => value, config = {}) {
         if (typeof document === 'undefined') return null;
         const container = document.getElementById(containerId);
         if (!container) return null;
         container.innerHTML = "";
         container.className = "custom-multiselect";
+
+        const isSearchable = Boolean(config && config.searchable);
+        const searchPlaceholder = (config && config.searchPlaceholder) ? String(config.searchPlaceholder) : "Buscar...";
 
         const resolveSortDias = (typeof root !== 'undefined' && root.sortDias) || (typeof sortDias === 'function' ? sortDias : null);
         const resolveSortIntervals = (typeof root !== 'undefined' && root.sortIntervals) || (typeof sortIntervals === 'function' ? sortIntervals : null);
@@ -206,6 +209,20 @@
             }
         }
 
+        let searchInput = null;
+        if (isSearchable) {
+            const searchBox = document.createElement("div");
+            searchBox.className = "multiselect-search-box";
+            searchInput = document.createElement("input");
+            searchInput.type = "search";
+            searchInput.className = "multiselect-search-input";
+            searchInput.placeholder = searchPlaceholder;
+            searchInput.setAttribute("aria-label", searchPlaceholder);
+            searchInput.setAttribute("autocomplete", "off");
+            searchBox.appendChild(searchInput);
+            menu.appendChild(searchBox);
+        }
+
         const allItem = document.createElement("label");
         allItem.className = "multiselect-item";
         allItem.style.fontWeight = "bold";
@@ -222,17 +239,59 @@
 
         const optionList = document.createElement("div");
         menu.appendChild(optionList);
-        let optionCbs = [];
+        let optionItems = [];
+
+        function getNormalizedQuery() {
+            return searchInput ? normalizeKey(searchInput.value) : '';
+        }
+
+        function syncAllCheckbox() {
+            const query = getNormalizedQuery();
+            if (query) {
+                const visible = optionItems.filter(entry => entry.item.style.display !== 'none');
+                allCb.checked = visible.length > 0 && visible.every(entry => entry.cb.checked);
+            } else {
+                allCb.checked = isAllSelectedState || (options.length > 0 && selectedVals.size === options.length);
+            }
+        }
+
+        function applySearchFilter() {
+            const query = getNormalizedQuery();
+            optionItems.forEach(entry => {
+                entry.item.style.display = (!query || entry.searchKey.includes(query)) ? '' : 'none';
+            });
+            syncAllCheckbox();
+        }
+
+        function clearSearch() {
+            if (searchInput && searchInput.value !== '') {
+                searchInput.value = '';
+            }
+            applySearchFilter();
+        }
+
+        if (searchInput) {
+            searchInput.addEventListener("input", () => {
+                applySearchFilter();
+            });
+            searchInput.addEventListener("keydown", (event) => {
+                if (event.key === "Escape" && searchInput.value) {
+                    event.stopPropagation();
+                    clearSearch();
+                }
+            });
+        }
 
         function renderOptions() {
             optionList.innerHTML = "";
-            optionCbs = options.map(val => {
+            optionItems = options.map(val => {
                 const item = document.createElement("label");
                 item.className = "multiselect-item";
                 const cb = document.createElement("input");
                 cb.type = "checkbox";
                 cb.value = val;
                 cb.checked = selectedVals.has(val);
+                const labelText = labelFormatter(val);
                 cb.addEventListener("change", () => {
                     if (cb.checked) {
                         selectedVals.add(val);
@@ -242,31 +301,52 @@
                         intendedSelectedVals.delete(val);
                     }
                     isAllSelectedState = options.length > 0 && selectedVals.size === options.length;
-                    allCb.checked = isAllSelectedState;
+                    syncAllCheckbox();
                     updateBtnLabel();
                     onChangeCallback(Array.from(selectedVals));
                 });
                 item.appendChild(cb);
-                item.appendChild(document.createTextNode(labelFormatter(val)));
+                item.appendChild(document.createTextNode(labelText));
                 optionList.appendChild(item);
-                return cb;
+                return {
+                    item,
+                    cb,
+                    val,
+                    searchKey: normalizeKey(`${labelText} ${val}`)
+                };
             });
-            allCb.checked = isAllSelectedState || (options.length > 0 && selectedVals.size === options.length);
+            applySearchFilter();
             updateBtnLabel();
         }
 
         allCb.addEventListener("change", () => {
             const checkAll = allCb.checked;
-            selectedVals.clear();
-            intendedSelectedVals.clear();
-            isAllSelectedState = checkAll;
-            optionCbs.forEach(cb => {
-                cb.checked = checkAll;
-                if (checkAll) {
-                    selectedVals.add(cb.value);
-                    intendedSelectedVals.add(cb.value);
-                }
-            });
+            const query = getNormalizedQuery();
+            if (query) {
+                const visible = optionItems.filter(entry => entry.item.style.display !== 'none');
+                visible.forEach(entry => {
+                    entry.cb.checked = checkAll;
+                    if (checkAll) {
+                        selectedVals.add(entry.val);
+                        intendedSelectedVals.add(entry.val);
+                    } else {
+                        selectedVals.delete(entry.val);
+                        intendedSelectedVals.delete(entry.val);
+                    }
+                });
+                isAllSelectedState = options.length > 0 && selectedVals.size === options.length;
+            } else {
+                selectedVals.clear();
+                intendedSelectedVals.clear();
+                isAllSelectedState = checkAll;
+                optionItems.forEach(entry => {
+                    entry.cb.checked = checkAll;
+                    if (checkAll) {
+                        selectedVals.add(entry.val);
+                        intendedSelectedVals.add(entry.val);
+                    }
+                });
+            }
             updateBtnLabel();
             onChangeCallback(Array.from(selectedVals));
         });
@@ -277,13 +357,22 @@
                 if (m !== menu) m.classList.remove("show");
             });
             menu.classList.toggle("show");
-            btn.setAttribute("aria-expanded", String(menu.classList.contains("show")));
+            const isOpen = menu.classList.contains("show");
+            btn.setAttribute("aria-expanded", String(isOpen));
+            if (searchInput) {
+                if (isOpen) {
+                    setTimeout(() => searchInput.focus(), 0);
+                } else {
+                    clearSearch();
+                }
+            }
         });
 
         menu.addEventListener("keydown", event => {
             if (event.key !== "Escape") return;
             menu.classList.remove("show");
             btn.setAttribute("aria-expanded", "false");
+            if (searchInput) clearSearch();
             btn.focus();
         });
 
@@ -295,6 +384,7 @@
             getSelected: () => Array.from(selectedVals),
             isAllSelected: () => isAllSelectedState || (options.length > 0 && selectedVals.size === options.length),
             reset: () => {
+                if (searchInput) searchInput.value = '';
                 options = [...initialOptions];
                 selectedVals = new Set(options);
                 intendedSelectedVals = new Set(options);
@@ -307,10 +397,10 @@
                 selectedVals = new Set(list.filter(v => options.includes(v)));
                 intendedSelectedVals = new Set(selectedVals);
                 isAllSelectedState = options.length > 0 && selectedVals.size === options.length;
-                allCb.checked = isAllSelectedState;
-                optionCbs.forEach(cb => {
-                    cb.checked = selectedVals.has(cb.value);
+                optionItems.forEach(entry => {
+                    entry.cb.checked = selectedVals.has(entry.val);
                 });
+                syncAllCheckbox();
                 updateBtnLabel();
                 if (triggerChange && typeof onChangeCallback === 'function') {
                     onChangeCallback(Array.from(selectedVals));
