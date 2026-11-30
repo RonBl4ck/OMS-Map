@@ -839,8 +839,8 @@ function renderCriticalChart(events) {
                 {
                     label: 'Resuelto / Ejecutado',
                     data: dataEjecutados,
-                    backgroundColor: '#0284c7',
-                    hoverBackgroundColor: '#0369a1',
+                    backgroundColor: '#3c5a9f',
+                    hoverBackgroundColor: '#2e4885',
                     borderRadius: 6,
                     borderSkipped: false,
                     maxBarThickness: 14,
@@ -851,8 +851,8 @@ function renderCriticalChart(events) {
                 {
                     label: 'Pendiente Actual OMS',
                     data: dataPendientes,
-                    backgroundColor: '#ef4444',
-                    hoverBackgroundColor: '#dc2626',
+                    backgroundColor: '#e63946',
+                    hoverBackgroundColor: '#c82333',
                     borderRadius: 6,
                     borderSkipped: false,
                     maxBarThickness: 14,
@@ -872,7 +872,7 @@ function renderCriticalChart(events) {
             plugins: {
                 legend: { display: false },
                 tooltip: {
-                    backgroundColor: '#0f172a',
+                    backgroundColor: '#111c38',
                     titleColor: '#f8fafc',
                     bodyColor: '#f8fafc',
                     padding: 10,
@@ -890,12 +890,12 @@ function renderCriticalChart(events) {
                 x: {
                     stacked: true,
                     grid: { display: false },
-                    ticks: { font: { size: 10, weight: '600' }, color: '#64748b', maxRotation: 45 }
+                    ticks: { font: { size: 11, weight: '600' }, color: '#64748b', maxRotation: 45 }
                 },
                 y: {
                     stacked: true,
                     beginAtZero: true,
-                    ticks: { stepSize: 1, font: { size: 10 }, color: '#64748b', precision: 0 },
+                    ticks: { stepSize: 1, font: { size: 11 }, color: '#64748b', precision: 0 },
                     grid: { color: 'rgba(241, 245, 249, 0.8)' }
                 }
             }
@@ -906,8 +906,8 @@ function renderCriticalChart(events) {
     const legendEl = document.getElementById('criticalChartLegendCustom');
     if (legendEl) {
         legendEl.innerHTML = `
-            <span><i class="legend-dot" style="background:#0284c7;"></i> Resuelto / Ejecutado (${totalEjecutados})</span>
-            <span><i class="legend-dot dot-pend" style="background:#ef4444;"></i> Pendiente Actual OMS (${totalPendientes})</span>
+            <span><i class="legend-dot dot-duckdb" style="background:#3c5a9f;"></i> Resuelto / Ejecutado (${totalEjecutados})</span>
+            <span><i class="legend-dot dot-pend" style="background:#e63946;"></i> Pendiente Actual OMS (${totalPendientes})</span>
         `;
     }
 }
@@ -1012,7 +1012,7 @@ function renderCriticalInsights(events) {
             <div class="insight-content">
                 <div class="insight-title">Patrón Temporal</div>
                 <div class="insight-value">${patronBadge}</div>
-                <div style="font-size:10px; color:#64748b; margin-top:2px;">${escapeHtml(patronSub)}</div>
+                <div class="insight-subtext">${escapeHtml(patronSub)}</div>
             </div>
         </div>
 
@@ -1029,7 +1029,7 @@ function renderCriticalInsights(events) {
             <div class="insight-content">
                 <div class="insight-title">Llave Crítica</div>
                 <div class="insight-value" title="${escapeHtml(topKeyStr)}">${escapeHtml(topKeyStr)}</div>
-                <div style="font-size:10px; color:#64748b; margin-top:2px;">Mayor concentración</div>
+                <div class="insight-subtext">Mayor concentración</div>
             </div>
         </div>
 
@@ -1038,7 +1038,7 @@ function renderCriticalInsights(events) {
             <div class="insight-content">
                 <div class="insight-title">Total en Rango</div>
                 <div class="insight-value">${total} fallas de red</div>
-                <div style="font-size:10px; color:#64748b; margin-top:2px;">${cntDuck} Hist · ${cnt7d} Rec · ${cntPend} Act</div>
+                <div class="insight-subtext">${cntDuck} Hist · ${cnt7d} Rec · ${cntPend} Act</div>
             </div>
         </div>
     `;
@@ -1128,12 +1128,12 @@ function renderCriticalEventsTable(events) {
         const ticketVal = String(e.id || '').trim();
         const displayTicket = ticketVal && ticketVal !== 'None' ? ticketVal : 'S/N';
         const llStr = e.m || e.l === 'MULTI_LLAVE' 
-            ? '<span style="color:#b45309; font-weight:700;">MULTI-LLAVE</span>' 
-            : `<span style="font-weight:600;">${escapeHtml(e.l)}</span>`;
+            ? '<span class="critical-key-multi">MULTI-LLAVE</span>' 
+            : `<span class="critical-key-label">${escapeHtml(e.l)}</span>`;
 
         return `
             <tr>
-                <td style="font-weight:600; white-space:nowrap; color:#334155;">${escapeHtml(e.f)}</td>
+                <td class="critical-date-cell">${escapeHtml(e.f)}</td>
                 <td>
                     <div class="ticket-cell">
                         <span class="source-dot ${dotClass}" title="${srcTitle}"></span>
@@ -1145,7 +1145,7 @@ function renderCriticalEventsTable(events) {
                 </td>
                 <td>${llStr}</td>
                 <td><span class="falla-pill">${escapeHtml(e.t)}</span></td>
-                <td style="font-size:11.5px; color:#475569;" title="${escapeHtml(e.obs)}">${escapeHtml(e.obs || 'Sin observaciones')}</td>
+                <td class="critical-obs-cell" title="${escapeHtml(e.obs)}">${escapeHtml(e.obs || 'Sin observaciones')}</td>
             </tr>
         `;
     }).join('');
@@ -1290,10 +1290,10 @@ function focusCriticalSedOnMap() {
         L.popup()
             .setLatLng([histLat, histLon])
             .setContent(`
-                <div style="font-family:'Inter',sans-serif; padding:4px;">
-                    <b style="color:#0f172a; font-size:13px;">SED ${sedCode}</b>
-                    <p style="margin:4px 0; font-size:11px; color:#64748b;">Subestación Reincidente Crítica</p>
-                    <span style="display:inline-block; font-size:10px; font-weight:700; background:#f1f5f9; color:#475569; padding:2px 6px; border-radius:4px;">Sin falla activa en curso</span>
+                <div class="oms-popup critical-hist-popup">
+                    <div class="critical-hist-popup__title">SED ${escapeHtml(sedCode)}</div>
+                    <p class="critical-hist-popup__subtitle">Subestación Reincidente Crítica</p>
+                    <span class="critical-hist-popup__badge">Sin falla activa en curso</span>
                 </div>
             `)
             .openOn(targetMap);
@@ -1390,7 +1390,7 @@ function closeCriticalToast() {
     const toast = document.getElementById('criticalToastNotification');
     if (toast) {
         toast.classList.remove('slide-in');
-        setTimeout(() => { toast.style.display = 'none'; }, 300);
+        setTimeout(() => { toast.style.display = 'none'; }, 160);
     }
 }
 

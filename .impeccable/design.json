@@ -1,0 +1,162 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-26T20:10:00Z",
+  "title": "Design System: OMS Map — Pluz Energía",
+  "extensions": {
+    "colorMeta": {
+      "pluz-blue": {
+        "role": "primary",
+        "displayName": "Azul PLUZ",
+        "canonical": "#3c5a9f",
+        "tonalRamp": ["#111c38", "#1c2d57", "#223769", "#2e4885", "#3c5a9f", "#6480be", "#a3b6de", "#edf2fa"]
+      },
+      "pluz-yellow": {
+        "role": "secondary",
+        "displayName": "Amarillo PLUZ",
+        "canonical": "#fbc140",
+        "tonalRamp": ["#4a3204", "#785108", "#a8730c", "#d4961a", "#fbc140", "#fcd26f", "#fde6a8", "#fef7e0"]
+      },
+      "pluz-green": {
+        "role": "secondary",
+        "displayName": "Verde PLUZ",
+        "canonical": "#6cab5e",
+        "tonalRamp": ["#193015", "#294d23", "#3d6e34", "#528c47", "#6cab5e", "#8fc283", "#bdddb5", "#eef7ec"]
+      },
+      "pluz-dark": {
+        "role": "neutral",
+        "displayName": "Azul Oscuro PLUZ",
+        "canonical": "#111c38",
+        "tonalRamp": ["#090f20", "#111c38", "#1a294d", "#283b66", "#425580", "#7687ad", "#b4c0d9", "#eef1f7"]
+      },
+      "plazo-overdue": {
+        "role": "tertiary",
+        "displayName": "Rojo Alerta / Fuera de Plazo",
+        "canonical": "#e63946",
+        "tonalRamp": ["#4c0c12", "#7c141d", "#ad1d29", "#cc2836", "#e63946", "#ef6c76", "#f7a8ae", "#fdecee"]
+      },
+      "plazo-warning": {
+        "role": "tertiary",
+        "displayName": "Ámbar Próximo a Vencer",
+        "canonical": "#d97706",
+        "tonalRamp": ["#452103", "#733905", "#a35307", "#c26508", "#d97706", "#f59e0b", "#fcd34d", "#fef3c7"]
+      },
+      "surface-canvas": {
+        "role": "neutral",
+        "displayName": "Lienzo Gris Ultra Claro PLUZ",
+        "canonical": "#f8f9fa",
+        "tonalRamp": ["#0f172a", "#1e293b", "#334155", "#475569", "#64748b", "#cbd5e1", "#e2e8f0", "#f8f9fa"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "Títulos de vista principal y marca OMS MAP en el shell." },
+      "headline": { "displayName": "Headline", "purpose": "Encabezados de modales, drawers y paneles principales." },
+      "title": { "displayName": "Title", "purpose": "Títulos de tarjetas, bloques de gráficos y secciones." },
+      "body": { "displayName": "Body", "purpose": "Interfaz general, formularios, botones y tablas operativas." },
+      "label": { "displayName": "Label", "purpose": "Etiquetas de filtros, KPIs, chips y cabeceras de tabla." },
+      "mono": { "displayName": "Mono", "purpose": "Tickets, códigos ODM/SED y marcas de tiempo con tabular-nums." }
+    },
+    "shadows": [
+      { "name": "shadow-sm", "value": "0 1px 2px rgba(17, 28, 56, 0.06), 0 4px 12px rgba(17, 28, 56, 0.06)", "purpose": "Tarjetas interactivas en hover, popovers ligeros y leyenda del mapa." },
+      { "name": "shadow-md", "value": "0 8px 24px rgba(17, 28, 56, 0.14)", "purpose": "Barra flotante de búsqueda/filtros sobre Leaflet y menús multi-select." },
+      { "name": "shadow-lg", "value": "0 20px 48px rgba(17, 28, 56, 0.24)", "purpose": "Modales, drawers de supervisión y diálogos administrativos." }
+    ],
+    "motion": [
+      { "name": "ease-out", "value": "cubic-bezier(0.23, 1, 0.32, 1)", "purpose": "Entradas, salidas, popovers y feedback táctil de botones." },
+      { "name": "ease-in-out", "value": "cubic-bezier(0.77, 0, 0.175, 1)", "purpose": "Movimientos y colapsos de elementos ya visibles en pantalla." },
+      { "name": "ease-drawer", "value": "cubic-bezier(0.32, 0.72, 0, 1)", "purpose": "Drawers laterales y bottom-sheet móvil." },
+      { "name": "duration-fast", "value": "120ms", "purpose": "Feedback de presión (:active) y salidas rápidas." },
+      { "name": "duration-base", "value": "180ms", "purpose": "Popovers, dropdowns y cambios de estado." },
+      { "name": "duration-slow", "value": "220ms", "purpose": "Modales centrados y drawers." }
+    ],
+    "breakpoints": [
+      { "name": "mobile-sm", "value": "480px" },
+      { "name": "mobile", "value": "640px" },
+      { "name": "tablet", "value": "1024px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Acción principal de despacho, guardado o confirmación en Azul PLUZ.",
+      "html": "<button class=\"ds-btn-primary\" type=\"button\">Guardar Novedad</button>",
+      "css": ".ds-btn-primary { background: var(--pluz-blue, #3c5a9f); color: #ffffff; border: 0; border-radius: var(--radius-sm, 6px); padding: 8px 14px; font: 700 13px/1.2 Inter, system-ui, sans-serif; cursor: pointer; transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1), background-color 160ms ease; } .ds-btn-primary:hover { background: var(--pluz-blue-hover, #2e4885); } .ds-btn-primary:active { transform: scale(0.97); } .ds-btn-primary:focus-visible { outline: 2px solid #3c5a9f; outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Acción neutra como limpiar filtros o cancelar.",
+      "html": "<button class=\"ds-btn-secondary\" type=\"button\">Limpiar Filtros</button>",
+      "css": ".ds-btn-secondary { background: var(--surface-subtle, #f1f5f9); color: var(--ink-primary, #17213a); border: 1px solid var(--border-strong, #cbd5e1); border-radius: var(--radius-sm, 6px); padding: 8px 14px; font: 600 13px/1.2 Inter, system-ui, sans-serif; cursor: pointer; transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1), background-color 160ms ease, border-color 160ms ease; } .ds-btn-secondary:hover { background: #e2e8f0; border-color: #94a3b8; } .ds-btn-secondary:active { transform: scale(0.97); } .ds-btn-secondary:focus-visible { outline: 2px solid #3c5a9f; outline-offset: 2px; }"
+    },
+    {
+      "name": "Shell Navigation Tab",
+      "kind": "nav",
+      "refersTo": "tab-active",
+      "description": "Navegación principal persistente en el shell Azul Oscuro PLUZ con acento Amarillo PLUZ en estado activo.",
+      "html": "<div class=\"ds-nav\"><button class=\"ds-tab ds-tab--active\" type=\"button\">Operación</button><button class=\"ds-tab\" type=\"button\">Métricas & Control</button><button class=\"ds-tab\" type=\"button\">Cuadrillas & Campo</button></div>",
+      "css": ".ds-nav { display: inline-flex; gap: 4px; padding: 4px; background: #111c38; border-radius: 10px; } .ds-tab { min-height: 34px; padding: 7px 13px; border: 0; border-radius: 6px; background: transparent; color: #cbd5e1; font: 700 12px/1 Inter, system-ui, sans-serif; cursor: pointer; } .ds-tab:hover { color: #ffffff; background: rgba(255,255,255,0.08); } .ds-tab--active { background: #fbc140; color: #111c38; } .ds-tab--active:hover { background: #fbc140; color: #111c38; }"
+    },
+    {
+      "name": "Neutral Filter Chip",
+      "kind": "chip",
+      "refersTo": "chip-filter",
+      "description": "Filtro operativo sobrio en reposo; solo adopta color semántico al activarse.",
+      "html": "<button class=\"ds-chip\" type=\"button\">SED &gt; 2 Fallas</button><button class=\"ds-chip ds-chip--active\" type=\"button\">Fuera de plazo</button>",
+      "css": ".ds-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 6px; border: 1px solid #dfe5ef; background: #f1f5f9; color: #475569; font: 700 11px/1.2 Inter, system-ui, sans-serif; cursor: pointer; transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 120ms cubic-bezier(0.23, 1, 0.32, 1); } .ds-chip:hover { border-color: #94a3b8; color: #17213a; } .ds-chip:active { transform: scale(0.97); } .ds-chip--active { background: #fdecee; border-color: #e63946; color: #b91c1c; }"
+    },
+    {
+      "name": "KPI Card",
+      "kind": "card",
+      "refersTo": "card-surface",
+      "description": "Tarjeta plana con borde de 1px y números tabulares para métricas de plazo.",
+      "html": "<div class=\"ds-kpi\"><div class=\"ds-kpi-lbl\">Fuera de plazo</div><div class=\"ds-kpi-num\">14</div><div class=\"ds-kpi-sub\">12% del total</div></div>",
+      "css": ".ds-kpi { background: #ffffff; border: 1px solid #dfe5ef; border-left: 3px solid #e63946; border-radius: 10px; padding: 14px 16px; font-family: Inter, system-ui, sans-serif; } .ds-kpi-lbl { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #64748b; } .ds-kpi-num { font-size: 24px; font-weight: 800; color: #17213a; font-variant-numeric: tabular-nums; margin: 4px 0 2px; } .ds-kpi-sub { font-size: 11px; font-weight: 600; color: #64748b; }"
+    },
+    {
+      "name": "Operational Input",
+      "kind": "input",
+      "refersTo": "input-control",
+      "description": "Campo de búsqueda o entrada de formulario con foco claro en Azul PLUZ.",
+      "html": "<input class=\"ds-input\" type=\"text\" placeholder=\"Buscar por Ticket, ODM o SED...\" />",
+      "css": ".ds-input { width: 240px; padding: 8px 10px; background: #ffffff; color: #17213a; border: 1px solid #cbd5e1; border-radius: 6px; font: 500 13px/1.3 Inter, system-ui, sans-serif; outline: none; transition: border-color 140ms ease, box-shadow 140ms ease; } .ds-input:focus { border-color: #3c5a9f; box-shadow: 0 0 0 3px rgba(60, 90, 159, 0.18); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "La Consola de Despacho de Alta Precisión",
+    "overview": "OMS Map es una herramienta de operación continua 24/7 (Operate Mode) para el centro de control de emergencias eléctricas de Pluz Energía y supervisores en campo. Su estética responde a la precisión industrial y la sobriedad cartográfica: el mapa y el estado de los plazos de atención mandan en todo momento, mientras la interfaz retrocede hacia superficies neutras, contrastes nítidos y controles predecibles.",
+    "keyCharacteristics": [
+      "Sobriedad operativa: Superficies claras y neutras que dejan respirar la cartografía Leaflet/CARTO y los marcadores de falla.",
+      "Color con valor funcional inequívoco: Rojo, ámbar y verde se reservan estrictamente para estados de plazo y criticidad operativa.",
+      "Densidad legible bajo sol y en sala: Tipografía tabular (Inter), contraste AA/AAA y jerarquía clara sin tamaños microscópicos (< 11px).",
+      "Movimiento rápido, sobrio e interrumpible: Transiciones cortas (< 220ms) bajo el criterio de Emil Kowalski; cero animación en cambios frecuentes de pestaña o atajos de teclado.",
+      "Rigor terminológico corporativo: Toda la interfaz visible y exportaciones usan plazo (nunca SLA)."
+    ],
+    "rules": [
+      { "name": "The Official Palette Rule", "body": "Ningún componente puede introducir azules o verdes por defecto de Tailwind (#2563eb, #1d4ed8, #0284c7, #10b981, #16a34a) para acciones generales de marca; toda acción primaria hereda --pluz-blue y toda acción positiva --pluz-green.", "section": "colors" },
+      { "name": "The Quiet Filter Rule", "body": "Un filtro inactivo siempre usa superficie neutra (--surface-subtle + --border-default). Los colores semánticos solo se encienden cuando el filtro está activo o representan un dato real en alerta.", "section": "colors" },
+      { "name": "The Accent Restraint Rule", "body": "Amarillo PLUZ (--pluz-yellow) ocupa <= 5% del viewport y nunca se usa como fondo de tarjetas, banners grandes ni texto sobre fondo blanco.", "section": "colors" },
+      { "name": "The Fixed Operate Scale Rule", "body": "No usar clamp() fluido ni más de 6 pasos tipográficos. Ningún texto informativo o interactivo puede bajar de 11px.", "section": "typography" },
+      { "name": "The Tabular Numbers Rule", "body": "Todo KPI, contador de tickets, duración y hora de cierre debe aplicar font-variant-numeric: tabular-nums.", "section": "typography" },
+      { "name": "The Flat-By-Default Rule", "body": "Las superficies en reposo dentro de dashboards son planas con borde de 1px; la elevación con sombra solo existe para elementos flotantes sobre el mapa, menús y modales.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do usar exclusivamente variables CSS de 00-tokens.css como única fuente de verdad.",
+      "Do usar el término plazo en toda etiqueta, columna, tooltip, leyenda y reporte visible al usuario.",
+      "Do acompañar siempre cualquier estado de plazo o criticidad con texto o ícono explícito además del color.",
+      "Do envolver todos los efectos :hover en @media (hover: hover) and (pointer: fine) y garantizar 44px de área táctil en móvil.",
+      "Do mantener Primer cierre y Último cierre como columnas visibles y tabulares en Seguimiento Técnico.",
+      "Do extraer estilos de layout y componentes a clases CSS semánticas en lugar de atributos style en index.html."
+    ],
+    "donts": [
+      "Don't usar la palabra SLA en textos visibles para el usuario.",
+      "Don't usar transition: all, curvas ease-in, animaciones desde scale(0) ni duraciones mayores a 250ms en controles interactivos.",
+      "Don't animar cambios de pestaña principal ni acciones disparadas por teclado.",
+      "Don't introducir colores Tailwind arbitrarios fuera de los tokens PLUZ definidos.",
+      "Don't pintar filtros inactivos con fondos rojos, amarillos o rosados de alerta.",
+      "Don't usar 'Segoe UI', tamaños menores a 11px en controles operativos ni !important para resolver cascadas de tokens."
+    ]
+  }
+}

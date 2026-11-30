@@ -1,21 +1,45 @@
 /* ==========================================================================
    PLUZ OMS - DESIGN TOKENS (00-tokens.css)
-   Paleta corporativa PLUZ, Contratistas (Cobra, Dominion, Inmel, Lari),
-   Superficies, Tipografía, Sombras, Bordes y Curvas de Transición.
+   Fuente única de verdad alineada a DESIGN.md y Branding-PLUZ.md.
+   Paleta oficial PLUZ, Estados de Plazo, Contratistas, Superficies,
+   Tipografía, Escala de Espaciado, Radios, Sombras y Curvas Emil Kowalski.
    ========================================================================== */
 
 :root {
-  /* --- PALETA CORPORATIVA PLUZ --- */
+  /* --- PALETA CORPORATIVA PLUZ (OFICIAL) --- */
   --pluz-blue: #3c5a9f;
   --pluz-blue-hover: #2e4885;
-  --pluz-blue-active: #1d4ed8;
-  --pluz-blue-subtle: #eff6ff;
+  --pluz-blue-active: #223769;
+  --pluz-blue-subtle: #edf2fa;
   --pluz-yellow: #fbc140;
+  --pluz-yellow-subtle: #fef7e0;
   --pluz-green: #6cab5e;
+  --pluz-green-subtle: #eef7ec;
   --pluz-dark: #111c38;
-  --pluz-red: #ef4444;
+  --pluz-dark-elevated: #1a294d;
+  --pluz-red: #e63946;
   --pluz-cyan: #0284c7;
-  --dark-panel: rgba(17, 28, 56, 0.95);
+  --dark-panel: rgba(17, 28, 56, 0.96);
+
+  /* --- ESTADOS DE PLAZO Y CRITICIDAD (NUNCA "SLA" EN UI) --- */
+  --plazo-ok: #6cab5e;
+  --plazo-ok-subtle: #eef7ec;
+  --plazo-warning: #d97706;
+  --plazo-warning-subtle: #fef3c7;
+  --plazo-overdue: #e63946;
+  --plazo-overdue-subtle: #fdecee;
+  --critico-quantico: #be185d;
+  --critico-quantico-subtle: #fdf2f8;
+
+  /* --- ALIAS RETROCOMPATIBLES DE ESTADOS OPERATIVOS --- */
+  --color-pendiente: var(--pluz-yellow);
+  --color-ejecucion: var(--pluz-blue);
+  --color-ejecutado: var(--pluz-green);
+  --color-otros: #c1cbd6;
+  --color-critico: var(--plazo-overdue);
+  --color-warning: var(--plazo-warning);
+  --color-quantico: var(--critico-quantico);
+  --color-overdue: var(--plazo-overdue);
 
   /* --- PALETA DE EMPRESAS CONTRATISTAS --- */
   --contractor-cobra: #ea580c;
@@ -27,53 +51,68 @@
   --contractor-lari: #7c3aed;
   --contractor-lari-subtle: #ede9fe;
 
-  /* --- ESTADOS OPERATIVOS Y BADGES --- */
-  --color-pendiente: #fbc13f;
-  --color-ejecucion: #3b599f;
-  --color-ejecutado: #6cac5e;
-  --color-otros: #c1cbd6;
-  --color-critico: #dc2626;
-  --color-warning: #f59e0b;
-  --color-quantico: #ec4899;
-  --color-overdue: #ef5b66;
-
-  /* --- SUPERFICIES Y BORDES (TEMA CLARO DEFAULT) --- */
-  --surface: #ffffff;
-  --surface-subtle: #f6f8fc;
+  /* --- SUPERFICIES, BORDES Y TINTAS (TEMA CLARO DEFAULT) --- */
+  --surface-canvas: #f8f9fa;
+  --surface-card: #ffffff;
+  --surface-subtle: #f1f5f9;
   --surface-raised: rgba(255, 255, 255, 0.96);
-  --card-bg: #ffffff;
-  --border: #dfe5ef;
+  --border-default: #dfe5ef;
+  --border-strong: #cbd5e1;
   --border-subtle: #edf0f5;
-  --ink: #17213a;
-  --muted: #65718a;
-  --text-dark: #1e293b;
-  --text-muted: #64748b;
+  --ink-primary: #17213a;
+  --ink-secondary: #475569;
+  --ink-muted: #64748b;
 
-  /* --- SOMBRAS Y ELEVACIÓN --- */
-  --shadow-sm: 0 1px 2px rgba(17, 28, 56, 0.06), 0 6px 18px rgba(17, 28, 56, 0.06);
-  --shadow-md: 0 4px 14px rgba(17, 28, 56, 0.1);
-  --shadow-lg: 0 18px 50px rgba(17, 28, 56, 0.16);
-  --shadow-glow-red: 0 0 16px rgba(220, 38, 38, 0.5);
-  --shadow-glow-blue: 0 0 16px rgba(37, 99, 235, 0.4);
+  /* Alias retrocompatibles de superficies y texto */
+  --surface: var(--surface-card);
+  --card-bg: var(--surface-card);
+  --border: var(--border-default);
+  --ink: var(--ink-primary);
+  --muted: var(--ink-muted);
+  --text-dark: var(--ink-primary);
+  --text-muted: var(--ink-muted);
+
+  /* --- ESCALA DE ESPACIADO (BASE 4PX) --- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
 
   /* --- BORDES Y RADIOS --- */
   --radius-xs: 4px;
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 18px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
   --radius-full: 9999px;
+
+  /* --- SOMBRAS Y ELEVACIÓN (FLAT-BY-DEFAULT) --- */
+  --shadow-sm: 0 1px 2px rgba(17, 28, 56, 0.06), 0 4px 12px rgba(17, 28, 56, 0.06);
+  --shadow-md: 0 8px 24px rgba(17, 28, 56, 0.14);
+  --shadow-lg: 0 20px 48px rgba(17, 28, 56, 0.24);
+  --shadow-glow-red: 0 0 16px rgba(230, 57, 70, 0.45);
+  --shadow-glow-blue: 0 0 16px rgba(60, 90, 159, 0.35);
 
   /* --- TRANSICIONES Y CURVAS (EMIL KOWALSKI STANDARD) --- */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --ease-in-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --duration-fast: 120ms;
   --duration-base: 180ms;
-  --duration-slow: 300ms;
+  --duration-slow: 220ms;
 
-  /* --- TIPOGRAFÍA --- */
+  /* --- TIPOGRAFÍA (ESCALA FIJA OPERATE MODE) --- */
   --font-sans: Inter, system-ui, -apple-system, sans-serif;
-  --font-display: Outfit, Inter, sans-serif;
+  --font-display: Outfit, Inter, system-ui, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --text-display: 1.5rem;
+  --text-headline: 1.125rem;
+  --text-title: 0.9375rem;
+  --text-body: 0.8125rem;
+  --text-label: 0.6875rem;
+  --text-mono: 0.75rem;
 
   /* --- DIMENSIONES SHELL & LAYOUT --- */
   --shell-height: 68px;
@@ -82,17 +121,26 @@
 
 /* --- MODO OSCURO (DATA-THEME="DARK") --- */
 [data-theme="dark"] {
-  --surface: #0f172a;
+  --surface-canvas: #0f172a;
+  --surface-card: #1e293b;
   --surface-subtle: #1e293b;
   --surface-raised: rgba(30, 41, 59, 0.96);
-  --card-bg: #1e293b;
-  --border: #334155;
+  --border-default: #334155;
+  --border-strong: #475569;
   --border-subtle: #1e293b;
-  --ink: #f8fafc;
-  --muted: #94a3b8;
-  --text-dark: #f8fafc;
-  --text-muted: #94a3b8;
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3), 0 6px 18px rgba(0, 0, 0, 0.25);
-  --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.35);
-  --shadow-lg: 0 18px 50px rgba(0, 0, 0, 0.55);
+  --ink-primary: #f8fafc;
+  --ink-secondary: #cbd5e1;
+  --ink-muted: #94a3b8;
+
+  --surface: var(--surface-card);
+  --card-bg: var(--surface-card);
+  --border: var(--border-default);
+  --ink: var(--ink-primary);
+  --muted: var(--ink-muted);
+  --text-dark: var(--ink-primary);
+  --text-muted: var(--ink-muted);
+
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3), 0 4px 12px rgba(0, 0, 0, 0.25);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.55);
 }

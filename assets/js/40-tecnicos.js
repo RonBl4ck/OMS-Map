@@ -481,11 +481,13 @@
             }).join('') : '<tr><td colspan="11" style="padding:18px;text-align:center">No hay registros para el filtro actual.</td></tr>';
         }
 
-        async function loadTecnicos() {
+        async function loadTecnicos(options = {}) {
+            const forceReload = Boolean(options && options.forceReload);
+            const silent = Boolean(options && options.silent);
             const status = document.getElementById('techStatus');
-            if (tecnicosLoaded) return renderTecnicos();
+            if (tecnicosLoaded && !forceReload) return renderTecnicos();
             try {
-                status.innerText = 'Cargando seguimiento técnico…';
+                if (!silent && status) status.innerText = 'Cargando seguimiento técnico…';
                 if (GOOGLE_SHEET_TECNICOS_URL) {
                     const separator = GOOGLE_SHEET_TECNICOS_URL.includes('?') ? '&' : '?';
                     const response = await fetch(GOOGLE_SHEET_TECNICOS_URL + separator + '_nocache=' + Date.now());
@@ -496,14 +498,28 @@
                     tecnicosRecords = contractor === '*'
                         ? parsedData
                         : parsedData.filter(row => allowed.includes(techKey(row.Empresa)));
+                    if (typeof omsStore !== 'undefined' && typeof omsStore.setState === 'function') {
+                        omsStore.setState({ tecnicosRecords });
+                    }
                 } else {
                     throw new Error('No existe URL publicada para SEGUIMIENTO_TECNICOS.');
                 }
+                const wasAlreadyLoaded = tecnicosLoaded;
                 tecnicosLoaded = true;
-                initializeTechFilters();
+                if (!wasAlreadyLoaded) {
+                    initializeTechFilters();
+                } else {
+                    refreshTechFilterOptions();
+                }
                 const updated = tecnicosRecords[0]?.FECHA_ACTUALIZACION_SISTEMA || '--';
-                status.innerText = `${tecnicosRecords.length} registros · Actualizado: ${updated}`;
-                renderTecnicos();
+                if (status) status.innerText = `${tecnicosRecords.length} registros · Actualizado: ${updated}`;
+                const isTrackingVisible = typeof document !== 'undefined' && document.body?.dataset?.primaryView === 'tracking';
+                if (!silent || isTrackingVisible) {
+                    renderTecnicos();
+                }
+                if (typeof window !== 'undefined' && typeof window.onTecnicosRecordsUpdated === 'function') {
+                    window.onTecnicosRecordsUpdated(tecnicosRecords, { isRefresh: forceReload, silent });
+                }
                 if (!techRefreshTimer) {
                     techRefreshTimer = setInterval(() => {
                         if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
@@ -513,7 +529,7 @@
                     }, 60000);
                 }
             } catch (error) {
-                status.innerText = 'No se pudo cargar SEGUIMIENTO_TECNICOS desde Google Sheets.';
+                if (!silent && status) status.innerText = 'No se pudo cargar SEGUIMIENTO_TECNICOS desde Google Sheets.';
                 console.error(error);
             }
         }

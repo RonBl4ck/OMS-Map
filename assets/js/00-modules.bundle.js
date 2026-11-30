@@ -1331,7 +1331,7 @@
                 : '';
             const slaLabel = cleanSupText(sla.label);
             const slaParts = [slaRange, slaLabel].filter(Boolean).join(' — ');
-            if (slaParts) lines.push(`⏱️ *SLA:* ${slaParts}`);
+            if (slaParts) lines.push(`⏱️ *Plazo:* ${slaParts}`);
         }
 
         if (impInfo) {
@@ -1449,17 +1449,15 @@
         }
 
         if (copied && btnEl) {
-            const prevText = btnEl.dataset.prevText || btnEl.textContent || '📋';
-            const prevBg = btnEl.dataset.prevBg || btnEl.style.backgroundColor || '#475569';
-            btnEl.dataset.prevText = prevText;
-            btnEl.dataset.prevBg = prevBg;
+            const prevText = (btnEl.dataset && btnEl.dataset.prevText) || btnEl.textContent || '📋';
+            if (btnEl.dataset) btnEl.dataset.prevText = prevText;
             btnEl.textContent = '✅';
-            btnEl.style.backgroundColor = '#16a34a';
+            if (btnEl.classList) btnEl.classList.add('is-copied');
             btnEl.title = '¡Copiado al portapapeles!';
             if (btnEl._copyResetTimer) clearTimeout(btnEl._copyResetTimer);
             btnEl._copyResetTimer = setTimeout(() => {
                 btnEl.textContent = prevText;
-                btnEl.style.backgroundColor = prevBg;
+                if (btnEl.classList) btnEl.classList.remove('is-copied');
                 btnEl.title = 'Copiar ficha para WhatsApp';
             }, 1500);
         }
@@ -1491,9 +1489,9 @@
         let sedBadgeHtml = '';
         if (isSedCrit) {
             const countTxt = loc.sed_count > 0 ? ` (7D: ${loc.sed_count}${loc.sed_reincidente ? ' 🚨' : ''})` : '';
-            sedBadgeHtml = `<span style="font-size:10px; font-weight:bold; color:#b91c1c; background:#fee2e2; border:1px solid #fca5a5; padding:1px 6px; border-radius:4px;">🚨 CRÍTICA${countTxt}</span>`;
+            sedBadgeHtml = `<span class="oms-popup__badge oms-popup__badge--critical">🚨 CRÍTICA${countTxt}</span>`;
         } else if (isAdmin && loc.sed_count > 0) {
-            sedBadgeHtml = `<span style="font-size:10px; font-weight:bold; color:#2b4791; background:#dbeafe; padding:1px 6px; border-radius:4px;">(7D: ${loc.sed_count} fallas)</span>`;
+            sedBadgeHtml = `<span class="oms-popup__badge oms-popup__badge--info">(7D: ${loc.sed_count} fallas)</span>`;
         }
 
         // Tarjeta de suministro importante (Exclusivo Perfil PLUZ)
@@ -1505,9 +1503,9 @@
         let impCardHtml = '';
         if (impInfo) {
             impCardHtml = `
-                <div class="popup-importante-card" style="margin-top:8px; padding:7px 9px; border:1px solid #fca5a5; background:#fef2f2; border-radius:6px;">
-                    <div style="font-weight:700; color:#b91c1c; font-size:11.5px;">🔴 SUMINISTRO IMPORTANTE</div>
-                    <div style="font-size:11px; color:#7f1d1d; margin-top:2px; font-weight:600;">${escapeHtml(impInfo.titular)}</div>
+                <div class="oms-popup__important-strip popup-importante-card">
+                    <span class="oms-popup__important-tag">🔴 IMPORTANTE</span>
+                    <span class="oms-popup__important-name" title="${escapeHtml(impInfo.titular)}">${escapeHtml(impInfo.titular)}</span>
                 </div>
             `;
         }
@@ -1540,7 +1538,7 @@
             let itemsHtml = '';
             if (historial.length > 0) {
                 itemsHtml = `
-                    <div style="margin-top:6px; display:flex; flex-direction:column; gap:5px;">
+                    <div class="oms-popup__reinc-list">
                         ${historial.map(h => {
                             const tk = escapeHtml(h.t || h.ticket || 'S/N');
                             const fe = escapeHtml(h.f || h.fecha || '');
@@ -1549,32 +1547,33 @@
                             const tec = escapeHtml(h.tec || h.tecnico || h.empresa || '');
                             const nota = escapeHtml(h.nota || h.comentario || '');
                             return `
-                                <div style="background:#ffffff; border:1px solid #fde68a; border-radius:5px; padding:5px 7px; font-size:11px; line-height:1.35;">
-                                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:4px; margin-bottom:2px;">
-                                        <span style="font-weight:700; color:#b45309;">#${tk}${fe ? ` · 🕒 ${fe}` : ''}</span>
-                                        ${tec ? `<span style="font-size:10px; color:#475569; background:#f1f5f9; padding:1px 5px; border-radius:3px;">👷 ${tec}</span>` : ''}
+                                <div class="oms-popup__reinc-item">
+                                    <div class="oms-popup__reinc-head">
+                                        <span class="oms-popup__reinc-ticket">#${tk}${fe ? ` · 🕒 ${fe}` : ''}</span>
+                                        ${tec ? `<span class="oms-popup__reinc-tech">👷 ${tec}</span>` : ''}
                                     </div>
-                                    <div style="display:flex; gap:4px; flex-wrap:wrap; margin:2px 0 3px 0;">
-                                        <span style="font-size:9.5px; font-weight:700; color:#1e40af; background:#dbeafe; padding:1px 5px; border-radius:3px;">OMS: ${falOms}</span>
-                                        ${falReal ? `<span style="font-size:9.5px; font-weight:700; color:#9a3412; background:#ffedd5; padding:1px 5px; border-radius:3px;">Real: ${falReal}</span>` : ''}
+                                    <div class="oms-popup__reinc-tags">
+                                        <span class="oms-popup__badge oms-popup__badge--info">OMS: ${falOms}</span>
+                                        ${falReal ? `<span class="oms-popup__badge oms-popup__badge--warning">Real: ${falReal}</span>` : ''}
                                     </div>
-                                    ${nota ? `<div style="font-size:10.5px; background:#fffdf5; padding:4px 6px; border-radius:4px; border:1px solid #fef3c7; color:#334155; font-style:italic; margin-top:3px;">"${nota}"</div>` : ''}
+                                    ${nota ? `<div class="oms-popup__reinc-note">"${nota}"</div>` : ''}
                                 </div>
                             `;
                         }).join('')}
                     </div>
                 `;
             } else {
-                itemsHtml = `<div style="font-size:10.5px; color:#78350f; font-style:italic; margin-top:4px;">No se registran notas de cierres previos en el rango.</div>`;
+                itemsHtml = `<div class="oms-popup__reinc-empty">No se registran notas de cierres previos en el rango.</div>`;
             }
 
             reincCardHtml = `
-                <div class="popup-reincidente-card" style="margin-top:8px; padding:8px; border:1px solid #f59e0b; background:#fffbeb; border-radius:6px;">
-                    <div style="display:flex; justify-content:space-between; align-items:center;">
-                        <b style="color:#b45309; font-size:11.5px;">🚨 Suministro Reincidente: ${escapeHtml(sumCount)} fallas (${escapeHtml(sumDias)}D)</b>
-                    </div>
+                <details class="oms-popup__card oms-popup__card--reinc popup-reincidente-card">
+                    <summary class="oms-popup__reinc-summary">
+                        <span class="oms-popup__card-title oms-popup__card-title--reinc">🚨 Suministro Reincidente: ${escapeHtml(sumCount)} fallas (${escapeHtml(sumDias)}D)</span>
+                        <span class="oms-popup__reinc-toggle">Historial <span class="oms-popup__reinc-chevron" aria-hidden="true">▾</span></span>
+                    </summary>
                     ${itemsHtml}
-                </div>
+                </details>
             `;
         }
 
@@ -1586,112 +1585,77 @@
                 const cClass = (typeof getCriticoBadgeClass === 'function') ? getCriticoBadgeClass(supCtx.critEst) : 'sup-status-normal';
 
                 supCardHtml = `
-                    <div style="margin-top: 8px; padding: 7px 9px; background: #f0f7ff; border: 1px solid #bae6fd; border-radius: 6px;">
-                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; flex-wrap:wrap; gap:4px;">
-                            <span style="font-weight:700; color:#0369a1; font-size:11px;">🛡️ Supervisión PLUZ</span>
-                            <div style="display:flex; align-items:center; gap:4px;">
-                                <span class="sup-status-badge ${bClass}" style="font-size:10px; padding:1px 6px;">${escapeHtml(supCtx.opEst)}</span>
-                                ${supCtx.critEst ? `<span class="sup-status-badge ${cClass}" style="font-size:10px; padding:1px 6px;">${escapeHtml(supCtx.critEst)}</span>` : ''}
+                    <div class="oms-popup__card oms-popup__card--sup">
+                        <div class="oms-popup__card-head">
+                            <span class="oms-popup__card-title oms-popup__card-title--sup">🛡️ Supervisión PLUZ</span>
+                            <div class="oms-popup__sup-badges">
+                                <span class="sup-status-badge ${bClass}">${escapeHtml(supCtx.opEst)}</span>
+                                ${supCtx.critEst ? `<span class="sup-status-badge ${cClass}">${escapeHtml(supCtx.critEst)}</span>` : ''}
                             </div>
                         </div>
-                        ${supCtx.jefeCuadrilla ? `<div style="font-size:11px; color:#0f172a; margin-bottom:3px; line-height:1.3;"><b>👷 JC:</b> ${escapeHtml(supCtx.jefeCuadrilla)}</div>` : ''}
-                        ${supCtx.opDet ? `<div style="font-size:11px; color:#334155; margin-bottom:3px; line-height:1.3; font-style:italic;"><b>Op:</b> "${escapeHtml(supCtx.opDet)}"</div>` : ''}
-                        ${supCtx.critDet ? `<div style="font-size:11px; color:#9d174d; margin-bottom:4px; line-height:1.3; font-style:italic;"><b>Crit:</b> "${escapeHtml(supCtx.critDet)}"</div>` : ''}
-                        <div style="display:flex; justify-content:space-between; align-items:center; font-size:10px; color:#64748b;">
-                            <span>🕒 ${escapeHtml(supCtx.fecha)}</span>
-                            <button type="button" onclick="openSupervisorModal('${escapeHtml(loc.ticket)}')" style="border:none; background:none; color:#0284c7; font-weight:700; cursor:pointer; text-decoration:underline; padding:0;">Historial (${supCtx.countHist}) / ✏️ Editar</button>
+                        ${supCtx.jefeCuadrilla ? `<div class="oms-popup__sup-line"><b>👷 JC:</b> ${escapeHtml(supCtx.jefeCuadrilla)}</div>` : ''}
+                        ${supCtx.opDet ? `<div class="oms-popup__sup-line oms-popup__sup-line--op" title="${escapeHtml(supCtx.opDet)}"><b>Op:</b> "${escapeHtml(supCtx.opDet)}"</div>` : ''}
+                        ${supCtx.critDet ? `<div class="oms-popup__sup-line oms-popup__sup-line--crit" title="${escapeHtml(supCtx.critDet)}"><b>Crit:</b> "${escapeHtml(supCtx.critDet)}"</div>` : ''}
+                        <div class="oms-popup__card-foot">
+                            <span class="oms-popup__sup-date">🕒 ${escapeHtml(supCtx.fecha)}</span>
+                            <button type="button" class="oms-popup__link-btn" onclick="openSupervisorModal('${escapeHtml(loc.ticket)}')">Historial (${supCtx.countHist}) / ✏️ Editar</button>
                         </div>
                     </div>
                 `;
             } else {
                 supCardHtml = `
-                    <div style="margin-top: 8px; padding: 6px 8px; background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 6px; display:flex; justify-content:space-between; align-items:center;">
-                        <span style="font-size:11px; color:#64748b;">🛡️ Sin notas PLUZ</span>
-                        <button type="button" onclick="openSupervisorModal('${escapeHtml(loc.ticket)}')" style="background:#0284c7; color:white; border:none; border-radius:4px; padding:3px 8px; font-size:10px; font-weight:700; cursor:pointer;">➕ Reportar Novedad</button>
+                    <div class="oms-popup__card oms-popup__card--sup-empty">
+                        <span class="oms-popup__sup-empty-label">🛡️ Sin notas PLUZ</span>
+                        <button type="button" class="oms-popup__btn oms-popup__btn--primary oms-popup__btn--compact" onclick="openSupervisorModal('${escapeHtml(loc.ticket)}')">➕ Reportar Novedad</button>
                     </div>
                 `;
             }
         }
 
-        const sla = loc.sla || { statusClass: '', elapsed: '0', maxHours: '0', label: 'Sin SLA' };
+        const sla = loc.sla || { statusClass: '', elapsed: '0', maxHours: '0', label: 'Sin plazo' };
+        const sumBadgeHtml = isSuministroReinc
+            ? `<span class="oms-popup__badge oms-popup__badge--warning">(${escapeHtml(loc.suministro_ventana_dias || 7)}D: ${escapeHtml(loc.suministro_count || 2)} fallas ⚠️)</span>`
+            : (loc.suministro_count > 0 ? `<span class="oms-popup__badge oms-popup__badge--info">(7D: ${escapeHtml(loc.suministro_count)} fallas)</span>` : '');
+        const callsBadgeHtml = numLlamadas >= 7
+            ? `<span class="oms-popup__badge oms-popup__badge--critical">📞 ≥7 LLAMADAS</span>`
+            : '';
 
         return `
-            <div style="font-family: Arial, sans-serif; font-size: 12px; min-width: 265px; line-height: 1.5;">
-                <div style="display:flex; justify-content:space-between; align-items:center; border-bottom: 2px solid #3c5a9f; padding-bottom:4px; margin-bottom:6px;">
-                    <h4 style="margin:0; color:#3c5a9f; font-size:13px; font-weight:700;">${loc.emoji || '⚡'} Ticket: ${escapeHtml(loc.ticket)}</h4>
-                    <span class="status-badge ${stateClass}">${escapeHtml(loc.estado)}</span>
+            <div class="oms-popup">
+                <div class="oms-popup__top">
+                    <div class="oms-popup__header">
+                        <h4 class="oms-popup__title">${loc.emoji || '⚡'} Ticket: <span class="oms-popup__mono">${escapeHtml(loc.ticket)}</span></h4>
+                        <span class="status-badge ${stateClass}">${escapeHtml(loc.estado)}</span>
+                    </div>
+                    <div class="popup-sla-banner ${sla.statusClass}">
+                        <span>⏱️ <b>${sla.elapsed}h / ${sla.maxHours}h</b></span>
+                        <span>${escapeHtml(sla.label)}</span>
+                    </div>
                 </div>
-                <div class="popup-sla-banner ${sla.statusClass}">
-                    <span>⏱️ <b>${sla.elapsed}h / ${sla.maxHours}h</b></span>
-                    <span>${escapeHtml(sla.label)}</span>
+                <div class="oms-popup__scroll">
+                    ${impCardHtml}
+                    <div class="oms-popup__grid">
+                        <div class="oms-popup__cell"><span class="oms-popup__k">ODM</span><span class="oms-popup__v oms-popup__mono">${escapeHtml(loc.odm)}</span></div>
+                        <div class="oms-popup__cell"><span class="oms-popup__k">Empresa</span><span class="oms-popup__v">${escapeHtml(loc.empresa)}</span></div>
+                        <div class="oms-popup__cell oms-popup__cell--full"><span class="oms-popup__k">Falla</span><span class="oms-popup__v">${escapeHtml(loc.falla)}</span></div>
+                        <div class="oms-popup__cell"><span class="oms-popup__k">SED Llave</span><span class="oms-popup__v"><span class="oms-popup__mono">${escapeHtml(loc.sed)}</span> ${sedBadgeHtml}</span></div>
+                        <div class="oms-popup__cell"><span class="oms-popup__k">Alimentador</span><span class="oms-popup__v">${escapeHtml(loc.alimentador || 'N/A')}</span></div>
+                        <div class="oms-popup__cell"><span class="oms-popup__k">Suministro</span><span class="oms-popup__v"><span class="oms-popup__mono">${escapeHtml(loc.suministro)}</span> ${sumBadgeHtml}</span></div>
+                        <div class="oms-popup__cell"><span class="oms-popup__k">Llamadas</span><span class="oms-popup__v"><span class="oms-popup__mono">${escapeHtml(llamadasLabel)}</span> ${callsBadgeHtml}</span></div>
+                        <div class="oms-popup__cell"><span class="oms-popup__k">Inicio</span><span class="oms-popup__v oms-popup__mono">${escapeHtml(loc.fecha_inicio)}</span></div>
+                        <div class="oms-popup__cell"><span class="oms-popup__k">Distrito</span><span class="oms-popup__v">${escapeHtml(loc.distrito)}</span></div>
+                        <div class="oms-popup__cell oms-popup__cell--full"><span class="oms-popup__k">Dirección</span><span class="oms-popup__v">${escapeHtml(loc.direccion)}</span></div>
+                    </div>
+                    ${reincCardHtml}
+                    ${supCardHtml}
                 </div>
-                <b>ODM:</b> ${escapeHtml(loc.odm)}<br>
-                <b>Empresa:</b> ${escapeHtml(loc.empresa)}<br>
-                <b>Falla:</b> ${escapeHtml(loc.falla)}<br>
-                <b>SED Llave:</b> ${escapeHtml(loc.sed)} ${sedBadgeHtml}<br>
-                <b>Alimentador:</b> ${escapeHtml(loc.alimentador || 'N/A')}<br>
-                <b>Suministro:</b> ${escapeHtml(loc.suministro)} ${isSuministroReinc ? `<span style="font-size:10px; font-weight:bold; color:#b45309; background:#fef3c7; border:1px solid #fcd34d; padding:1px 6px; border-radius:4px;">(${escapeHtml(loc.suministro_ventana_dias || 7)}D: ${escapeHtml(loc.suministro_count || 2)} fallas ⚠️)</span>` : (loc.suministro_count > 0 ? `<span style="font-size:10px; font-weight:bold; color:#0d9488; background:#ccfbf1; padding:1px 6px; border-radius:4px;">(7D: ${escapeHtml(loc.suministro_count)} fallas)</span>` : '')}<br>
-                ${impCardHtml}
-                ${reincCardHtml}
-                <b>Llamadas:</b> ${escapeHtml(llamadasLabel)} ${numLlamadas >= 7 ? `<span style="font-size:10px; font-weight:bold; color:#be123c; background:#ffe4e6; border:1px solid #fecdd3; padding:1px 6px; border-radius:4px;">📞 ≥7 LLAMADAS</span>` : ''}<br>
-                <b>Fecha Inicio:</b> ${escapeHtml(loc.fecha_inicio)}<br>
-                <b>Dirección:</b> ${escapeHtml(loc.direccion)}<br>
-                <b>Distrito:</b> ${escapeHtml(loc.distrito)}
-                ${supCardHtml}
-                <div style="margin-top: 10px; display: flex; gap: 6px; justify-content: center; align-items: center; flex-wrap: wrap;">
+                <div class="oms-popup__actions">
                     ${(isAdmin && (loc.es_sed_critica || loc.es_top_critica)) ? `
-                    <button type="button" onclick="openCriticalSedPanel('${escapeHtml(loc.sed)}')" style="
-                        display: inline-flex;
-                        align-items: center;
-                        gap: 4px;
-                        background-color: #dc2626;
-                        color: white;
-                        border: none;
-                        padding: 6px 12px;
-                        font-weight: 700;
-                        border-radius: 6px;
-                        font-size: 11px;
-                        cursor: pointer;
-                        box-shadow: 0 2px 5px rgba(220,38,38,0.4);
-                    ">🔥 Ver Historial & Análisis</button>` : ''}
-                    <a href="https://www.google.com/maps?q=${loc.lat},${loc.lon}" target="_blank" title="Ver Punto en Google Maps" style="
-                        display: inline-block;
-                        background-color: #6cab5e;
-                        color: white;
-                        text-decoration: none;
-                        padding: 6px 12px;
-                        font-weight: bold;
-                        border-radius: 6px;
-                        font-size: 11px;
-                        box-shadow: 0 1px 3px rgba(0,0,0,0.2);
-                    ">📍 Google Maps</a>
-                    <a href="https://www.google.com/maps/dir/?api=1&destination=${loc.lat},${loc.lon}" target="_blank" title="Trazar Ruta en Google Maps" style="
-                        display: inline-block;
-                        background-color: #3c5a9f;
-                        color: white;
-                        text-decoration: none;
-                        padding: 6px 12px;
-                        font-weight: bold;
-                        border-radius: 6px;
-                        font-size: 13px;
-                        box-shadow: 0 1px 3px rgba(0,0,0,0.2);
-                    ">🚗</a>
+                    <button type="button" class="oms-popup__btn oms-popup__btn--critical" onclick="openCriticalSedPanel('${escapeHtml(loc.sed)}')">🔥 Ver Historial & Análisis</button>` : ''}
+                    <a href="https://www.google.com/maps?q=${loc.lat},${loc.lon}" target="_blank" rel="noopener noreferrer" title="Ver Punto en Google Maps" class="oms-popup__btn oms-popup__btn--maps">📍 Google Maps</a>
+                    <a href="https://www.google.com/maps/dir/?api=1&destination=${loc.lat},${loc.lon}" target="_blank" rel="noopener noreferrer" title="Trazar Ruta en Google Maps" class="oms-popup__btn oms-popup__btn--primary oms-popup__btn--icon" aria-label="Trazar ruta en Google Maps">🚗</a>
                     ${isAdmin ? `
-                    <button type="button" class="popup-copy-btn" onclick="copyIncidentSummary('${escapeHtml(loc.ticket)}', this)" title="Copiar ficha para WhatsApp" aria-label="Copiar ficha del ticket para WhatsApp" style="
-                        display: inline-flex;
-                        align-items: center;
-                        justify-content: center;
-                        background-color: #475569;
-                        color: white;
-                        border: none;
-                        padding: 6px 11px;
-                        font-weight: bold;
-                        border-radius: 6px;
-                        font-size: 13px;
-                        cursor: pointer;
-                        box-shadow: 0 1px 3px rgba(0,0,0,0.2);
-                        transition: background-color 0.15s ease;
-                    ">📋</button>` : ''}
+                    <button type="button" class="popup-copy-btn" onclick="copyIncidentSummary('${escapeHtml(loc.ticket)}', this)" title="Copiar ficha para WhatsApp" aria-label="Copiar ficha del ticket para WhatsApp">📋</button>` : ''}
                 </div>
             </div>
         `;
@@ -1750,26 +1714,29 @@
     function renderSedPopup(sedData) {
         if (!sedData) return '';
         const escapeHtml = getEscapeHtml();
-        const strokeColor = sedData.strokeColor || '#6d5bd0';
+        const strokeColor = sedData.strokeColor ? escapeHtml(sedData.strokeColor) : '';
         const tickets = Array.isArray(sedData.tickets) ? sedData.tickets : [];
         const count = sedData.count || tickets.length;
         const isCritical = Boolean(sedData.es_critica || sedData.sed_reincidente || (sedData.sed_count > 2));
+        const accentAttr = strokeColor ? ` style="--sed-accent: ${strokeColor};"` : '';
 
         return `
-            <div style="font-family: Arial, sans-serif; font-size: 12px; min-width: 230px; line-height: 1.4;">
-                <div style="border-bottom: 2px solid ${strokeColor}; padding-bottom: 4px; margin-bottom: 6px;">
-                    <h4 style="margin:0; color: ${strokeColor}; font-size: 13px; font-weight: 700;">
-                        📐 Zona aproximada SED: ${escapeHtml(sedData.sed)}
+            <div class="oms-popup oms-popup--sed"${accentAttr}>
+                <div class="oms-popup__header oms-popup__header--sed">
+                    <h4 class="oms-popup__title oms-popup__title--sed">
+                        📐 Zona aproximada SED: <span class="oms-popup__mono">${escapeHtml(sedData.sed)}</span>
                     </h4>
                 </div>
-                <b>Tickets activos:</b> ${count}<br>
-                <b>Alimentador:</b> ${escapeHtml(sedData.alimentador || 'N/A')}<br>
-                <b>Empresa:</b> ${escapeHtml(sedData.empresa || 'N/A')}<br>
-                ${isCritical ? `<div style="margin-top:4px; font-size:10.5px; font-weight:bold; color:#b91c1c; background:#fee2e2; padding:2px 6px; border-radius:4px; border:1px solid #fca5a5;">🚨 SED CRÍTICA / REINCIDENTE (${sedData.sed_count || 0} fallas en 7D)</div>` : ''}
-                <div style="margin-top: 6px; border-top: 1px solid #e2e8f0; padding-top: 4px; max-height: 120px; overflow-y: auto;">
-                    <b>Tickets:</b>
-                    <ul style="margin: 2px 0; padding-left: 16px; font-size: 11px;">
-                        ${tickets.map(t => `<li>Ticket <b>${escapeHtml(t.ticket)}</b> - ${escapeHtml(t.falla)} (${escapeHtml(t.sla ? t.sla.label : '')})</li>`).join('')}
+                <div class="oms-popup__meta">
+                    <div class="oms-popup__row"><b class="oms-popup__label">Tickets activos:</b> <span class="oms-popup__mono">${count}</span></div>
+                    <div class="oms-popup__row"><b class="oms-popup__label">Alimentador:</b> ${escapeHtml(sedData.alimentador || 'N/A')}</div>
+                    <div class="oms-popup__row"><b class="oms-popup__label">Empresa:</b> ${escapeHtml(sedData.empresa || 'N/A')}</div>
+                </div>
+                ${isCritical ? `<div class="oms-popup__card oms-popup__card--important"><div class="oms-popup__card-title oms-popup__card-title--important">🚨 SED CRÍTICA / REINCIDENTE (${sedData.sed_count || 0} fallas en 7D)</div></div>` : ''}
+                <div class="oms-popup__sed-tickets">
+                    <b class="oms-popup__label">Tickets:</b>
+                    <ul class="oms-popup__sed-list">
+                        ${tickets.map(t => `<li>Ticket <b class="oms-popup__mono">${escapeHtml(t.ticket)}</b> - ${escapeHtml(t.falla)} (${escapeHtml(t.sla ? t.sla.label : '')})</li>`).join('')}
                     </ul>
                 </div>
             </div>
@@ -2766,10 +2733,11 @@
             const customIcon = getMarkerIcon(loc);
 
             if (typeof L !== 'undefined' && loc.lat && loc.lon) {
+                const popupTopPad = (typeof window !== 'undefined' && window.innerWidth <= 768) ? 132 : 196;
                 const marker = L.marker([loc.lat, loc.lon], { icon: customIcon }).bindPopup(popupHtml, {
-                    autoPanPaddingTopLeft: L.point(16, 120),
-                    autoPanPaddingBottomRight: L.point(16, 70),
-                    maxWidth: 290
+                    autoPanPaddingTopLeft: L.point(16, popupTopPad),
+                    autoPanPaddingBottomRight: L.point(16, 84),
+                    maxWidth: 310
                 });
 
                 marker.on('popupopen', () => {
@@ -3096,7 +3064,10 @@
                     className: 'sed-cloud-label',
                     opacity: 1
                 });
-                layer.bindPopup(popupContent);
+                layer.bindPopup(popupContent, {
+                    autoPanPaddingTopLeft: L.point(16, (typeof window !== 'undefined' && window.innerWidth <= 768) ? 132 : 196),
+                    autoPanPaddingBottomRight: L.point(16, 84)
+                });
                 layer.on('popupopen', () => focusSedCloud(g.sed));
                 layer.on('popupclose', () => focusSedCloud(null));
                 layer.on('mouseover', function () {

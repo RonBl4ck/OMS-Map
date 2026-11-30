@@ -127,10 +127,11 @@
             const customIcon = getMarkerIcon(loc);
 
             if (typeof L !== 'undefined' && loc.lat && loc.lon) {
+                const popupTopPad = (typeof window !== 'undefined' && window.innerWidth <= 768) ? 132 : 196;
                 const marker = L.marker([loc.lat, loc.lon], { icon: customIcon }).bindPopup(popupHtml, {
-                    autoPanPaddingTopLeft: L.point(16, 120),
-                    autoPanPaddingBottomRight: L.point(16, 70),
-                    maxWidth: 290
+                    autoPanPaddingTopLeft: L.point(16, popupTopPad),
+                    autoPanPaddingBottomRight: L.point(16, 84),
+                    maxWidth: 310
                 });
 
                 marker.on('popupopen', () => {

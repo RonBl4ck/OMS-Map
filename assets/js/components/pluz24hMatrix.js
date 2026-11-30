@@ -6,12 +6,12 @@
     'use strict';
 
     const STATE_PRIORITY = ['DERIVADO', 'EN EJECUCION', 'PENDIENTE'];
-    const HEADER_BG = '#0f2447';
+    const HEADER_BG = '#111c38';
     const PARENT_ROW_BG = '#f1f5f9';
-    const BORDER_COLOR = '#e2e8f0';
-    const TEXT_MAIN = '#0f172a';
+    const BORDER_COLOR = '#dfe5ef';
+    const TEXT_MAIN = '#17213a';
     const TEXT_MUTED = '#475569';
-    const PENDING_ACCENT = '#ea580c';
+    const PENDING_ACCENT = '#d97706';
 
     /**
      * Extrae el primer número entero de intervaloStr y retorna true si es >= 24.
@@ -254,14 +254,14 @@
         const ctx = canvas.getContext('2d');
         ctx.scale(scale, scale);
 
-        const fontBase = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+        const fontBase = 'Inter, system-ui, -apple-system, sans-serif';
         const fontMono = 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
 
         // Fondo general
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, width, height);
 
-        // Cabecera oscura PLUZ (#0f2447)
+        // Cabecera oscura PLUZ (#111c38)
         ctx.fillStyle = HEADER_BG;
         ctx.fillRect(0, 0, width, headerH);
 

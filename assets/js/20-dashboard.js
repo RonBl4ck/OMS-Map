@@ -173,12 +173,12 @@
             const summary = summarizeDeadlineStatus(records);
             const pct = value => summary.total ? `${(value / summary.total * 100).toFixed(1)}% del total` : '0% del total';
 
-            document.getElementById("kpiTotalInc").innerText = summary.total;
-            document.getElementById("kpiWithinDeadline").innerText = summary.within;
+            document.getElementById("kpiTotalInc").innerText = summary.total.toLocaleString('es-PE');
+            document.getElementById("kpiWithinDeadline").innerText = summary.within.toLocaleString('es-PE');
             document.getElementById("kpiWithinDeadlinePct").innerText = pct(summary.within);
-            document.getElementById("kpiDeadlineWarning").innerText = summary.warning;
+            document.getElementById("kpiDeadlineWarning").innerText = summary.warning.toLocaleString('es-PE');
             document.getElementById("kpiDeadlineWarningPct").innerText = pct(summary.warning);
-            document.getElementById("kpiDeadlineOverdue").innerText = summary.overdue;
+            document.getElementById("kpiDeadlineOverdue").innerText = summary.overdue.toLocaleString('es-PE');
             document.getElementById("kpiDeadlineOverduePct").innerText = pct(summary.overdue);
         }
 
@@ -197,7 +197,7 @@
                 const sortFn = (field === 'intervalo') ? sortIntervals : (field === 'dia' ? ((a, b) => sortDias(a, b, records)) : (a,b) => String(a).localeCompare(String(b), 'es'));
                 const categories = [...new Set(records.map(r => r[field]))].sort(sortFn);
                 if (!categories.length) {
-                    return `<section class="chart-card"><h3>${escapeHtml(title)}</h3><p style="color:#64748b; font-size:12px;">Sin registros para los filtros seleccionados.</p></section>`;
+                    return `<section class="chart-card"><h3>${escapeHtml(title)}</h3><p class="chart-card__empty">Sin registros para los filtros seleccionados.</p></section>`;
                 }
 
                 const allStates = [...new Set(records.map(r => r.estado))].sort((a,b) => String(a).localeCompare(String(b), 'es'));
@@ -239,11 +239,11 @@
 
                             if (val > 0) {
                                 svgContent += `<rect class="chart-bar-interactive" data-field="${escapeHtml(field)}" data-value="${escapeHtml(String(cat))}" data-state="${escapeHtml(s.name)}" x="${leftMargin}" y="${y}" width="${Math.max(2, barW)}" height="${barH - 1}" fill="${color}" rx="3" ry="3" tabindex="0" role="button" aria-label="${escapeHtml(cat)}, ${escapeHtml(s.name)}: ${val} casos. Clic para filtrar."><title>${escapeHtml(cat)} - ${escapeHtml(s.name)}: ${val} casos (Clic para filtrar)</title></rect>`;
-                                svgContent += `<text x="${leftMargin + barW + 5}" y="${y + barH - 2}" font-size="12" font-weight="800" fill="#0f172a">${val}</text>`;
+                                svgContent += `<text x="${leftMargin + barW + 5}" y="${y + barH - 2}" font-size="12" font-weight="800" fill="#17213a">${val}</text>`;
                             }
                         });
                         const label = escapeHtml(String(cat));
-                        svgContent += `<text x="${leftMargin - 6}" y="${y0 + (groupH*0.45)}" text-anchor="end" font-size="13" font-weight="800" fill="#1e293b">${label.length > 15 ? label.substring(0,13)+'…' : label}</text>`;
+                        svgContent += `<text x="${leftMargin - 6}" y="${y0 + (groupH*0.45)}" text-anchor="end" font-size="13" font-weight="800" fill="#475569">${label.length > 15 ? label.substring(0,13)+'…' : label}</text>`;
                     });
                 } else {
                     const leftMargin = isIntervalo ? 20 : 26;
@@ -258,7 +258,7 @@
                     for (let tick = 0; tick <= 4; tick++) {
                         const val = Math.round(maxVal * tick / 4);
                         const y = topMargin + plotH - (plotH * tick / 4);
-                        svgContent += `<line x1="${leftMargin}" y1="${y}" x2="${W - rightMargin}" y2="${y}" stroke="#e2e8f0" stroke-dasharray="3 3"/><text x="${leftMargin - 4}" y="${y + 4}" text-anchor="end" font-size="11" font-weight="700" fill="#64748b">${val}</text>`;
+                        svgContent += `<line x1="${leftMargin}" y1="${y}" x2="${W - rightMargin}" y2="${y}" stroke="#dfe5ef" stroke-dasharray="3 3"/><text x="${leftMargin - 4}" y="${y + 4}" text-anchor="end" font-size="11" font-weight="700" fill="#64748b">${val}</text>`;
                     }
 
                     categories.forEach((cat, cIdx) => {
@@ -272,11 +272,11 @@
 
                             if (val > 0) {
                                 svgContent += `<rect class="chart-bar-interactive" data-field="${escapeHtml(field)}" data-value="${escapeHtml(String(cat))}" data-state="${escapeHtml(s.name)}" x="${x}" y="${y}" width="${Math.max(2, barW - 1)}" height="${barH}" fill="${color}" rx="3" ry="3" tabindex="0" role="button" aria-label="${escapeHtml(cat)}, ${escapeHtml(s.name)}: ${val} casos. Clic para filtrar."><title>${escapeHtml(cat)} - ${escapeHtml(s.name)}: ${val} casos (Clic para filtrar)</title></rect>`;
-                                svgContent += `<text x="${x + barW/2}" y="${Math.max(topMargin + 11, y - 4)}" text-anchor="middle" font-size="12" font-weight="800" fill="#0f172a">${val}</text>`;
+                                svgContent += `<text x="${x + barW/2}" y="${Math.max(topMargin + 11, y - 4)}" text-anchor="middle" font-size="12" font-weight="800" fill="#17213a">${val}</text>`;
                             }
                         });
                         const label = escapeHtml(String(cat));
-                        svgContent += `<text x="${leftMargin + cIdx * groupW + groupW/2}" y="${topMargin + plotH + 19}" text-anchor="middle" font-size="${catFontSize}" font-weight="800" fill="#1e293b">${label}</text>`;
+                        svgContent += `<text x="${leftMargin + cIdx * groupW + groupW/2}" y="${topMargin + plotH + 19}" text-anchor="middle" font-size="${catFontSize}" font-weight="800" fill="#475569">${label}</text>`;
                     });
                 }
 
@@ -292,7 +292,7 @@
                         <div class="chart-card__header">
                             <div><h3>${escapeHtml(title)}</h3><p>${escapeHtml(description)}</p></div>
                         </div>
-                        <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Gráfico: ${escapeHtml(title)}, ${records.length} casos" style="width:100%; height:250px; overflow:visible;">${svgContent}</svg>
+                        <svg class="chart-card__svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gráfico: ${escapeHtml(title)}, ${records.length} casos">${svgContent}</svg>
                         <div class="chart-legend">${legendHtml}</div>
                     </section>
                 `;
@@ -431,12 +431,14 @@
             const tableHeaders = document.querySelectorAll("#tdOmsTable th[data-sort]");
             tableHeaders.forEach(th => {
                 const key = th.getAttribute("data-sort");
-                const label = th.getAttribute("data-label");
+                const label = th.getAttribute("data-short-label") || th.getAttribute("data-label");
                 if (key === currentSortCol) {
-                    const icon = currentSortDir === 'asc' ? ' ▲' : ' ▼';
-                    th.innerHTML = `${label} <span style="color: #38bdf8; font-weight: bold;">${icon}</span>`;
+                    const icon = currentSortDir === 'asc' ? '▲' : '▼';
+                    th.setAttribute('aria-sort', currentSortDir === 'asc' ? 'ascending' : 'descending');
+                    th.innerHTML = `${label} <span class="td-sort-icon td-sort-icon--active" aria-hidden="true">${icon}</span>`;
                 } else {
-                    th.innerHTML = `${label} <span style="opacity: 0.3; font-size: 9px;">↕</span>`;
+                    th.setAttribute('aria-sort', 'none');
+                    th.innerHTML = `${label} <span class="td-sort-icon" aria-hidden="true">↕</span>`;
                 }
             });
         }
@@ -542,18 +544,15 @@
             if (filtered.length === 0) {
                 const emptyMsg = query ? "No hay casos pendientes que coincidan con la búsqueda." : "No hay casos pendientes.";
                 const colSpanCount = isPluz ? 13 : 11;
-                tableBody.innerHTML = `<tr><td colspan="${colSpanCount}" style="text-align: center; padding: 20px; color: #64748b;">${emptyMsg}</td></tr>`;
+                tableBody.innerHTML = `<tr><td colspan="${colSpanCount}" class="td-empty-cell">${emptyMsg}</td></tr>`;
                 return;
             }
 
-            tableBody.innerHTML = filtered.map((r, idx) => {
+            tableBody.innerHTML = filtered.map((r) => {
                 const stateClass = getOmsStatusClass(r.estado);
 
-                const bg = idx % 2 === 0 ? "#ffffff" : "#f8fafc";
                 const overdueInfo = (isPluz && typeof getSupervisorFinEstimadoInfo === 'function') ? getSupervisorFinEstimadoInfo(r) : null;
                 const isOverdue = !!(overdueInfo && overdueInfo.isOverdue);
-                const rowBg = isOverdue ? "#fffbeb" : bg;
-                const rowBorderLeft = isOverdue ? "border-left: 4px solid #f59e0b;" : "";
                 const rowClass = isOverdue ? "row-sup-overdue" : "";
                 const horaIni = r.hora_inicio || r.fecha_inicio || 'N/A';
                 const horaIniShort = formatShortDate(horaIni);
@@ -582,29 +581,29 @@
                         const opSnippet = opDetalle ? escapeHtml(opDetalle.length > 40 ? opDetalle.slice(0, 37) + '...' : opDetalle) : '';
 
                         supOperativoTdHtml = `
-                            <td data-label="Estado (PLUZ)" style="padding: 6px 10px; min-width: 140px;">
-                                <div style="display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-bottom: 2px;">
+                            <td data-label="Estado (PLUZ)" class="td-cell-sup">
+                                <div class="sup-cell-top">
                                     <span class="sup-status-badge ${opBadgeClass}">${escapeHtml(opEstado)}</span>
                                     <button type="button" class="btn-sup-action" onclick="openSupervisorModal('${escapeHtml(r.ticket)}')" title="Historial (${countHist}) - Clic para actualizar" aria-label="Actualizar estado operativo">
                                         🔄
                                     </button>
                                 </div>
-                                ${opJc ? `<div style="font-size: 10px; font-weight: 700; color: #1e293b; line-height: 1.2;">JC: ${escapeHtml(opJc)}</div>` : ''}
+                                ${opJc ? `<div class="sup-cell-jc">JC: ${escapeHtml(opJc)}</div>` : ''}
                                 ${opJcPhone ? `<div class="sup-cell-jc-phone"><span>📞 ${escapeHtml(opJcPhone.display)}</span><button type="button" class="sup-jc-copy-btn sup-jc-copy-btn-xs" onclick="event.stopPropagation(); if(typeof OperaLogService!=='undefined') OperaLogService.copyPhoneNumber('${escapeHtml(opJcPhone.digits)}', this);" title="Copiar celular" aria-label="Copiar celular">📋</button></div>` : ''}
                                 ${overdueInfo ? (
                                     overdueInfo.isOverdue ? `
-                                        <div class="sup-eta-tag overdue" style="margin-top: 3px;" title="Fin estimado: ${escapeHtml(overdueInfo.fullLabel)} (vencido hace ${escapeHtml(overdueInfo.timeLabel)})">
+                                        <div class="sup-eta-tag overdue" title="Fin estimado: ${escapeHtml(overdueInfo.fullLabel)} (vencido hace ${escapeHtml(overdueInfo.timeLabel)})">
                                             <span>⚠️</span>
                                             <span>VENCIDO (${escapeHtml(overdueInfo.timeLabel)})</span>
                                         </div>
                                     ` : (!overdueInfo.isDone ? `
-                                        <div class="sup-eta-tag pending" style="margin-top: 3px;" title="Fin estimado: ${escapeHtml(overdueInfo.fullLabel)}">
+                                        <div class="sup-eta-tag pending" title="Fin estimado: ${escapeHtml(overdueInfo.fullLabel)}">
                                             <span>⏱️</span>
                                             <span>Fin: ${escapeHtml(overdueInfo.shortTime)}</span>
                                         </div>
                                     ` : '')
                                 ) : ''}
-                                ${opSnippet ? `<div style="font-size: 10px; color: #475569; font-style: italic; line-height: 1.2;" title="${escapeHtml(opDetalle)}">"${opSnippet}"</div>` : ''}
+                                ${opSnippet ? `<div class="sup-cell-snippet" title="${escapeHtml(opDetalle)}">"${opSnippet}"</div>` : ''}
                             </td>
                         `;
 
@@ -616,28 +615,28 @@
                         const critSnippet = !isNaCritDetalle ? escapeHtml(rawCritDetalle.length > 40 ? rawCritDetalle.slice(0, 37) + '...' : rawCritDetalle) : '';
 
                         supCriticoTdHtml = `
-                            <td data-label="Criticidad (PLUZ)" style="padding: 6px 10px; min-width: 130px;">
+                            <td data-label="Criticidad (PLUZ)" class="td-cell-crit">
                                 ${critEstado ? `
-                                    <div style="margin-bottom: 2px;">
+                                    <div class="sup-cell-crit-wrap">
                                         <span class="sup-status-badge ${critBadgeClass}">${escapeHtml(critEstado)}</span>
                                     </div>
-                                    ${critSnippet ? `<div style="font-size: 10px; color: #831843; font-style: italic; line-height: 1.2;" title="${escapeHtml(rawCritDetalle)}">"${critSnippet}"</div>` : ''}
+                                    ${critSnippet ? `<div class="sup-cell-crit-snippet" title="${escapeHtml(rawCritDetalle)}">"${critSnippet}"</div>` : ''}
                                 ` : `
-                                    <span style="font-size: 10px; color: #94a3b8;">NORMAL</span>
+                                    <span class="sup-cell-muted">NORMAL</span>
                                 `}
                             </td>
                         `;
                     } else {
                         supOperativoTdHtml = `
-                            <td data-label="Estado (PLUZ)" style="padding: 6px 10px; white-space: nowrap;">
+                            <td data-label="Estado (PLUZ)" class="td-cell-sup">
                                 <button type="button" class="btn-sup-new" onclick="openSupervisorModal('${escapeHtml(r.ticket)}')" title="Registrar novedad de supervisión PLUZ">
                                     ➕ Registrar
                                 </button>
                             </td>
                         `;
                         supCriticoTdHtml = `
-                            <td data-label="Criticidad (PLUZ)" style="padding: 6px 10px; white-space: nowrap;">
-                                <span style="font-size: 10px; color: #94a3b8;">--</span>
+                            <td data-label="Criticidad (PLUZ)" class="td-cell-crit">
+                                <span class="sup-cell-muted">--</span>
                             </td>
                         `;
                     }
@@ -656,8 +655,8 @@
                                 </div>` : '';
 
                 return `
-                    <tr class="${rowClass}" style="background: ${rowBg}; border-bottom: 1px solid #e2e8f0; ${rowBorderLeft}">
-                        <td data-label="Ticket" style="padding: 7px 10px; white-space: nowrap;">
+                    <tr class="${rowClass}">
+                        <td data-label="Ticket" class="td-cell-mono">
                             <div class="ticket-cell ticket-cell--stacked">
                                 <div class="ticket-cell-main">
                                     <span class="ticket-number">${escapeHtml(r.ticket)}</span>
@@ -665,18 +664,18 @@
                                 </div>${ticketAlertsHtml}
                             </div>
                         </td>
-                        <td data-label="ODM" style="padding: 7px 10px; white-space: nowrap;">${odmCellHtml}</td>
-                        <td data-label="Hora de inicio" style="padding: 7px 10px; white-space: nowrap;" title="${escapeHtml(horaIni)}">${escapeHtml(horaIniShort)}</td>
-                        <td data-label="SED" style="padding: 7px 10px; white-space: nowrap;">
+                        <td data-label="ODM" class="td-cell-mono">${odmCellHtml}</td>
+                        <td data-label="Hora de inicio" class="td-cell-mono" title="${escapeHtml(horaIni)}">${escapeHtml(horaIniShort)}</td>
+                        <td data-label="SED" class="td-cell-mono">
                             ${r.es_sed_critica ? `<button type="button" class="sed-critical-link" onclick="if(typeof openCriticalSedPanel==='function') openCriticalSedPanel('${escapeHtml(r.sed)}')" title="Ver historial y análisis de la SED Crítica ${escapeHtml(r.sed)}">${escapeHtml(r.sed)}</button>` : escapeHtml(r.sed)}
                         </td>
-                        <td data-label="Falla" style="padding: 7px 10px; white-space: nowrap;">${escapeHtml(r.falla)}</td>
-                        <td data-label="Llamadas" style="padding: 7px 10px; text-align: center; white-space: nowrap;">${escapeHtml(r.llamadas)}</td>
-                        <td data-label="Estado" style="padding: 7px 10px; white-space: nowrap;"><span class="status-badge ${stateClass}">${escapeHtml(r.estado)}</span></td>
-                        <td data-label="Empresa" style="padding: 7px 10px; white-space: nowrap;">${escapeHtml(r.empresa)}</td>
-                        <td data-label="Intervalo" style="padding: 7px 10px; white-space: nowrap;">${escapeHtml(r.intervalo)}</td>
-                        <td data-label="Alimentador" style="padding: 7px 10px; font-weight: 600; color: #475569; white-space: nowrap;">${escapeHtml(r.alimentador || 'N/A')}</td>
-                        <td data-label="Afectación" style="padding: 7px 10px; text-align: center; white-space: nowrap;">${escapeHtml(r.afectacion)}</td>
+                        <td data-label="Falla" class="td-cell-falla">${escapeHtml(r.falla)}</td>
+                        <td data-label="Llamadas" class="td-cell-mono td-cell-center">${escapeHtml(r.llamadas)}</td>
+                        <td data-label="Estado"><span class="status-badge ${stateClass}">${escapeHtml(r.estado)}</span></td>
+                        <td data-label="Empresa">${escapeHtml(r.empresa)}</td>
+                        <td data-label="Intervalo" class="td-cell-mono">${escapeHtml(r.intervalo)}</td>
+                        <td data-label="Alimentador" class="td-cell-feed">${escapeHtml(r.alimentador || 'N/A')}</td>
+                        <td data-label="Afectación" class="td-cell-mono td-cell-center">${escapeHtml(r.afectacion)}</td>
                         ${supOperativoTdHtml}
                         ${supCriticoTdHtml}
                     </tr>

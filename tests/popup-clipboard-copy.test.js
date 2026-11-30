@@ -42,7 +42,7 @@ test('buildIncidentWhatsappSummary genera ficha completa (Formato A) con JC, DMS
     const text = MapPopups.buildIncidentWhatsappSummary(loc, supData);
 
     assert.match(text, /\*OMS 2600256807\* \| PENDIENTE/);
-    assert.match(text, /⏱️ \*SLA:\* 21\.6h \/ 12h — Fuera de plazo \(\+9h 36m\)/);
+    assert.match(text, /⏱️ \*Plazo:\* 21\.6h \/ 12h — Fuera de plazo \(\+9h 36m\)/);
     assert.match(text, /• \*ODM:\* 600366912/);
     assert.match(text, /• \*Empresa:\* ALFACO/);
     assert.match(text, /• \*Falla:\* RED SUBTERRANEA/);
@@ -212,5 +212,57 @@ test('copyIncidentSummary copia texto al portapapeles para PLUZ y bloquea a cont
         } else {
             Object.defineProperty(globalThis, 'navigator', { configurable: true, value: prevNavigator });
         }
+    }
+});
+
+test('renderIncidentPopup y renderSedPopup usan clases semánticas PLUZ sin Arial ni texto SLA', () => {
+    const prevIsAdmin = globalThis.isCurrentUserAdmin;
+    try {
+        globalThis.isCurrentUserAdmin = () => true;
+        const html = MapPopups.renderIncidentPopup({
+            ticket: '2600256807', odm: '600366912', estado: 'PENDIENTE',
+            empresa: 'COBRA', falla: 'SUMINISTRO', sed: '03032A',
+            alimentador: 'CV-15', suministro: '1088920', llamadas: '8',
+            fecha_inicio: '24/11/2026 12:31:39', direccion: 'AV. TEST 100',
+            distrito: 'LIMA', lat: -12.04, lon: -77.04
+        });
+        assert.match(html, /class="oms-popup"/);
+        assert.doesNotMatch(html, /font-family:\s*Arial/i);
+        assert.doesNotMatch(html, /Sin SLA/i);
+        assert.match(html, /Sin plazo/);
+
+        const sedHtml = MapPopups.renderSedPopup({
+            sed: '03032A', alimentador: 'CV-15', empresa: 'COBRA',
+            count: 2, tickets: [{ ticket: '2600256807', falla: 'SUMINISTRO', sla: { label: 'En plazo' } }]
+        });
+        assert.match(sedHtml, /class="oms-popup oms-popup--sed"/);
+        assert.doesNotMatch(sedHtml, /font-family:\s*Arial/i);
+    } finally {
+        globalThis.isCurrentUserAdmin = prevIsAdmin;
+    }
+});
+
+test('renderIncidentPopup usa layout compacto: grilla 2 columnas, franja importante y acordeón colapsable de reincidencia', () => {
+    const prevIsAdmin = globalThis.isCurrentUserAdmin;
+    try {
+        globalThis.isCurrentUserAdmin = () => true;
+        const html = MapPopups.renderIncidentPopup({
+            ticket: '2600257556', odm: '600368419', estado: 'PENDIENTE',
+            empresa: 'LARI', falla: 'RED SUBTERRANEA', sed: '02068A',
+            alimentador: 'NJ-13', suministro: '1628386', llamadas: '2',
+            fecha_inicio: '25/11/2026 5:55:23', direccion: 'MZ.19 LT.20',
+            distrito: 'LOS OLIVOS', lat: -11.97, lon: -77.07,
+            es_suministro_importante: true, suministro_importante_titular: 'SEDAPAL',
+            suministro_reincidente: true, suministro_count: 2, suministro_ventana_dias: 7,
+            suministro_historial: [{ t: '2600256196', f: '24/11 03:48', falla: 'SUMINISTRO', fr: 'TODO NORMAL', nota: 'OK' }]
+        });
+        assert.match(html, /class="oms-popup__top"/);
+        assert.match(html, /class="oms-popup__scroll"/);
+        assert.match(html, /class="oms-popup__grid"/);
+        assert.match(html, /class="oms-popup__important-strip popup-importante-card"/);
+        assert.match(html, /<details class="oms-popup__card oms-popup__card--reinc popup-reincidente-card">/);
+        assert.match(html, /<summary class="oms-popup__reinc-summary">/);
+    } finally {
+        globalThis.isCurrentUserAdmin = prevIsAdmin;
     }
 });

@@ -391,10 +391,24 @@ function updateUserBadge() {
     if (tabLlamadas) tabLlamadas.style.display = isAdmin ? '' : 'none';
     const tabHistorialPluz = document.getElementById('tabHistorialPluz');
     if (tabHistorialPluz) tabHistorialPluz.style.display = isAdmin ? '' : 'none';
+    const tabCerrados = document.getElementById('tabCerrados');
+    if (tabCerrados) tabCerrados.style.display = isAdmin ? '' : 'none';
+    const btnSubnavCerradosFromHist = document.getElementById('btnSubnavCerradosFromHist');
+    if (btnSubnavCerradosFromHist) btnSubnavCerradosFromHist.style.display = isAdmin ? '' : 'none';
+    const btnSubnavHistFromCerrados = document.getElementById('btnSubnavHistFromCerrados');
+    if (btnSubnavHistFromCerrados) btnSubnavHistFromCerrados.style.display = isAdmin ? '' : 'none';
     const tabSeguimientoDia = document.getElementById('tabSeguimientoDia');
     if (tabSeguimientoDia) tabSeguimientoDia.style.display = '';
     const btnSubnavCallsFromSeg = document.getElementById('btnSubnavCallsFromSeg');
     if (btnSubnavCallsFromSeg) btnSubnavCallsFromSeg.style.display = isAdmin ? '' : 'none';
+    const tabCreacionOrdenes = document.getElementById('tabCreacionOrdenes');
+    if (tabCreacionOrdenes) tabCreacionOrdenes.style.display = isAdmin ? '' : 'none';
+    const btnSubnavCreacionFromSeg = document.getElementById('btnSubnavCreacionFromSeg');
+    if (btnSubnavCreacionFromSeg) btnSubnavCreacionFromSeg.style.display = isAdmin ? '' : 'none';
+    const btnSubnavCreacionFromCalls = document.getElementById('btnSubnavCreacionFromCalls');
+    if (btnSubnavCreacionFromCalls) btnSubnavCreacionFromCalls.style.display = isAdmin ? '' : 'none';
+    const btnSubnavCallsFromCreacion = document.getElementById('btnSubnavCallsFromCreacion');
+    if (btnSubnavCallsFromCreacion) btnSubnavCallsFromCreacion.style.display = isAdmin ? '' : 'none';
     const btnOpenHistorialPluzFromTdOms = document.getElementById('btnOpenHistorialPluzFromTdOms');
     if (btnOpenHistorialPluzFromTdOms) btnOpenHistorialPluzFromTdOms.style.display = isAdmin ? 'inline-flex' : 'none';
     const btnOpenBulkPluzEnEjecucion = document.getElementById('btnOpenBulkPluzEnEjecucion');
@@ -457,7 +471,7 @@ async function loadData() {
     try {
         // 1. Revisar si config-data está en caché (TTL 15 min), evitando invocar Serverless si es reciente
         let cfg = getSessionCache('oms_config_data_' + userRole, 15 * 60 * 1000);
-        if (isAdmin && cfg && (!cfg.sheets_url_suministros_importantes || cfg.operalog_gas_url === undefined)) {
+        if (isAdmin && cfg && (!cfg.sheets_url_suministros_importantes || cfg.operalog_gas_url === undefined || cfg.sheets_url_creacion_odm === undefined)) {
             cfg = null;
         }
         if (!cfg) {
@@ -494,6 +508,8 @@ async function loadData() {
             GOOGLE_SHEET_SED_CRITICAS_URL = (isAdmin && cfg.sheets_url_sed_criticas) ? cfg.sheets_url_sed_criticas : "";
             GOOGLE_SHEET_SUMINISTROS_IMPORTANTES_URL = (isAdmin && cfg.sheets_url_suministros_importantes) ? cfg.sheets_url_suministros_importantes : "";
             GOOGLE_SHEET_SUPERVISOR_URL = (isAdmin && cfg.sheets_url_supervisor) ? cfg.sheets_url_supervisor : "";
+            GOOGLE_SHEET_CREACION_ODM_URL = (isAdmin && cfg.sheets_url_creacion_odm) ? cfg.sheets_url_creacion_odm : "";
+            if (typeof window !== 'undefined') window.GOOGLE_SHEET_CREACION_ODM_URL = GOOGLE_SHEET_CREACION_ODM_URL;
             const operalogGasUrl = (isAdmin && cfg.operalog_gas_url) ? String(cfg.operalog_gas_url).trim() : "";
             if (typeof window !== 'undefined') window.OPERALOG_GAS_URL = operalogGasUrl;
             if (typeof omsStore !== 'undefined' && typeof omsStore.setState === 'function') {
@@ -788,10 +804,24 @@ async function loadData() {
                     } else if (typeof rebuildOmsTicketIndex === 'function') {
                         rebuildOmsTicketIndex();
                     }
+                    if (typeof window !== 'undefined' && typeof window.onEjecutadosRecordsUpdatedForCerrados === 'function') {
+                        window.onEjecutadosRecordsUpdatedForCerrados();
+                    }
                 },
                 error: function(err) {
                     console.warn("⚠️ No se pudo cargar BASE_EJECUTADOS en segundo plano:", err);
                 }
+            });
+        }
+
+        // 3b. Seguimiento de Cerrados (Solo PLUZ / admin): recarga silenciosa de SEGUIMIENTO_TECNICOS
+        // para detectar nuevas actualizaciones en la base y mostrar pop-up de recién cerrados.
+        const isPluzUser = (typeof isCurrentUserAdmin === 'function')
+            ? isCurrentUserAdmin()
+            : (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('oms_user_role') === 'admin');
+        if (isPluzUser && GOOGLE_SHEET_TECNICOS_URL && typeof loadTecnicos === 'function') {
+            loadTecnicos({ forceReload: true, silent: true }).catch(err => {
+                console.warn("⚠️ No se pudo refrescar SEGUIMIENTO_TECNICOS en segundo plano:", err);
             });
         }
 

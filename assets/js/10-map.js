@@ -657,10 +657,11 @@
                     popupAnchor: [0, -24]
                 });
 
+                const popupTopPad = (typeof window !== 'undefined' && window.innerWidth <= 768) ? 132 : 196;
                 const marker = L.marker([loc.lat, loc.lon], { icon: customIcon }).bindPopup(popupHtml, {
-                    autoPanPaddingTopLeft: L.point(16, 120),
-                    autoPanPaddingBottomRight: L.point(16, 70),
-                    maxWidth: 290
+                    autoPanPaddingTopLeft: L.point(16, popupTopPad),
+                    autoPanPaddingBottomRight: L.point(16, 84),
+                    maxWidth: 310
                 });
                 marker.on('popupopen', () => focusSedCloud(loc.sed));
                 marker.on('popupclose', () => focusSedCloud(null));
@@ -687,9 +688,11 @@
             if (!resBox) return;
             syncAddressResultPosition();
             const safeMsg = typeof escapeHtml === 'function' ? escapeHtml(String(message ?? '')) : String(message ?? '');
-            const color = tone === 'error' ? '#f87171' : (tone === 'warning' ? '#fbbf24' : '#7dd3fc');
+            const toneClass = tone === 'error'
+                ? 'address-result-notice--error'
+                : (tone === 'warning' ? 'address-result-notice--warning' : 'address-result-notice--info');
             resBox.style.display = 'block';
-            resBox.innerHTML = `<span style="color:${color}; font-weight:700;">${safeMsg}</span>`;
+            resBox.innerHTML = `<span class="address-result-notice ${toneClass}">${safeMsg}</span>`;
         }
 
         function getMapToolbarBottom() {
@@ -1036,11 +1039,11 @@
             resBox.style.display = 'block';
             resBox.innerHTML = `
                 <div class="address-result-heading">
-                    <div><div style="font-weight:700; color:#7dd3fc;">🔎 Se encontraron varias ubicaciones</div></div>
+                    <div><div class="address-result-title">🔎 Se encontraron varias ubicaciones</div></div>
                     <button type="button" class="address-result-toggle" data-address-result-toggle aria-expanded="true" aria-label="Contraer resultados" title="Contraer resultados">▴</button>
                 </div>
                 <div class="address-result-body">
-                    <div style="font-size:10px; color:#cbd5e1; margin-top:3px;">Elige la ubicación correcta para continuar:</div>
+                    <div class="address-result-subtitle">Elige la ubicación correcta para continuar:</div>
                     <div class="address-result-list">
                     ${candidates.map((candidate, index) => `
                         <button type="button" class="address-ticket-result" data-address-candidate="${index}">
@@ -1081,12 +1084,12 @@
             resBox.style.display = 'block';
             resBox.innerHTML = `
                 <div class="address-result-heading">
-                    <div style="font-weight:700; color:#7dd3fc;">📍 ${escapeHtml(locationLabel)}</div>
+                    <div class="address-result-title">📍 ${escapeHtml(locationLabel)}</div>
                     <button type="button" class="address-result-toggle" data-address-result-toggle aria-expanded="true" aria-label="Contraer resultados" title="Contraer resultados">▴</button>
                 </div>
                 <div class="address-result-body">
-                    ${district ? `<div style="font-size:10px; color:#fbbf24; margin-top:3px;">Distrito seleccionado: ${escapeHtml(district)}</div>` : ''}
-                    <div style="font-size:10px; color:#cbd5e1; margin-top:3px;">Se encontraron coincidencias de dirección y tickets cercanos.</div>
+                    ${district ? `<div class="address-result-district">Distrito seleccionado: ${escapeHtml(district)}</div>` : ''}
+                    <div class="address-result-subtitle">Se encontraron coincidencias de dirección y tickets cercanos.</div>
                     <div class="address-result-summary">
                     <span class="address-result-chip">🎫 ${exactMatches.length} misma dirección</span>
                     <span class="address-result-chip">🚨 ${nearbyOnly.length} cercanos</span>
@@ -1100,12 +1103,12 @@
                             ${item.distance === null ? '<small>dirección</small>' : `<small>${Math.round(item.distance)} m</small>`}
                         </button>
                     `).join('')}
-                </div>` : '<div style="color:#cbd5e1; margin-top:8px;">No se encontraron tickets en la dirección o radio indicado.</div>'}
-                ${results.length > visibleResults.length ? `<div style="color:#94a3b8; margin-top:5px;">Mostrando ${visibleResults.length} de ${results.length} resultados.</div>` : ''}
-                ${noCoordinateCount ? '<div style="color:#fbbf24; margin-top:6px;">Los tickets sin coordenadas se muestran aquí, pero no pueden dibujarse en el mapa.</div>' : ''}
-                    <div style="margin-top:8px; display:flex; gap:8px; justify-content:center; align-items:center;">
-                    <a href="https://www.google.com/maps/search/?api=1&query=${lat},${lon}" target="_blank" style="color:#4ade80; font-weight:700; text-decoration:underline;">🗺️ Google Maps</a>
-                    <a href="https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}" target="_blank" title="Trazar Ruta en Google Maps" style="color:#38bdf8; font-weight:700; font-size:14px; text-decoration:none;">🚗</a>
+                </div>` : '<div class="address-result-empty">No se encontraron tickets en la dirección o radio indicado.</div>'}
+                ${results.length > visibleResults.length ? `<div class="address-result-meta">Mostrando ${visibleResults.length} de ${results.length} resultados.</div>` : ''}
+                ${noCoordinateCount ? '<div class="address-result-notice address-result-notice--warning address-result-footnote">Los tickets sin coordenadas se muestran aquí, pero no pueden dibujarse en el mapa.</div>' : ''}
+                    <div class="address-result-links">
+                    <a href="https://www.google.com/maps/search/?api=1&query=${lat},${lon}" target="_blank" rel="noopener noreferrer" class="address-result-link address-result-link--maps">🗺️ Google Maps</a>
+                    <a href="https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}" target="_blank" rel="noopener noreferrer" title="Trazar Ruta en Google Maps" class="address-result-link address-result-link--route">🚗 Ruta</a>
                     </div>
                 </div>
             `;
@@ -1431,7 +1434,10 @@
                         className: 'sed-cloud-label',
                         opacity: 1
                     });
-                    layer.bindPopup(popupContent);
+                    layer.bindPopup(popupContent, {
+                        autoPanPaddingTopLeft: L.point(16, (typeof window !== 'undefined' && window.innerWidth <= 768) ? 132 : 196),
+                        autoPanPaddingBottomRight: L.point(16, 84)
+                    });
                     layer.on('popupopen', () => focusSedCloud(group.sed));
                     layer.on('popupclose', () => focusSedCloud(null));
                     layer.on('mouseover', function () {

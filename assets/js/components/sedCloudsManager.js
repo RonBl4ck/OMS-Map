@@ -143,7 +143,10 @@
                     className: 'sed-cloud-label',
                     opacity: 1
                 });
-                layer.bindPopup(popupContent);
+                layer.bindPopup(popupContent, {
+                    autoPanPaddingTopLeft: L.point(16, (typeof window !== 'undefined' && window.innerWidth <= 768) ? 132 : 196),
+                    autoPanPaddingBottomRight: L.point(16, 84)
+                });
                 layer.on('popupopen', () => focusSedCloud(g.sed));
                 layer.on('popupclose', () => focusSedCloud(null));
                 layer.on('mouseover', function () {

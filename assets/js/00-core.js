@@ -37,6 +37,7 @@
         var GOOGLE_SHEET_SED_CRITICAS_URL = (typeof omsStore !== 'undefined') ? (omsStore.get('GOOGLE_SHEET_SED_CRITICAS_URL') || "") : "";
         var GOOGLE_SHEET_SUMINISTROS_IMPORTANTES_URL = (typeof omsStore !== 'undefined') ? (omsStore.get('GOOGLE_SHEET_SUMINISTROS_IMPORTANTES_URL') || "") : "";
         var GOOGLE_SHEET_SUPERVISOR_URL = (typeof omsStore !== 'undefined') ? (omsStore.get('GOOGLE_SHEET_SUPERVISOR_URL') || "") : "";
+        var GOOGLE_SHEET_CREACION_ODM_URL = (typeof omsStore !== 'undefined') ? (omsStore.get('GOOGLE_SHEET_CREACION_ODM_URL') || "") : "";
         var supervisorRecordsMap = (typeof omsStore !== 'undefined' && omsStore.get('supervisorRecordsMap')) || new Map();
         var supervisorRecordsBySedMap = (typeof omsStore !== 'undefined' && omsStore.get('supervisorRecordsBySedMap')) || new Map();
         var suministrosImportantesMap = (typeof omsStore !== 'undefined' && omsStore.get('suministrosImportantesMap')) || new Map();

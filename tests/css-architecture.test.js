@@ -59,6 +59,57 @@ test('00-tokens.css define paleta PLUZ, contratistas, superficies y modo oscuro'
   assert.match(tokens, /\[data-theme="dark"\]/, 'Debe contemplar soporte para [data-theme="dark"]');
 });
 
+test('00-tokens.css cumple con paleta oficial PLUZ, escala de espaciado, radios, tipografía y curvas Emil Kowalski (DESIGN.md)', () => {
+  const tokens = fs.readFileSync(path.join(cssDir, '00-tokens.css'), 'utf8');
+
+  // Paleta oficial PLUZ sin desfases
+  assert.match(tokens, /--pluz-blue:\s*#3c5a9f/i);
+  assert.match(tokens, /--pluz-blue-hover:\s*#2e4885/i);
+  assert.match(tokens, /--pluz-blue-active:\s*#223769/i);
+  assert.match(tokens, /--pluz-yellow:\s*#fbc140/i);
+  assert.match(tokens, /--pluz-green:\s*#6cab5e/i);
+  assert.match(tokens, /--pluz-dark:\s*#111c38/i);
+  assert.match(tokens, /--pluz-red:\s*#e63946/i);
+
+  // Tokens semánticos de plazo (nunca SLA)
+  assert.match(tokens, /--plazo-ok:\s*#6cab5e/i);
+  assert.match(tokens, /--plazo-warning:\s*#d97706/i);
+  assert.match(tokens, /--plazo-overdue:\s*#e63946/i);
+  assert.match(tokens, /--critico-quantico:\s*#be185d/i);
+
+  // Superficies alineadas a Branding-PLUZ (#f8f9fa)
+  assert.match(tokens, /--surface-canvas:\s*#f8f9fa/i);
+  assert.match(tokens, /--surface-card:\s*#ffffff/i);
+  assert.match(tokens, /--ink-primary:\s*#17213a/i);
+
+  // Escala de espaciado base 4px
+  for (const step of [1, 2, 3, 4, 5, 6, 8]) {
+    assert.match(tokens, new RegExp(`--space-${step}\\s*:`));
+  }
+
+  // Radios y tipografía fija Operate Mode
+  assert.match(tokens, /--radius-sm:\s*6px/);
+  assert.match(tokens, /--radius-md:\s*10px/);
+  assert.match(tokens, /--radius-lg:\s*14px/);
+  assert.match(tokens, /--text-display:\s*1\.5rem/);
+  assert.match(tokens, /--text-body:\s*0\.8125rem/);
+  assert.match(tokens, /--text-label:\s*0\.6875rem/);
+
+  // Curvas y duraciones Emil Kowalski
+  assert.match(tokens, /--ease-out:\s*cubic-bezier\(0\.23,\s*1,\s*0\.32,\s*1\)/);
+  assert.match(tokens, /--ease-in-out:\s*cubic-bezier\(0\.77,\s*0,\s*0\.175,\s*1\)/);
+  assert.match(tokens, /--ease-drawer:\s*cubic-bezier\(0\.32,\s*0\.72,\s*0,\s*1\)/);
+  assert.match(tokens, /--duration-fast:\s*120ms/);
+  assert.match(tokens, /--duration-base:\s*180ms/);
+  assert.match(tokens, /--duration-slow:\s*220ms/);
+});
+
+test('00-foundation.css usa Inter (--font-sans) y no contiene Segoe UI residual', () => {
+  const foundation = fs.readFileSync(path.join(cssDir, '00-foundation.css'), 'utf8');
+  assert.doesNotMatch(foundation, /Segoe UI/i, '00-foundation.css no debe declarar Segoe UI');
+  assert.match(foundation, /--font-sans|Inter/, '00-foundation.css debe declarar Inter / --font-sans');
+});
+
 test('10-layout.css implementa el shell, navegación superior, tabs y responsive', () => {
   const layout = fs.readFileSync(path.join(cssDir, '10-layout.css'), 'utf8');
 

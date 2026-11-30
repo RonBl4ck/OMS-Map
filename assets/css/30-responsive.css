@@ -65,13 +65,13 @@
                 white-space: nowrap;
             }
 
-            /* 2. Ajustes en el Buscador y Filtros del Mapa (Fijo abajo en Móvil) */
+            /* 2. Ajustes en el Buscador y Filtros del Mapa (Bottom-Sheet en Móvil) */
             .search-container-map {
                 position: fixed;
                 left: 10px;
                 right: 10px;
                 top: auto;
-                bottom: 25px;
+                bottom: 10px;
                 padding: 8px 10px;
                 gap: 6px;
                 max-height: 55vh;
@@ -79,7 +79,9 @@
                 flex-direction: column;
                 flex-wrap: nowrap;
                 align-items: stretch;
-                box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+                background: var(--surface-raised);
+                border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+                box-shadow: var(--shadow-md);
             }
 
             .mobile-filter-toggle-btn {
@@ -87,18 +89,20 @@
                 align-items: center;
                 justify-content: space-between;
                 width: 100%;
+                min-height: 44px;
                 background: var(--pluz-blue);
-                color: white;
+                color: #ffffff;
                 border: 0;
-                padding: 7px 12px;
-                border-radius: 6px;
+                padding: 10px 12px;
+                border-radius: var(--radius-sm);
                 font-size: 12px;
                 font-weight: 700;
                 cursor: pointer;
             }
 
             .map-filter-content-wrapper {
-                flex-direction: column;
+                flex-direction: row;
+                flex-wrap: wrap;
                 align-items: stretch;
                 gap: 6px !important;
             }
@@ -107,16 +111,20 @@
                 display: none !important;
             }
 
-            .search-container-map input {
+            .search-container-map input:not([type="checkbox"]),
+            #inputTicket {
+                flex: 1 1 100%;
                 width: 100%;
             }
 
             #searchTypeMap {
+                flex: 1 1 100%;
                 width: 100%;
             }
 
             .address-search-options {
                 display: none;
+                flex: 1 1 100%;
                 flex-direction: column;
                 align-items: stretch;
                 width: 100%;
@@ -128,10 +136,13 @@
 
             .address-search-button {
                 display: block;
+                flex: 1 1 100%;
                 width: 100%;
+                min-height: 44px;
             }
 
             .custom-multiselect {
+                flex: 1 1 100%;
                 width: 100%;
             }
 
@@ -149,14 +160,70 @@
                 justify-content: center;
             }
 
+            .checkbox-filter-label.map-filter-chip {
+                flex: 1 1 calc(50% - 4px);
+                width: auto;
+                min-height: 38px;
+                padding: 6px 8px;
+                gap: 6px;
+                justify-content: flex-start;
+                white-space: nowrap;
+                overflow: hidden;
+                min-width: 0;
+                box-sizing: border-box;
+            }
+
+            .checkbox-filter-label.td-filter-chip {
+                width: auto;
+                justify-content: flex-start;
+            }
+
+            .checkbox-filter-label.map-filter-chip input[type="checkbox"] {
+                width: 14px;
+                height: 14px;
+                flex: 0 0 auto;
+                margin: 0;
+            }
+
+            .checkbox-filter-label.map-filter-chip span {
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+
             .btn-action-sm {
+                flex: 1 1 100%;
                 width: 100%;
+                min-height: 44px;
                 text-align: center;
             }
 
-            /* 3. Leyenda en Esquina Inferior */
+            .btn-layer-toggle {
+                flex: 1 1 100%;
+                width: 100%;
+                min-height: 44px;
+                justify-content: center;
+            }
+
+            /* 3. Leyenda en Esquina Inferior (Píldora discreta colapsada en móvil) */
             .map-legend-bottom-right {
-                display: none; /* Ocultar leyenda en móvil para dejar máximo espacio al mapa */
+                position: fixed;
+                bottom: 84px;
+                left: 10px;
+                right: auto;
+                z-index: 998;
+            }
+
+            .map-legend-toggle {
+                min-height: 40px;
+            }
+
+            .map-legend-content {
+                left: 0;
+                right: auto;
+                transform-origin: bottom left;
+                max-width: calc(100vw - 24px);
+                max-height: 48vh;
+                overflow-y: auto;
             }
 
             /* 4. Tablero Indicadores TD OMS (Full-View) */
@@ -222,11 +289,18 @@
             .address-result-box {
                 left: 10px !important;
                 right: 10px !important;
-                top: 175px !important;
+                top: calc(var(--shell-height, 68px) + 74px) !important;
                 bottom: auto !important;
                 width: auto !important;
                 max-width: none !important;
-                max-height: 34vh !important;
+                max-height: 36vh !important;
+                border-radius: var(--radius-md);
+                box-shadow: var(--shadow-md);
+            }
+
+            .address-result-toggle {
+                min-width: 44px;
+                min-height: 44px;
             }
 
             .map-locate-control button {
@@ -241,6 +315,15 @@
             }
 
             /* 5. Popups de Leaflet en móviles (sin desbordamiento y espacio bajo navbar) */
+            .leaflet-popup-pane {
+                z-index: 1050 !important;
+            }
+
+            .oms-popup {
+                max-height: 54vh;
+                width: min(300px, calc(100vw - 56px));
+            }
+
             .leaflet-popup {
                 max-width: calc(100vw - 28px) !important;
             }
@@ -248,8 +331,8 @@
             .leaflet-popup-content-wrapper {
                 max-width: calc(100vw - 28px) !important;
                 box-sizing: border-box;
-                border-radius: 10px;
-                box-shadow: 0 10px 25px rgba(0,0,0,0.3) !important;
+                border-radius: var(--radius-md);
+                box-shadow: var(--shadow-md) !important;
             }
 
             .leaflet-popup-content {
@@ -262,10 +345,10 @@
             }
 
             .leaflet-popup-close-button {
-                width: 32px !important;
-                height: 32px !important;
+                width: 44px !important;
+                height: 44px !important;
                 font-size: 18px !important;
-                line-height: 32px !important;
+                line-height: 44px !important;
                 text-align: center;
                 padding: 0 !important;
                 top: 4px !important;
