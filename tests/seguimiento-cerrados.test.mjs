@@ -179,20 +179,66 @@ test('diffClosedSnapshots detecta exactamente X tickets cerrados nuevos tras nue
     assert.deepEqual(diff.summaryByCompany, [{ empresa: 'COBRA', count: 2 }]);
 });
 
-test('La pestaña Seguimiento de Cerrados está restringida exclusivamente a PLUZ (admin) en HTML y JS', () => {
+test('buildClosedTicketsList unifica cierres OMS (BASE_EJECUTADOS) sin match FSM para cuadre 1:1 con Balance Diario', () => {
+    const omsExtra = [
+        ...sampleEjecutados,
+        {
+            Ticket: '2600300099',
+            ODM: '600400099',
+            Contratista: 'COBRA',
+            SED: '09999C',
+            Distrito: 'COMAS',
+            'Zona / SET': 'CAUDIVILLA',
+            'Hora de inicio': '30/11/2026 09:00:00',
+            'Hora de restauración': '30/11/2026 10:30:00',
+            'Tipo de Equipo probable de falla': 'ACOMETIDA',
+            'Falla Real': 'CABLE CORTADO',
+            Estado: 'Cerrado',
+            'Nota específica': 'Cierre directo OMS sin parte FSM'
+        }
+    ];
+    const result = CerradosService.buildClosedTicketsList(sampleTecnicos, omsExtra);
+    assert.equal(result.tickets.length, 4);
+
+    const omsOnly = result.tickets.find(t => t.ticket === '2600300099');
+    assert.ok(omsOnly);
+    assert.equal(omsOnly.source, 'OMS');
+    assert.equal(omsOnly.tecnico, 'Sin técnico FSM');
+    assert.equal(omsOnly.fallaOms, 'ACOMETIDA');
+    assert.equal(omsOnly.fallaReal, 'CABLE CORTADO');
+    assert.equal(omsOnly.diaDmy, '30/11/2026');
+    assert.equal(omsOnly.finHour, 10);
+});
+
+test('Seguimiento de Cerrados está integrado en Balance Diario (solo PLUZ), con multi-selects y sin tab antiguo', () => {
     const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
     const navJs = fs.readFileSync(path.join(root, 'assets', 'js', '50-navigation.js'), 'utf8');
-    const authJs = fs.readFileSync(path.join(root, 'assets', 'js', '60-auth.js'), 'utf8');
-
-    assert.match(html, /id="tabCerrados"[^>]*style="display:\s*none;"/);
-    assert.match(html, /id="cerradosModalOverlay"/);
-    assert.match(html, /id="closedFilterFault"/);
-    assert.match(navJs, /function showCerradosView[\s\S]*sessionStorage\.getItem\('oms_user_role'\) !== 'admin'\) return;/);
-    assert.match(authJs, /tabCerrados\.style\.display = isAdmin \? '' : 'none'/);
-    assert.doesNotMatch(html, /cerradosModalOverlay[\s\S]{0,2000}\bSLA\b/);
-
+    const segDiaJs = fs.readFileSync(path.join(root, 'assets', 'js', '22-seguimiento-dia.js'), 'utf8');
     const cerradosJs = fs.readFileSync(path.join(root, 'assets', 'js', '42-seguimiento-cerrados.js'), 'utf8');
-    assert.match(cerradosJs, /tipoFallaReal:\s*'closedFilterFault'/);
+
+    // Tab antiguo retirado de Cuadrillas & Campo
+    assert.doesNotMatch(html, /id="tabCerrados"/);
+    assert.doesNotMatch(html, /id="cerradosModalOverlay"/);
+    // Badge movido a Métricas & Control -> Balance Diario
+    assert.match(html, /id="metricasClosedBadge"/);
+    assert.match(html, /id="balanceSubnavBadge"/);
+
+    // Restricción exclusiva PLUZ en navegación y Balance Diario
+    assert.match(navJs, /function showCerradosView[\s\S]*sessionStorage\.getItem\('oms_user_role'\) !== 'admin'\) return;/);
+    assert.match(segDiaJs, /const cerradosAccordionHtml = isAdmin \?/);
+    assert.match(segDiaJs, /initMultiSelect\(\s*'segFilterFalla'/);
+    assert.match(segDiaJs, /initMultiSelect\(\s*'segFilterFallaReal'/);
+
+    // Orden vertical: Seguimiento de Cerrados arriba de Monitor de Recurrencia 7D
+    const idxCerrados = segDiaJs.indexOf('${cerradosAccordionHtml}');
+    const idxRecurrence = segDiaJs.indexOf('id="segdiaRecurrenceAccordion"');
+    assert.ok(idxCerrados > 0 && idxRecurrence > idxCerrados, 'Cerrados debe ir arriba de Recurrencia 7D');
+
+    // Filtros locales exclusivos en 42-seguimiento-cerrados.js
+    assert.match(cerradosJs, /tecnico:\s*'closedFilterTech'/);
+    assert.match(cerradosJs, /zona:\s*'closedFilterZone'/);
+    assert.match(cerradosJs, /estado:\s*'closedFilterState'/);
+    assert.match(cerradosJs, /syncCerradosFromBalance/);
 });
 
 test('createBaselineSnapshot conserva más de 2000 keys sin generar falsos recién cerrados', () => {

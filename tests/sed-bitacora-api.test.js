@@ -166,3 +166,51 @@ test('api/config-data expone sheets_url_bitacora_sed solo para admin', async () 
         else process.env.SHEETS_URL_BITACORA_SED = prevEnv;
     }
 });
+
+test('api/sed-bitacora respeta entries vacío de Sheets y sincroniza el respaldo local sin devolver registros borrados', async () => {
+    const handler = require('../api/sed-bitacora');
+    const backupPath = path.join(process.cwd(), 'data_sed_bitacora.json');
+    const hadBackup = fs.existsSync(backupPath);
+    const originalContent = hadBackup ? fs.readFileSync(backupPath, 'utf-8') : null;
+    const originalFetch = global.fetch;
+
+    try {
+        fs.writeFileSync(backupPath, JSON.stringify([
+            {
+                fecha: '2026-11-30 18:03:23',
+                sed: '06353C',
+                alimentador: 'I-09',
+                ticket: '2600265002',
+                llave: '1',
+                tipoFalla: 'FUSIBLE',
+                descripcion: 'ETRELECIDAD PEGRILOSA',
+                usuario: 'PLUZ'
+            }
+        ], null, 2), 'utf-8');
+
+        global.fetch = async () => ({
+            ok: true,
+            json: async () => ({ success: true, entries: [] })
+        });
+
+        const res = createMockRes();
+        await handler({
+            method: 'GET',
+            headers: { 'x-user-role': 'admin' },
+            url: '/api/sed-bitacora?scriptUrl=https://mock-sheets.local/exec'
+        }, res);
+
+        assert.equal(res.statusCode, 200);
+        const body = JSON.parse(res.body);
+        assert.equal(body.success, true);
+        assert.equal(body.source, 'sheets');
+        assert.deepEqual(body.entries, []);
+
+        const syncedDisk = JSON.parse(fs.readFileSync(backupPath, 'utf-8'));
+        assert.deepEqual(syncedDisk, []);
+    } finally {
+        global.fetch = originalFetch;
+        if (hadBackup) fs.writeFileSync(backupPath, originalContent, 'utf-8');
+        else if (fs.existsSync(backupPath)) fs.unlinkSync(backupPath);
+    }
+});

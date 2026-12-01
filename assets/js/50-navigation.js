@@ -14,8 +14,6 @@
         const tabCreacionOrdenes = document.getElementById('tabCreacionOrdenes');
         const tabTecnicos = document.getElementById('tabTecnicos');
         const tecnicosOverlay = document.getElementById('tecnicosModalOverlay');
-        const tabCerrados = document.getElementById('tabCerrados');
-        const cerradosOverlay = document.getElementById('cerradosModalOverlay');
         const tabHistorialPluz = document.getElementById('tabHistorialPluz');
         const tabLlamadas = document.getElementById('tabLlamadas');
         const tabMapaEl = document.getElementById("tabMapa");
@@ -26,7 +24,6 @@
             { tab: tabTdOms, panel: fullViewOverlay, name: 'indicators' },
             { tab: tabSeguimientoDia, panel: seguimientoDiaOverlay, name: 'productivity' },
             { tab: tabTecnicos, panel: tecnicosOverlay, name: 'tracking' },
-            { tab: tabCerrados, panel: cerradosOverlay, name: 'closedTracking' },
             { tab: tabHistorialPluz, panel: historialPluzOverlay, name: 'historialPluz' },
             { tab: tabLlamadas, panel: llamadasOverlay, name: 'calls' },
             { tab: tabCreacionOrdenes, panel: creacionOrdenesOverlay, name: 'orderCreation' }
@@ -41,7 +38,7 @@
             });
             // Arquitectura B: Sincronizar estado macro en navbar superior
             const isMetricasModule = (name === 'indicators' || name === 'productivity' || name === 'calls' || name === 'orderCreation');
-            const isCuadrillasModule = (name === 'tracking' || name === 'closedTracking' || name === 'historialPluz');
+            const isCuadrillasModule = (name === 'tracking' || name === 'historialPluz');
             if (tabTdOms) {
                 tabTdOms.classList.toggle('active', isMetricasModule);
                 tabTdOms.setAttribute('aria-selected', String(isMetricasModule));
@@ -53,7 +50,6 @@
             // Sincronizar sub-navegación segmentada
             document.getElementById('btnSubnavPlazos')?.classList.toggle('active', name === 'indicators');
             document.getElementById('btnSubnavTecnicos')?.classList.toggle('active', name === 'tracking');
-            document.getElementById('btnSubnavCerrados')?.classList.toggle('active', name === 'closedTracking');
 
             document.body.dataset.primaryView = name;
             const mapSelected = name === 'map';
@@ -84,6 +80,12 @@
             if (typeof renderSeguimientoDia === 'function') {
                 renderSeguimientoDia();
             }
+            const isAdmin = sessionStorage.getItem('oms_user_role') === 'admin';
+            if (isAdmin && typeof loadTecnicos === 'function' && typeof tecnicosLoaded !== 'undefined' && !tecnicosLoaded) {
+                loadTecnicos({ silent: true }).then(() => {
+                    if (typeof window.renderSeguimientoCerrados === 'function') window.renderSeguimientoCerrados();
+                });
+            }
         }
         function showLlamadasView() {
             if (sessionStorage.getItem('oms_user_role') !== 'admin') return;
@@ -103,16 +105,19 @@
         }
         function showCerradosView(options = {}) {
             if (sessionStorage.getItem('oms_user_role') !== 'admin') return;
-            selectPrimaryView('closedTracking');
+            selectPrimaryView('productivity');
+            if (typeof window.openBalanceCerradosSection === 'function') {
+                window.openBalanceCerradosSection({ scrollIntoView: true });
+            } else if (typeof renderSeguimientoDia === 'function') {
+                renderSeguimientoDia();
+            }
             if (options && typeof options.onlyRecent === 'boolean' && typeof window.setClosedOnlyRecentMode === 'function') {
                 window.setClosedOnlyRecentMode(options.onlyRecent);
             }
-            if (typeof loadTecnicos === 'function' && !tecnicosLoaded) {
-                loadTecnicos({ silent: false }).then(() => {
+            if (typeof loadTecnicos === 'function' && typeof tecnicosLoaded !== 'undefined' && !tecnicosLoaded) {
+                loadTecnicos({ silent: true }).then(() => {
                     if (typeof window.renderSeguimientoCerrados === 'function') window.renderSeguimientoCerrados();
                 });
-            } else if (typeof window.renderSeguimientoCerrados === 'function') {
-                window.renderSeguimientoCerrados();
             }
         }
         function showHistorialPluzView() {
@@ -129,7 +134,6 @@
         if (tabTdOms) tabTdOms.addEventListener("click", showDashboardView);
         if (tabSeguimientoDia) tabSeguimientoDia.addEventListener('click', showSeguimientoDiaView);
         if (tabHistorialPluz) tabHistorialPluz.addEventListener('click', showHistorialPluzView);
-        if (tabCerrados) tabCerrados.addEventListener('click', () => showCerradosView());
         if (btnOpenHistorialPluzFromTdOms) btnOpenHistorialPluzFromTdOms.addEventListener('click', showHistorialPluzView);
         if (tabLlamadas) tabLlamadas.addEventListener('click', showLlamadasView);
         if (tabCreacionOrdenes) tabCreacionOrdenes.addEventListener('click', showCreacionOrdenesView);
@@ -154,10 +158,6 @@
         document.getElementById('btnSubnavCreacionFromCalls')?.addEventListener('click', showCreacionOrdenesView);
         document.getElementById('btnSubnavTecnicos')?.addEventListener('click', showTecnicosView);
         document.getElementById('btnSubnavTecnicosFromHist')?.addEventListener('click', showTecnicosView);
-        document.getElementById('btnSubnavTecnicosFromCerrados')?.addEventListener('click', showTecnicosView);
-        document.getElementById('btnSubnavCerrados')?.addEventListener('click', () => showCerradosView());
-        document.getElementById('btnSubnavCerradosFromHist')?.addEventListener('click', () => showCerradosView());
-        document.getElementById('btnSubnavHistFromCerrados')?.addEventListener('click', showHistorialPluzView);
         document.getElementById('btnSubnavOpenBulkPluz')?.addEventListener('click', () => {
             document.getElementById('btnOpenBulkPluzEnEjecucion')?.click();
         });

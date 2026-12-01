@@ -165,6 +165,63 @@
     }
 
     /**
+     * Devuelve una copia de todos los registros de la bitácora ordenados de más reciente a más antiguo.
+     */
+    function getAllSedBitacoraEntries() {
+        return allEntries.slice().sort(compareEntriesDesc);
+    }
+
+    /**
+     * Agrupa todos los registros de la bitácora por SED normalizada, ordenando entradas internas
+     * y grupos de más reciente a más antiguo por fecha de último registro.
+     */
+    function getSedBitacoraGroupedBySed() {
+        const groups = [];
+        entriesBySed.forEach((list, sed) => {
+            if (!Array.isArray(list) || list.length === 0) return;
+            const entries = list.slice().sort(compareEntriesDesc);
+            const latest = entries[0];
+
+            let alimentador = '';
+            const tiposSet = new Set();
+
+            for (let i = 0; i < entries.length; i++) {
+                const entry = entries[i];
+                if (!entry) continue;
+                if (!alimentador && entry.alimentador) {
+                    const al = String(entry.alimentador).trim();
+                    if (al) alimentador = al;
+                }
+                const rawTipo = String(entry.tipoFalla || '');
+                if (rawTipo) {
+                    const parts = rawTipo.split(',');
+                    for (let j = 0; j < parts.length; j++) {
+                        const token = parts[j].trim().toUpperCase();
+                        if (token) tiposSet.add(token);
+                    }
+                }
+            }
+
+            groups.push({
+                sed: sed,
+                alimentador: alimentador,
+                count: entries.length,
+                latest: latest,
+                entries: entries,
+                tiposFalla: Array.from(tiposSet)
+            });
+        });
+
+        groups.sort((a, b) => {
+            const cmp = compareEntriesDesc(a.latest, b.latest);
+            if (cmp !== 0) return cmp;
+            return String(a.sed || '').localeCompare(String(b.sed || ''));
+        });
+
+        return groups;
+    }
+
+    /**
      * Inserta un nuevo registro en memoria sin borrar los anteriores,
      * manteniendo el orden de más reciente a más antiguo.
      */
@@ -341,6 +398,8 @@
         setSedBitacoraEntries,
         getSedBitacoraForSed,
         getSedBitacoraCount,
+        getAllSedBitacoraEntries,
+        getSedBitacoraGroupedBySed,
         appendSedBitacoraLocal,
         getCustomBitacoraScriptUrl,
         setCustomBitacoraScriptUrl,

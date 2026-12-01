@@ -11,6 +11,13 @@
     let expandedTickets = new Set();
     let isAllExpanded = false;
 
+    let currentViewMode = 'TICKETS'; // 'TICKETS' | 'BITACORA_SED'
+    let currentBitacoraFallaFilter = 'ALL'; // 'ALL' | 'SECCIONADOR' | 'FUSIBLE' | 'RED MONTADA'
+    let expandedBitacoraSeds = new Set();
+    let isAllBitacoraExpanded = false;
+    let lastFilteredBitacoraEntries = [];
+    let isBitacoraApiLoading = false;
+
     /**
      * Auto-enriquece en memoria los registros de supervisión con datos de OMS
      * (SED, Hora de Inicio, Alimentador, Empresa) para registros pasados que tenían celdas vacías.
@@ -152,6 +159,291 @@
         return list;
     }
 
+    function getBitacoraAllEntriesSafe() {
+        if (typeof SedBitacoraService !== 'undefined' && typeof SedBitacoraService.getAllSedBitacoraEntries === 'function') {
+            return SedBitacoraService.getAllSedBitacoraEntries() || [];
+        }
+        return [];
+    }
+
+    function getBitacoraGroupsSafe() {
+        if (typeof SedBitacoraService !== 'undefined' && typeof SedBitacoraService.getSedBitacoraGroupedBySed === 'function') {
+            return SedBitacoraService.getSedBitacoraGroupedBySed() || [];
+        }
+        return [];
+    }
+
+    function updateBitacoraFilterChipsUi() {
+        const chips = document.querySelectorAll('.hp-bit-filter-chip');
+        chips.forEach(btn => {
+            const val = btn.getAttribute('data-bit-falla') || 'ALL';
+            btn.classList.toggle('active', val === currentBitacoraFallaFilter);
+        });
+    }
+
+    function setHistorialPluzViewMode(mode) {
+        currentViewMode = mode === 'BITACORA_SED' ? 'BITACORA_SED' : 'TICKETS';
+
+        const btnTickets = document.getElementById('btnHpModeTickets');
+        const btnBitacora = document.getElementById('btnHpModeBitacora');
+        if (btnTickets) {
+            const active = currentViewMode === 'TICKETS';
+            btnTickets.classList.toggle('active', active);
+            btnTickets.setAttribute('aria-selected', active ? 'true' : 'false');
+        }
+        if (btnBitacora) {
+            const active = currentViewMode === 'BITACORA_SED';
+            btnBitacora.classList.toggle('active', active);
+            btnBitacora.setAttribute('aria-selected', active ? 'true' : 'false');
+        }
+
+        const ticketFilterGroup = document.getElementById('hpTicketFilterGroup');
+        const bitacoraFilterGroup = document.getElementById('hpBitacoraFilterGroup');
+        if (ticketFilterGroup) {
+            ticketFilterGroup.style.display = currentViewMode === 'TICKETS' ? 'flex' : 'none';
+        }
+        if (bitacoraFilterGroup) {
+            bitacoraFilterGroup.style.display = currentViewMode === 'BITACORA_SED' ? 'flex' : 'none';
+        }
+
+        const input = document.getElementById('inputFilterHistorialPluz');
+        if (input) {
+            input.placeholder = currentViewMode === 'BITACORA_SED'
+                ? 'Buscar por SED (ej. 04074A), Llave (ej. L1), Ticket, Alimentador o descripción...'
+                : 'Buscar por SED (ej. 01916S), Ticket (ej. 2600207903), JC o detalle...';
+        }
+
+        renderHistorialPluz();
+    }
+
+    function updateActiveSedAndSearchUi(query, activeSed) {
+        const sedContainer = document.getElementById('hpActiveSedContainer');
+        const sedText = document.getElementById('hpActiveSedText');
+        if (sedContainer && sedText) {
+            if (activeSed) {
+                sedText.textContent = activeSed;
+                sedContainer.style.display = 'inline-flex';
+            } else {
+                sedContainer.style.display = 'none';
+            }
+        }
+
+        const btnClearSearch = document.getElementById('btnClearSearchInput');
+        if (btnClearSearch) {
+            btnClearSearch.style.display = query ? 'inline-block' : 'none';
+        }
+    }
+
+    /**
+     * Renderiza la vista de Bitácora Permanente SED agrupada por SED
+     */
+    function renderHistorialBitacoraSed() {
+        if (
+            typeof SedBitacoraService !== 'undefined' &&
+            typeof SedBitacoraService.isSedBitacoraLoaded === 'function' &&
+            !SedBitacoraService.isSedBitacoraLoaded() &&
+            typeof SedBitacoraService.loadSedBitacoraFromApi === 'function' &&
+            !isBitacoraApiLoading
+        ) {
+            isBitacoraApiLoading = true;
+            Promise.resolve(SedBitacoraService.loadSedBitacoraFromApi(false))
+                .then(() => {
+                    isBitacoraApiLoading = false;
+                    renderHistorialPluz();
+                })
+                .catch(() => {
+                    isBitacoraApiLoading = false;
+                });
+        }
+
+        const allEntries = getBitacoraAllEntriesSafe();
+        const allGroups = getBitacoraGroupsSafe();
+
+        // Calcular conteos por tipo de falla
+        let countSeccionador = 0;
+        let countFusible = 0;
+        let countRedMontada = 0;
+        let countSeccOFus = 0;
+
+        allEntries.forEach(entry => {
+            const falla = String(entry?.tipoFalla || '').toUpperCase();
+            const hasSecc = falla.includes('SECCIONADOR');
+            const hasFus = falla.includes('FUSIBLE');
+            const hasRed = falla.includes('RED MONTADA');
+            if (hasSecc) countSeccionador++;
+            if (hasFus) countFusible++;
+            if (hasRed) countRedMontada++;
+            if (hasSecc || hasFus) countSeccOFus++;
+        });
+
+        // Actualizar etiquetas y valores KPI
+        const lbl1 = document.getElementById('hpKpiLbl1');
+        const lbl2 = document.getElementById('hpKpiLbl2');
+        const lbl3 = document.getElementById('hpKpiLbl3');
+        const lbl4 = document.getElementById('hpKpiLbl4');
+        if (lbl1) lbl1.textContent = 'Total Registros SED';
+        if (lbl2) lbl2.textContent = 'SEDs Documentadas';
+        if (lbl3) lbl3.textContent = 'Seccionador / Fusible';
+        if (lbl4) lbl4.textContent = 'Red Montada';
+
+        const elKpiTotal = document.getElementById('hpKpiTotalTickets');
+        const elKpiSeds = document.getElementById('hpKpiTotalSeds');
+        const elKpiQuant = document.getElementById('hpKpiTotalQuanticos');
+        const elKpiCrit = document.getElementById('hpKpiTotalCriticos');
+        if (elKpiTotal) elKpiTotal.textContent = String(allEntries.length);
+        if (elKpiSeds) elKpiSeds.textContent = String(allGroups.length);
+        if (elKpiQuant) elKpiQuant.textContent = String(countSeccOFus);
+        if (elKpiCrit) elKpiCrit.textContent = String(countRedMontada);
+
+        // Actualizar contadores de chips de falla
+        const bitBadgeAll = document.getElementById('hpBitBadgeAll');
+        const bitBadgeSecc = document.getElementById('hpBitBadgeSeccionador');
+        const bitBadgeFus = document.getElementById('hpBitBadgeFusible');
+        const bitBadgeRed = document.getElementById('hpBitBadgeRedMontada');
+        if (bitBadgeAll) bitBadgeAll.textContent = String(allEntries.length);
+        if (bitBadgeSecc) bitBadgeSecc.textContent = String(countSeccionador);
+        if (bitBadgeFus) bitBadgeFus.textContent = String(countFusible);
+        if (bitBadgeRed) bitBadgeRed.textContent = String(countRedMontada);
+
+        const query = currentSearchQuery.trim().toLowerCase();
+        const activeSed = currentFilterSed.trim().toUpperCase();
+        const activeFalla = String(currentBitacoraFallaFilter || 'ALL').toUpperCase();
+
+        const filteredGroups = [];
+        const matchedEntriesFlat = [];
+
+        allGroups.forEach(g => {
+            const gSed = String(g?.sed || '').trim().toUpperCase();
+            if (activeSed && gSed !== activeSed) return;
+
+            const matchingEntries = (g.entries || []).filter(entry => {
+                const fallaUpper = String(entry?.tipoFalla || '').toUpperCase();
+                if (activeFalla !== 'ALL' && !fallaUpper.includes(activeFalla)) return false;
+
+                if (query) {
+                    const haystack = [
+                        gSed,
+                        entry?.sed,
+                        g?.alimentador,
+                        entry?.alimentador,
+                        entry?.llave,
+                        entry?.ticket,
+                        entry?.tipoFalla,
+                        entry?.descripcion,
+                        entry?.usuario
+                    ].map(v => String(v || '').toLowerCase()).join(' ');
+                    if (!haystack.includes(query)) return false;
+                }
+
+                return true;
+            });
+
+            if (matchingEntries.length > 0) {
+                filteredGroups.push({
+                    ...g,
+                    sed: gSed,
+                    entries: matchingEntries,
+                    count: matchingEntries.length,
+                    latest: matchingEntries[0]
+                });
+                matchingEntries.forEach(e => matchedEntriesFlat.push(e));
+            }
+        });
+
+        lastFilteredBitacoraEntries = matchedEntriesFlat;
+
+        updateActiveSedAndSearchUi(query, activeSed);
+        updateExpandAllButtonUi();
+
+        const container = document.getElementById('historialPluzListContainer');
+        const countHeader = document.getElementById('hpFilteredCount');
+        const countLabel = document.getElementById('hpFilteredLabel');
+        if (countHeader) countHeader.textContent = String(filteredGroups.length);
+        if (countLabel) countLabel.textContent = `SEDs en bitácora (${matchedEntriesFlat.length} registros)`;
+
+        if (!container) return;
+
+        if (!filteredGroups.length) {
+            container.innerHTML = `
+                <div style="text-align: center; padding: 48px 20px; color: #64748b; background: white; border-radius: 10px; border: 1px dashed #cbd5e1;">
+                    <div style="font-size: 32px; margin-bottom: 8px;">⚡</div>
+                    <div style="font-size: 15px; font-weight: 700; color: #1e293b;">No se encontraron registros en Bitácora Permanente SED</div>
+                    <div style="font-size: 12px; margin-top: 4px; color: #64748b;">Prueba ajustando la búsqueda por SED, llave, ticket o cambiando el filtro de tipo de falla.</div>
+                    ${(query || activeSed || activeFalla !== 'ALL') ? `<button type="button" onclick="clearHistorialPluzSearch()" style="margin-top: 12px; background: #b45309; color: white; border: none; padding: 6px 14px; border-radius: 6px; font-size: 11px; font-weight: 700; cursor: pointer;">Restablecer filtros</button>` : ''}
+                </div>
+            `;
+            return;
+        }
+
+        container.innerHTML = filteredGroups.map(g => {
+            const cleanSed = g.sed;
+            const safeSed = escapeHtml(cleanSed);
+            const isExpanded = expandedBitacoraSeds.has(cleanSed) || filteredGroups.length <= 2;
+            const aliVal = g.alimentador || g.latest?.alimentador || '';
+            const latestLlave = g.latest?.llave || '';
+            const latestFecha = g.latest?.fecha || '';
+
+            return `
+                <div class="hp-bit-card" id="hpBitCard_${safeSed}">
+                    <div class="hp-bit-card-header" onclick="toggleHistorialBitacoraCard('${safeSed}')" role="button" aria-expanded="${isExpanded}">
+                        <div class="hp-card-title-row">
+                            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                                <span class="hp-bit-sed-title">⚡ SED ${safeSed}</span>
+                                <span class="hp-bit-count-pill">${g.count} ${g.count === 1 ? 'registro' : 'registros'}</span>
+                                ${aliVal ? `<span class="hp-bit-ali-pill">🔌 Ali: ${escapeHtml(aliVal)}</span>` : ''}
+                                ${latestLlave ? `<span class="hp-bit-llave-badge">🔑 ${escapeHtml(latestLlave)}</span>` : ''}
+                            </div>
+                            <span class="hp-chevron">
+                                <span class="hp-chevron-text" id="hpBitChevron_${safeSed}" data-count="${g.count}">
+                                    ${isExpanded ? '▲ Contraer' : `▼ Historial (${g.count})`}
+                                </span>
+                            </span>
+                        </div>
+                        <div class="hp-card-meta-row">
+                            ${latestFecha ? `<span>🕒 Último registro: <b>${escapeHtml(latestFecha)}</b></span>` : ''}
+                            ${g.latest?.ticket ? `<span>🎫 Último ticket: <b>#${escapeHtml(g.latest.ticket)}</b></span>` : ''}
+                            <button type="button" class="hp-sed-pill" onclick="event.stopPropagation(); filterHistorialPluzBySed('${safeSed}')" title="Filtrar por esta SED">
+                                🏢 Filtrar SED
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="hp-card-collapse-wrapper ${isExpanded ? 'expanded' : ''}" id="hpBitCollapse_${safeSed}">
+                        <div class="hp-card-collapse-inner">
+                            <div class="hp-bit-card-body">
+                                ${g.entries.map(entry => {
+                                    const fallas = String(entry.tipoFalla || '')
+                                        .split(',')
+                                        .map(f => f.trim())
+                                        .filter(Boolean);
+                                    return `
+                                        <div class="hp-bit-entry-row">
+                                            <div class="hp-bit-entry-top">
+                                                <div class="hp-bit-entry-meta">
+                                                    ${entry.ticket ? `<span class="hp-bit-ticket-pill">🎫 #${escapeHtml(entry.ticket)}</span>` : ''}
+                                                    ${entry.llave ? `<span class="hp-bit-llave-badge">🔑 LLAVE ${escapeHtml(entry.llave)}</span>` : ''}
+                                                    ${fallas.map(f => `<span class="hp-bit-falla-badge">${escapeHtml(f)}</span>`).join('')}
+                                                </div>
+                                                <span style="font-size: 11px; color: #64748b; font-weight: 600;">
+                                                    🕒 ${escapeHtml(entry.fecha || '')}
+                                                </span>
+                                            </div>
+                                            ${entry.descripcion ? `<div class="hp-bit-entry-desc">${escapeHtml(entry.descripcion)}</div>` : ''}
+                                            <div class="hp-bit-entry-footer">
+                                                <span>👤 Registrado por: <b>${escapeHtml(entry.usuario || 'PLUZ')}</b></span>
+                                                ${entry.alimentador ? `<span>⚡ Alimentador: <b>${escapeHtml(entry.alimentador)}</b></span>` : ''}
+                                            </div>
+                                        </div>
+                                    `;
+                                }).join('')}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }).join('');
+    }
+
     /**
      * Renderiza la vista principal del Historial PLUZ
      */
@@ -159,6 +451,28 @@
         if (typeof isCurrentUserAdmin === 'function' && !isCurrentUserAdmin()) return;
 
         const allTickets = getSupervisorTicketsList();
+        const allBitacoraEntries = getBitacoraAllEntriesSafe();
+
+        // Actualizar siempre ambos contadores del switch segmentado
+        const elSwitchTicketsCount = document.getElementById('hpModeTicketsCount');
+        const elSwitchBitacoraCount = document.getElementById('hpModeBitacoraCount');
+        if (elSwitchTicketsCount) elSwitchTicketsCount.textContent = String(allTickets.length);
+        if (elSwitchBitacoraCount) elSwitchBitacoraCount.textContent = String(allBitacoraEntries.length);
+
+        if (currentViewMode === 'BITACORA_SED') {
+            renderHistorialBitacoraSed();
+            return;
+        }
+
+        // Restaurar etiquetas KPI de modo TICKETS
+        const lbl1 = document.getElementById('hpKpiLbl1');
+        const lbl2 = document.getElementById('hpKpiLbl2');
+        const lbl3 = document.getElementById('hpKpiLbl3');
+        const lbl4 = document.getElementById('hpKpiLbl4');
+        if (lbl1) lbl1.textContent = 'Total Quánticos y Críticos';
+        if (lbl2) lbl2.textContent = 'SEDs con Casos';
+        if (lbl3) lbl3.textContent = 'Casos Quánticos';
+        if (lbl4) lbl4.textContent = 'Casos Críticos';
 
         // 1. Calcular KPIs superiores (solo Quánticos y Críticos)
         let countTotal = allTickets.length;
@@ -182,19 +496,19 @@
         const elKpiQuant = document.getElementById('hpKpiTotalQuanticos');
         const elKpiCrit = document.getElementById('hpKpiTotalCriticos');
 
-        if (elKpiTotal) elKpiTotal.textContent = countTotal;
-        if (elKpiSeds) elKpiSeds.textContent = sedSet.size;
-        if (elKpiQuant) elKpiQuant.textContent = countQuantico;
-        if (elKpiCrit) elKpiCrit.textContent = countCritico;
+        if (elKpiTotal) elKpiTotal.textContent = String(countTotal);
+        if (elKpiSeds) elKpiSeds.textContent = String(sedSet.size);
+        if (elKpiQuant) elKpiQuant.textContent = String(countQuantico);
+        if (elKpiCrit) elKpiCrit.textContent = String(countCritico);
 
         // Actualizar contadores en los chips
         const badgeAll = document.getElementById('hpBadgeCountAll');
         const badgeQuant = document.getElementById('hpBadgeCountQuantico');
         const badgeCrit = document.getElementById('hpBadgeCountCritico');
 
-        if (badgeAll) badgeAll.textContent = countTotal;
-        if (badgeQuant) badgeQuant.textContent = countQuantico;
-        if (badgeCrit) badgeCrit.textContent = countCritico;
+        if (badgeAll) badgeAll.textContent = String(countTotal);
+        if (badgeQuant) badgeQuant.textContent = String(countQuantico);
+        if (badgeCrit) badgeCrit.textContent = String(countCritico);
 
         // 2. Filtrar tickets según búsqueda, filtro de SED y chip activo (ALL, QUANTICO, CRITICO)
         const query = currentSearchQuery.trim().toLowerCase();
@@ -248,30 +562,15 @@
             return true;
         });
 
-        // Actualizar indicador de filtro de SED activo
-        const sedContainer = document.getElementById('hpActiveSedContainer');
-        const sedText = document.getElementById('hpActiveSedText');
-        if (sedContainer && sedText) {
-            if (activeSed) {
-                sedText.textContent = activeSed;
-                sedContainer.style.display = 'inline-flex';
-            } else {
-                sedContainer.style.display = 'none';
-            }
-        }
-
-        // Mostrar / ocultar botón de limpieza interna en el input de búsqueda
-        const btnClearSearch = document.getElementById('btnClearSearchInput');
-        if (btnClearSearch) {
-            btnClearSearch.style.display = query ? 'inline-block' : 'none';
-        }
-
+        updateActiveSedAndSearchUi(query, activeSed);
         updateExpandAllButtonUi();
 
         // 3. Renderizar la lista
         const container = document.getElementById('historialPluzListContainer');
         const countHeader = document.getElementById('hpFilteredCount');
-        if (countHeader) countHeader.textContent = filtered.length;
+        const countLabel = document.getElementById('hpFilteredLabel');
+        if (countHeader) countHeader.textContent = String(filtered.length);
+        if (countLabel) countLabel.textContent = 'tickets con seguimiento';
 
         if (!container) return;
 
@@ -444,19 +743,66 @@
     }
 
     /**
+     * Alternar expansión de una tarjeta de Bitácora Permanente SED
+     */
+    function toggleHistorialBitacoraCard(sed) {
+        const clean = String(sed || '').trim().toUpperCase();
+        if (!clean) return;
+        const willExpand = !expandedBitacoraSeds.has(clean);
+        if (willExpand) {
+            expandedBitacoraSeds.add(clean);
+        } else {
+            expandedBitacoraSeds.delete(clean);
+        }
+        const collapseEl = document.getElementById(`hpBitCollapse_${clean}`);
+        const chevronEl = document.getElementById(`hpBitChevron_${clean}`);
+        if (collapseEl) {
+            collapseEl.classList.toggle('expanded', willExpand);
+        }
+        if (chevronEl) {
+            const count = chevronEl.getAttribute('data-count') || '';
+            chevronEl.textContent = willExpand ? '▲ Contraer' : `▼ Historial (${count})`;
+        }
+    }
+
+    /**
      * Actualiza la interfaz del botón 'Expandir Todo / Contraer Todo'
      */
     function updateExpandAllButtonUi() {
         const label = document.getElementById('hpToggleAllLabel');
         const icon = document.getElementById('hpToggleAllIcon');
-        if (label) label.textContent = isAllExpanded ? 'Contraer Todo' : 'Expandir Todo';
-        if (icon) icon.textContent = isAllExpanded ? '▲' : '▼';
+        const expanded = currentViewMode === 'BITACORA_SED' ? isAllBitacoraExpanded : isAllExpanded;
+        if (label) label.textContent = expanded ? 'Contraer Todo' : 'Expandir Todo';
+        if (icon) icon.textContent = expanded ? '▲' : '▼';
     }
 
     /**
-     * Alternar expansión masiva de todas las tarjetas
+     * Alternar expansión masiva de todas las tarjetas (soporta TICKETS y BITACORA_SED)
      */
     function toggleExpandAllHistorialPluz() {
+        if (currentViewMode === 'BITACORA_SED') {
+            isAllBitacoraExpanded = !isAllBitacoraExpanded;
+            const allGroups = getBitacoraGroupsSafe();
+            allGroups.forEach(g => {
+                const clean = String(g?.sed || '').trim().toUpperCase();
+                if (!clean) return;
+                if (isAllBitacoraExpanded) {
+                    expandedBitacoraSeds.add(clean);
+                } else {
+                    expandedBitacoraSeds.delete(clean);
+                }
+            });
+            updateExpandAllButtonUi();
+            document.querySelectorAll('.hp-card-collapse-wrapper').forEach(wrapper => {
+                wrapper.classList.toggle('expanded', isAllBitacoraExpanded);
+            });
+            document.querySelectorAll('.hp-chevron-text').forEach(span => {
+                const count = span.getAttribute('data-count') || '';
+                span.textContent = isAllBitacoraExpanded ? '▲ Contraer' : `▼ Historial (${count})`;
+            });
+            return;
+        }
+
         isAllExpanded = !isAllExpanded;
         const allTickets = getSupervisorTicketsList();
         allTickets.forEach(t => {
@@ -531,6 +877,8 @@
         if (input) input.value = '';
         currentSearchQuery = '';
         currentFilterSed = '';
+        currentBitacoraFallaFilter = 'ALL';
+        updateBitacoraFilterChipsUi();
         renderHistorialPluz();
     }
 
@@ -560,9 +908,46 @@
     }
 
     /**
-     * Exportar todo el historial acumulado en CSV / Excel
+     * Exportar todo el historial acumulado en CSV / Excel (Tickets o Bitácora SED según modo activo)
      */
     function exportHistorialPluzToExcel() {
+        if (currentViewMode === 'BITACORA_SED') {
+            const entries = lastFilteredBitacoraEntries.length
+                ? lastFilteredBitacoraEntries
+                : getBitacoraAllEntriesSafe();
+            if (!entries.length) {
+                alert('No hay registros de Bitácora SED para exportar.');
+                return;
+            }
+
+            const rows = entries.map(e => ({
+                "Fecha_Hora": e.fecha || '',
+                "SED": e.sed || '',
+                "Alimentador": e.alimentador || '',
+                "Ticket": e.ticket || '',
+                "Llave": e.llave || '',
+                "Tipo_Falla": e.tipoFalla || '',
+                "Descripcion": e.descripcion || '',
+                "Usuario": e.usuario || 'PLUZ'
+            }));
+
+            const fileBase = `bitacora_sed_pluz_${Date.now()}`;
+            if (typeof downloadExcel === 'function') {
+                downloadExcel(rows, fileBase);
+            } else {
+                const csvContent = "\uFEFF" + Papa.unparse(rows);
+                const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `${fileBase}.csv`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+            }
+            return;
+        }
+
         const allTickets = getSupervisorTicketsList();
         if (!allTickets.length) {
             alert('No hay registros de supervisión para exportar.');
@@ -640,6 +1025,16 @@
             btnToggleAll.addEventListener('click', toggleExpandAllHistorialPluz);
         }
 
+        const btnModeTickets = document.getElementById('btnHpModeTickets');
+        if (btnModeTickets) {
+            btnModeTickets.addEventListener('click', () => setHistorialPluzViewMode('TICKETS'));
+        }
+
+        const btnModeBitacora = document.getElementById('btnHpModeBitacora');
+        if (btnModeBitacora) {
+            btnModeBitacora.addEventListener('click', () => setHistorialPluzViewMode('BITACORA_SED'));
+        }
+
         const chips = document.querySelectorAll('.hp-filter-chip');
         chips.forEach(btn => {
             btn.addEventListener('click', () => {
@@ -649,18 +1044,34 @@
             });
         });
 
+        const bitChips = document.querySelectorAll('.hp-bit-filter-chip');
+        bitChips.forEach(btn => {
+            btn.addEventListener('click', () => {
+                currentBitacoraFallaFilter = btn.getAttribute('data-bit-falla') || 'ALL';
+                updateBitacoraFilterChipsUi();
+                renderHistorialPluz();
+            });
+        });
+
         const btnExport = document.getElementById('btnExportHistorialPluz');
         if (btnExport) {
             btnExport.addEventListener('click', exportHistorialPluzToExcel);
         }
 
+        const btnExportInline = document.getElementById('btnExportHistorialPluzInline');
+        if (btnExportInline) {
+            btnExportInline.addEventListener('click', exportHistorialPluzToExcel);
+        }
+
         const btnClear = document.getElementById('btnClearHistorialPluz');
         if (btnClear) {
             btnClear.addEventListener('click', () => {
-                clearHistorialPluzSearch();
                 currentFilterType = 'ALL';
+                currentBitacoraFallaFilter = 'ALL';
                 currentFilterSed = '';
                 updateFilterChipsUi();
+                updateBitacoraFilterChipsUi();
+                clearHistorialPluzSearch();
             });
         }
     }
@@ -668,14 +1079,17 @@
     // Exponer al scope global
     if (typeof window !== 'undefined') {
         window.renderHistorialPluz = renderHistorialPluz;
+        window.setHistorialPluzViewMode = setHistorialPluzViewMode;
         window.openHistorialPluzForSed = openHistorialPluzForSed;
         window.openHistorialPluzForTicket = openHistorialPluzForTicket;
         window.toggleHistorialPluzCard = toggleHistorialPluzCard;
+        window.toggleHistorialBitacoraCard = toggleHistorialBitacoraCard;
         window.toggleExpandAllHistorialPluz = toggleExpandAllHistorialPluz;
         window.filterHistorialPluzBySed = filterHistorialPluzBySed;
         window.removeSedFilter = removeSedFilter;
         window.locateTicketOnMap = locateTicketOnMap;
         window.clearHistorialPluzSearch = clearHistorialPluzSearch;
+        window.exportHistorialPluzToExcel = exportHistorialPluzToExcel;
         window.enrichSupervisorRecordsWithOmsData = enrichSupervisorRecordsWithOmsData;
         window.initHistorialPluzEvents = initHistorialPluzEvents;
     }

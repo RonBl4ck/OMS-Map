@@ -191,3 +191,39 @@ test('loadSedBitacoraFromApi y saveSedBitacoraEntry usan headers de auth, script
     else globalThis.sessionStorage = originalSessionStorage;
   }
 });
+
+test('getAllSedBitacoraEntries y getSedBitacoraGroupedBySed agrupan por SED ordenando más reciente primero', () => {
+  SedBitacoraService.setSedBitacoraEntries([
+    { fecha: '2026-10-03 09:10:00', sed: '00010S', alimentador: 'T-13', ticket: '26001', llave: 'L1', tipoFalla: 'RED MONTADA, FUSIBLE', descripcion: 'Nota 1' },
+    { fecha: '2026-11-28 14:20:00', sed: '04074A', alimentador: 'M-21', ticket: '26003', llave: 'L2', tipoFalla: 'FUSIBLE', descripcion: 'Nota 3' },
+    { fecha: '2026-11-30 18:10:00', sed: 'SED 00010s', alimentador: '', ticket: '26002', llave: 'L1', tipoFalla: 'SECCIONADOR, FUSIBLE', descripcion: 'Nota 2' }
+  ]);
+
+  const all = SedBitacoraService.getAllSedBitacoraEntries();
+  assert.equal(all.length, 3);
+  assert.equal(all[0].ticket, '26002');
+  assert.equal(all[1].ticket, '26003');
+  assert.equal(all[2].ticket, '26001');
+
+  // Verificar que retorna una copia (mutarla no altera el estado interno)
+  all.pop();
+  assert.equal(SedBitacoraService.getAllSedBitacoraEntries().length, 3);
+
+  const groups = SedBitacoraService.getSedBitacoraGroupedBySed();
+  assert.equal(groups.length, 2);
+
+  assert.equal(groups[0].sed, '00010S');
+  assert.equal(groups[0].alimentador, 'T-13');
+  assert.equal(groups[0].count, 2);
+  assert.equal(groups[0].latest.ticket, '26002');
+  assert.equal(groups[0].entries.length, 2);
+  assert.equal(groups[0].entries[0].ticket, '26002');
+  assert.equal(groups[0].entries[1].ticket, '26001');
+  assert.deepEqual(groups[0].tiposFalla.slice().sort(), ['FUSIBLE', 'RED MONTADA', 'SECCIONADOR']);
+
+  assert.equal(groups[1].sed, '04074A');
+  assert.equal(groups[1].alimentador, 'M-21');
+  assert.equal(groups[1].count, 1);
+  assert.equal(groups[1].latest.ticket, '26003');
+  assert.deepEqual(groups[1].tiposFalla, ['FUSIBLE']);
+});

@@ -25,7 +25,7 @@
     <link rel="stylesheet" href="assets/css/20-dashboard.css?v=6f8737c1">
     <link rel="stylesheet" href="assets/css/30-responsive.css?v=844825ac">
     <link rel="stylesheet" href="assets/css/40-technicians.css?v=2edb63b4">
-    <link rel="stylesheet" href="assets/css/90-modern.css?v=fd1dfeab">
+    <link rel="stylesheet" href="assets/css/90-modern.css?v=e5b32c08">
 </head>
 <body>
 
@@ -89,8 +89,8 @@
                 <div class="navbar-nav-group">
                     <div class="map-tabs-nav" role="tablist" aria-label="Secciones principales">
                         <button id="tabMapa" class="tab-btn active" type="button" role="tab" aria-selected="true" aria-controls="map" title="Centro de control cartográfico en tiempo real"><span>🗺️ Operación</span></button>
-                        <button id="tabTdOms" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tdOmsModalOverlay" title="Métricas de plazos, balance diario y llamadas"><span>📊 Métricas & Control</span></button>
-                        <button id="tabTecnicos" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tecnicosModalOverlay" title="Seguimiento de cuadrillas y técnicos en campo"><span>👷 Cuadrillas & Campo</span><span id="cuadrillasClosedBadge" class="nav-closed-badge" hidden></span></button>
+                        <button id="tabTdOms" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tdOmsModalOverlay" title="Métricas de plazos, balance diario y llamadas"><span>📊 Métricas & Control</span><span id="metricasClosedBadge" class="nav-closed-badge" hidden></span></button>
+                        <button id="tabTecnicos" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tecnicosModalOverlay" title="Seguimiento de cuadrillas y técnicos en campo"><span>👷 Cuadrillas & Campo</span></button>
                     </div>
                     <a id="linkOperaLog" class="external-app-btn" href="https://opera-log-pluz.vercel.app/" target="_blank" rel="noopener noreferrer" title="Abrir OperaLog — Capacidad Operativa BT en una nueva pestaña">
                         <span>📋 OperaLog</span><span class="external-arrow" aria-hidden="true">↗</span>
@@ -248,8 +248,9 @@
                 <button type="button" class="segmented-nav-btn active" id="btnSubnavPlazos" role="tab" aria-selected="true">
                     <span>📊 Plazos & Reportes</span>
                 </button>
-                <button id="tabSeguimientoDia" class="segmented-nav-btn" type="button" role="tab" aria-selected="false" aria-controls="seguimientoDiaOverlay" title="Balance de productividad y flujo diario" style="display: none;">
+                <button id="tabSeguimientoDia" class="segmented-nav-btn" type="button" role="tab" aria-selected="false" aria-controls="seguimientoDiaOverlay" title="Balance de productividad, flujo diario y cerrados" style="display: none;">
                     <span>📈 Balance Diario</span>
+                    <span id="balanceSubnavBadgeFromPlazos" class="subnav-closed-badge" hidden></span>
                 </button>
                 <button id="tabLlamadas" class="segmented-nav-btn" type="button" role="tab" aria-selected="false" aria-controls="llamadasModalOverlay" title="Registro y presión de llamadas" style="display: none;">
                     <span>📞 Señales & Llamadas</span>
@@ -466,7 +467,7 @@
                     📈 Balance Diario & Productividad
                 </div>
                 <p class="view-header-description">
-                    Flujo horario de ingresos vs. cierres, gráfico de cascada y monitor de recurrencia a 7 días.
+                    Flujo horario de ingresos vs. cierres, detalle de tickets cerrados (OMS/FSM) y monitor de recurrencia a 7 días.
                 </p>
             </div>
             <div class="module-segmented-nav" role="tablist" aria-label="Subsecciones de Métricas y Control">
@@ -475,6 +476,7 @@
                 </button>
                 <button type="button" class="segmented-nav-btn active" role="tab" aria-selected="true">
                     <span>📈 Balance Diario</span>
+                    <span id="balanceSubnavBadge" class="subnav-closed-badge" hidden></span>
                 </button>
                 <button type="button" class="segmented-nav-btn" id="btnSubnavCallsFromSeg" role="tab" aria-selected="false">
                     <span>📞 Señales & Llamadas</span>
@@ -507,6 +509,7 @@
                     </button>
                     <button type="button" class="segmented-nav-btn" id="btnSubnavBalanceFromCreacion" role="tab" aria-selected="false">
                         <span>📈 Balance Diario</span>
+                        <span id="balanceSubnavBadgeFromCreacion" class="subnav-closed-badge" hidden></span>
                     </button>
                     <button type="button" class="segmented-nav-btn" id="btnSubnavCallsFromCreacion" role="tab" aria-selected="false" style="display: none;">
                         <span>📞 Señales & Llamadas</span>
@@ -534,10 +537,6 @@
                 <div class="module-segmented-nav" role="tablist" aria-label="Subsecciones de Cuadrillas y Campo">
                     <button type="button" class="segmented-nav-btn active" id="btnSubnavTecnicos" role="tab" aria-selected="true">
                         <span>👷 Rendimiento de Técnicos</span>
-                    </button>
-                    <button id="tabCerrados" class="segmented-nav-btn" type="button" role="tab" aria-selected="false" aria-controls="cerradosModalOverlay" title="Seguimiento de tickets cerrados OMS/FSM y notas declaradas" style="display: none;">
-                        <span>✅ Seguimiento de Cerrados</span>
-                        <span id="closedSubnavBadgeFromTec" class="subnav-closed-badge" hidden></span>
                     </button>
                     <button id="tabHistorialPluz" class="segmented-nav-btn" type="button" role="tab" aria-selected="false" aria-controls="historialPluzOverlay" title="Historial y auditoría de supervisión PLUZ" style="display: none;">
                         <span>🛡️ Historial & Auditoría PLUZ</span>
@@ -660,97 +659,6 @@
         </div>
     </div>
 
-    <!-- VISTA EXCLUSIVA PLUZ: SEGUIMIENTO DE TICKETS CERRADOS (OMS / FSM) -->
-    <div id="cerradosModalOverlay" class="td-oms-full-view">
-        <div class="view-header-bar module-header-consolidated">
-            <div class="module-header-info">
-                <div class="modal-header-title">✅ Cuadrillas & Campo — Seguimiento de Cerrados</div>
-                <p class="view-header-description">Detalle de tickets cerrados y restaurados (OMS / FSM): técnico que cerró, hora, duración y nota declarada.</p>
-            </div>
-            <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-                <div class="module-segmented-nav" role="tablist" aria-label="Subsecciones de Cuadrillas y Campo">
-                    <button type="button" class="segmented-nav-btn" id="btnSubnavTecnicosFromCerrados" role="tab" aria-selected="false">
-                        <span>👷 Rendimiento de Técnicos</span>
-                    </button>
-                    <button type="button" class="segmented-nav-btn active" id="btnSubnavCerrados" role="tab" aria-selected="true">
-                        <span>✅ Seguimiento de Cerrados</span>
-                        <span id="closedSubnavBadge" class="subnav-closed-badge" hidden></span>
-                    </button>
-                    <button type="button" class="segmented-nav-btn" id="btnSubnavHistFromCerrados" role="tab" aria-selected="false" style="display: none;">
-                        <span>🛡️ Historial & Auditoría PLUZ</span>
-                    </button>
-                </div>
-                <button type="button" id="btnExportCerrados" class="btn-export-table" style="background: #10b981;" title="Exportar cerrados visibles a Excel">
-                    <span>📥</span>
-                    <span>Exportar Excel</span>
-                </button>
-            </div>
-        </div>
-        <div class="kpi-cards-grid">
-            <div class="exec-kpi-card">
-                <div class="kpi-lbl">Tickets cerrados visibles</div>
-                <div class="kpi-num" id="closedKpiTotal">0</div>
-            </div>
-            <div class="exec-kpi-card">
-                <div class="kpi-lbl">Recién cerrados (últ. corte)</div>
-                <div class="kpi-num" id="closedKpiRecent" style="color: #059669;">0</div>
-            </div>
-            <div class="exec-kpi-card">
-                <div class="kpi-lbl">Cerrados / Restaurados</div>
-                <div class="kpi-num" id="closedKpiBreakdown" style="font-size: 20px;">0 / 0</div>
-            </div>
-            <div class="exec-kpi-card">
-                <div class="kpi-lbl">Duración promedio</div>
-                <div class="kpi-num" id="closedKpiAvgDuration">--</div>
-            </div>
-        </div>
-        <div class="table-section-card" style="max-width:1440px;width:100%;box-sizing:border-box;margin:0 auto;background:#fff;border-radius:10px;padding:18px">
-            <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap">
-                <div>
-                    <h3 style="margin:0;color:var(--pluz-blue)">Detalle de tickets cerrados</h3>
-                    <p id="closedStatus" style="margin:5px 0;color:#64748b;font-size:12px;">Cargando cierres…</p>
-                </div>
-                <div class="closed-toolbar-actions">
-                    <button type="button" id="btnClosedOnlyRecent" class="closed-recent-chip" aria-pressed="false" title="Filtrar solo los tickets cerrados en la última actualización de la base">
-                        <span>🆕 Recién cerrados</span>
-                        <span id="closedRecentChipCount" class="closed-recent-chip-count">0</span>
-                    </button>
-                    <button type="button" id="btnClosedMarkReviewed" class="btn-action-sm" style="display:none;background:#f1f5f9;color:#334155;border:1px solid #cbd5e1;" title="Limpiar contador de recién cerrados">
-                        ✓ Marcar revisados
-                    </button>
-                    <input id="inputFilterCerrados" placeholder="Buscar Ticket, ODM, técnico, SED o texto en nota…" class="tech-control" style="min-width:270px;" autocomplete="off" aria-label="Buscar en seguimiento de cerrados">
-                </div>
-            </div>
-            <div id="closedFilters" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:12px 0">
-                <div id="closedFilterDate" class="tech-control" title="Fecha"></div>
-                <div id="closedFilterCompany" class="tech-control" title="Empresa"></div>
-                <div id="closedFilterTech" class="tech-control" title="Técnico"></div>
-                <div id="closedFilterZone" class="tech-control" title="Zona / SET"></div>
-                <div id="closedFilterFault" class="tech-control" title="Falla Real"></div>
-                <div id="closedFilterState" class="tech-control" title="Estado"></div>
-                <button id="btnResetClosedFilters" class="btn-action-sm btn-reset" type="button">Limpiar filtros</button>
-            </div>
-            <div class="tech-table-scroll" style="overflow:auto;max-height:640px;border:1px solid #e2e8f0;border-radius:8px">
-                <table class="tech-table closed-table" style="width:100%;border-collapse:collapse;font-size:12px">
-                    <thead>
-                        <tr style="background:var(--pluz-dark);color:#fff;position:sticky;top:0;z-index:4;">
-                            <th style="width:128px;" data-closed-sort="fin" data-label="Cierre / Dur." onclick="sortCerradosTable('fin')" title="Ordenar por hora de cierre">Cierre / Dur. <span>▼</span></th>
-                            <th style="width:158px;" data-closed-sort="ticket" data-label="Ticket / Estado" onclick="sortCerradosTable('ticket')" title="Ordenar por Ticket">Ticket / Estado <span>↕</span></th>
-                            <th style="width:148px;" data-closed-sort="tecnico" data-label="Quién cerró" onclick="sortCerradosTable('tecnico')" title="Ordenar por Técnico">Quién cerró <span>↕</span></th>
-                            <th style="width:185px;" data-closed-sort="sed" data-label="SED / Zona" onclick="sortCerradosTable('sed')" title="Ordenar por SED">SED / Zona <span>↕</span></th>
-                            <th style="width:170px;" data-closed-sort="tipo" data-label="Falla" onclick="sortCerradosTable('tipo')" title="Ordenar por tipo de falla">Falla <span>↕</span></th>
-                            <th style="min-width:280px;">Nota declarada</th>
-                        </tr>
-                    </thead>
-                    <tbody id="cerradosTableBody"></tbody>
-                </table>
-            </div>
-            <div id="closedLoadMoreWrap" style="display:none;justify-content:center;margin-top:12px;">
-                <button type="button" id="btnClosedLoadMore" class="btn-action-sm" style="background:var(--pluz-blue);color:#fff;padding:7px 16px;">Mostrar más</button>
-            </div>
-        </div>
-    </div>
-
     <!-- VISTA EXCLUSIVA PLUZ: HISTORIAL DE SUPERVISIÓN Y AUDITORÍA PLUZ -->
     <div id="historialPluzOverlay" class="td-oms-full-view">
         <div class="view-header-bar module-header-consolidated">
@@ -767,10 +675,6 @@
                     <button type="button" class="segmented-nav-btn" id="btnSubnavTecnicosFromHist" role="tab" aria-selected="false">
                         <span>👷 Rendimiento de Técnicos</span>
                     </button>
-                    <button type="button" class="segmented-nav-btn" id="btnSubnavCerradosFromHist" role="tab" aria-selected="false" style="display: none;">
-                        <span>✅ Seguimiento de Cerrados</span>
-                        <span id="closedSubnavBadgeFromHist" class="subnav-closed-badge" hidden></span>
-                    </button>
                     <button type="button" class="segmented-nav-btn active" role="tab" aria-selected="true">
                         <span>🛡️ Historial & Auditoría PLUZ</span>
                     </button>
@@ -782,22 +686,34 @@
         </div>
 
         <div style="padding: 0 2px; max-width: 1320px; margin: 0 auto;">
+            <!-- Switch Segmentado: Tickets Críticos/Quánticos vs Bitácora Permanente SED -->
+            <div class="hp-mode-switch-bar" role="tablist" aria-label="Modo de Historial PLUZ">
+                <button type="button" id="btnHpModeTickets" class="hp-mode-switch-btn active" data-mode="TICKETS" role="tab" aria-selected="true">
+                    <span>🛡️ Tickets Críticos / Quánticos</span>
+                    <span id="hpModeTicketsCount" class="hp-mode-count">0</span>
+                </button>
+                <button type="button" id="btnHpModeBitacora" class="hp-mode-switch-btn" data-mode="BITACORA_SED" role="tab" aria-selected="false">
+                    <span>⚡ Bitácora Permanente SED</span>
+                    <span id="hpModeBitacoraCount" class="hp-mode-count">0</span>
+                </button>
+            </div>
+
             <!-- KPI Cards Resumen -->
             <div class="hp-kpi-grid">
                 <div class="hp-kpi-item hp-kpi-accent-blue">
-                    <span class="hp-kpi-lbl">Total Quánticos y Críticos</span>
+                    <span class="hp-kpi-lbl" id="hpKpiLbl1">Total Quánticos y Críticos</span>
                     <span class="hp-kpi-num" id="hpKpiTotalTickets">0</span>
                 </div>
                 <div class="hp-kpi-item hp-kpi-accent-sky">
-                    <span class="hp-kpi-lbl">SEDs con Casos</span>
+                    <span class="hp-kpi-lbl" id="hpKpiLbl2">SEDs con Casos</span>
                     <span class="hp-kpi-num" id="hpKpiTotalSeds">0</span>
                 </div>
                 <div class="hp-kpi-item hp-kpi-accent-magenta">
-                    <span class="hp-kpi-lbl">Casos Quánticos</span>
+                    <span class="hp-kpi-lbl" id="hpKpiLbl3">Casos Quánticos</span>
                     <span class="hp-kpi-num" id="hpKpiTotalQuanticos" style="color: #be185d;">0</span>
                 </div>
                 <div class="hp-kpi-item hp-kpi-accent-red">
-                    <span class="hp-kpi-lbl">Casos Críticos</span>
+                    <span class="hp-kpi-lbl" id="hpKpiLbl4">Casos Críticos</span>
                     <span class="hp-kpi-num" id="hpKpiTotalCriticos" style="color: #b91c1c;">0</span>
                 </div>
             </div>
@@ -817,11 +733,18 @@
 
                 <!-- Chips de Categoría y Badge de Filtro Activo SED -->
                 <div class="hp-filters-subrow">
-                    <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+                    <div id="hpTicketFilterGroup" style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
                         <span style="font-size: 11px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: 0.3px;">Criticidad:</span>
                         <button type="button" class="hp-filter-chip active" data-val="ALL">Todos (<span id="hpBadgeCountAll" class="hp-count">0</span>)</button>
                         <button type="button" class="hp-filter-chip chip-quantico" data-val="QUANTICO">Quánticos (<span id="hpBadgeCountQuantico" class="hp-count">0</span>)</button>
                         <button type="button" class="hp-filter-chip chip-critico" data-val="CRITICO">Críticos (<span id="hpBadgeCountCritico" class="hp-count">0</span>)</button>
+                    </div>
+                    <div id="hpBitacoraFilterGroup" style="display: none; gap: 8px; flex-wrap: wrap; align-items: center;">
+                        <span style="font-size: 11px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: 0.3px;">Tipo de Falla:</span>
+                        <button type="button" class="hp-bit-filter-chip active" data-bit-falla="ALL">Todos (<span id="hpBitBadgeAll" class="hp-count">0</span>)</button>
+                        <button type="button" class="hp-bit-filter-chip" data-bit-falla="SECCIONADOR">🔌 Seccionador (<span id="hpBitBadgeSeccionador" class="hp-count">0</span>)</button>
+                        <button type="button" class="hp-bit-filter-chip" data-bit-falla="FUSIBLE">💥 Fusible (<span id="hpBitBadgeFusible" class="hp-count">0</span>)</button>
+                        <button type="button" class="hp-bit-filter-chip" data-bit-falla="RED MONTADA">🕸️ Red Montada (<span id="hpBitBadgeRedMontada" class="hp-count">0</span>)</button>
                     </div>
                     <div id="hpActiveSedContainer" style="display: none; align-items: center; gap: 6px;">
                         <span class="hp-active-sed-badge">
@@ -836,13 +759,14 @@
             <div class="hp-results-bar">
                 <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
                     <span style="font-size: 12.5px; font-weight: 700; color: #334155;">
-                        Mostrando <b id="hpFilteredCount" style="color: var(--pluz-blue);">0</b> tickets con seguimiento
+                        Mostrando <b id="hpFilteredCount" style="color: var(--pluz-blue);">0</b> <span id="hpFilteredLabel">tickets con seguimiento</span>
                     </span>
                     <span style="font-size: 11px; color: #64748b;">
                         • Haz clic en la cabecera de cualquier tarjeta para desplegar su historial.
                     </span>
                 </div>
                 <div style="display: flex; align-items: center; gap: 8px;">
+                    <button type="button" id="btnExportHistorialPluzInline" class="hp-btn-export-inline">📥 Exportar Excel</button>
                     <button type="button" id="btnToggleExpandAllHistorialPluz" class="hp-btn-toggle-all">
                         <span id="hpToggleAllIcon">▼</span>
                         <span id="hpToggleAllLabel">Expandir Todo</span>
@@ -1111,6 +1035,7 @@
                 </button>
                 <button type="button" class="segmented-nav-btn" id="btnSubnavBalanceFromCalls" role="tab" aria-selected="false">
                     <span>📈 Balance Diario</span>
+                    <span id="balanceSubnavBadgeFromCalls" class="subnav-closed-badge" hidden></span>
                 </button>
                 <button type="button" class="segmented-nav-btn active" role="tab" aria-selected="true">
                     <span>📞 Señales & Llamadas</span>
@@ -1401,24 +1326,24 @@
     <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 
     <!-- Paquete unificado de Estado, Utilidades, Componentes y Servicios Modulares (1 petición en lugar de 13) -->
-    <script src="assets/js/00-modules.bundle.js?v=1d5ad198"></script>
+    <script src="assets/js/00-modules.bundle.js?v=e684226f"></script>
 
     <script src="assets/js/00-core.js?v=54baacf3"></script>
     <script src="assets/js/sed-geometry.js?v=3bed3b46"></script>
     <script src="assets/js/10-map.js?v=e23f8360"></script>
     <script src="assets/js/components/pluz24hMatrix.js?v=3224b8e6"></script>
     <script src="assets/js/20-dashboard.js?v=807273fe"></script>
-    <script src="assets/js/22-seguimiento-dia.js?v=1c987405"></script>
+    <script src="assets/js/22-seguimiento-dia.js?v=853730de"></script>
     <script src="assets/js/23-creacion-ordenes.js?v=b0c1c193"></script>
     <script src="assets/js/25-contractor-report.js?v=365acd1a"></script>
     <script src="assets/js/30-llamadas.js?v=a1479eae"></script>
     <script src="assets/js/35-critical-panel.js?v=f418f54f"></script>
-    <script src="assets/js/40-tecnicos.js?v=b356233e"></script>
-    <script src="assets/js/services/cerradosService.js?v=4e7374be"></script>
-    <script src="assets/js/42-seguimiento-cerrados.js?v=4f94cc37"></script>
-    <script src="assets/js/45-historial-pluz.js?v=bb8692bd"></script>
-    <script src="assets/js/50-navigation.js?v=b3400cdb"></script>
-    <script src="assets/js/60-auth.js?v=43bbf88e"></script>
+    <script src="assets/js/40-tecnicos.js?v=ecdd82ac"></script>
+    <script src="assets/js/services/cerradosService.js?v=5af52dff"></script>
+    <script src="assets/js/42-seguimiento-cerrados.js?v=215c14ba"></script>
+    <script src="assets/js/45-historial-pluz.js?v=7320059f"></script>
+    <script src="assets/js/50-navigation.js?v=05a4b866"></script>
+    <script src="assets/js/60-auth.js?v=d310d884"></script>
     <script src="assets/js/70-admin.js?v=8b2c90a2"></script>
     <script src="assets/js/80-bootstrap.js?v=d0fcc834"></script>
 </body>

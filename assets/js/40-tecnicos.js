@@ -39,10 +39,168 @@
         let techChartMode = 'hierarchy';
         let currentTechSortCol = 'dia';
         let currentTechSortDir = 'desc';
+        function techPickField(row, keys) {
+            if (!row || typeof row !== 'object') return '';
+            for (const key of keys) {
+                if (row[key] !== undefined && row[key] !== null && String(row[key]).trim() !== '') {
+                    return String(row[key]).trim();
+                }
+            }
+            const rowKeys = Object.keys(row);
+            for (const key of keys) {
+                const lower = key.toLowerCase();
+                const found = rowKeys.find(rk => rk.toLowerCase() === lower);
+                if (found && row[found] !== undefined && row[found] !== null && String(row[found]).trim() !== '') {
+                    return String(row[found]).trim();
+                }
+            }
+            return '';
+        }
+        function formatTechLocalIso(date) {
+            if (!(date instanceof Date) || Number.isNaN(date.getTime())) return '';
+            const y = date.getFullYear();
+            const m = String(date.getMonth() + 1).padStart(2, '0');
+            const d = String(date.getDate()).padStart(2, '0');
+            const hh = String(date.getHours()).padStart(2, '0');
+            const mm = String(date.getMinutes()).padStart(2, '0');
+            const ss = String(date.getSeconds()).padStart(2, '0');
+            return `${y}-${m}-${d}T${hh}:${mm}:${ss}`;
+        }
+        function getEjecutadosForTecnicos() {
+            if (typeof window !== 'undefined' && Array.isArray(window.ejecutadosRecords)) {
+                return window.ejecutadosRecords;
+            }
+            if (typeof ejecutadosRecords !== 'undefined' && Array.isArray(ejecutadosRecords)) {
+                return ejecutadosRecords;
+            }
+            if (typeof omsStore !== 'undefined' && typeof omsStore.get === 'function') {
+                const stored = omsStore.get('ejecutadosRecords');
+                if (Array.isArray(stored)) return stored;
+            }
+            return [];
+        }
+        function buildUnassignedTechRows(baseTechRecords, ejecutadosList) {
+            const assignedTicketKeys = new Set();
+            (Array.isArray(baseTechRecords) ? baseTechRecords : []).forEach(row => {
+                parseTechTickets(row).forEach(ticket => {
+                    const key = techSearchKey(ticket?.ticket);
+                    if (key) assignedTicketKeys.add(key);
+                });
+            });
+
+            const seenUnmatchedKeys = new Set();
+            const groups = new Map();
+
+            (Array.isArray(ejecutadosList) ? ejecutadosList : []).forEach(row => {
+                const restorationRaw = techPickField(row, [
+                    'Hora de restauración', 'Hora de restauracion', 'Hora de restauracin',
+                    'Fecha de restauración', 'Fecha de restauracion', 'Fecha Cierre'
+                ]);
+                const finDate = techDateValue(restorationRaw);
+                if (!finDate) return;
+
+                const ticketVal = techPickField(row, ['Ticket', 'ticket', 'INCIDENCIA', 'Incidencia']);
+                const ticketKey = techSearchKey(ticketVal);
+                if (ticketKey) {
+                    if (assignedTicketKeys.has(ticketKey) || seenUnmatchedKeys.has(ticketKey)) return;
+                    seenUnmatchedKeys.add(ticketKey);
+                }
+
+                const dia = `${finDate.getFullYear()}-${String(finDate.getMonth() + 1).padStart(2, '0')}-${String(finDate.getDate()).padStart(2, '0')}`;
+                const empresa = techPickField(row, ['Empresa', 'Contratista', 'CONTRATISTA', 'empresa', 'Pto.tbjo.responsable']) || 'Sin empresa';
+                const groupKey = `${dia}|${techKey(empresa) || empresa.toUpperCase()}`;
+
+                const inicioRaw = techPickField(row, ['Hora de inicio', 'Hora de Inicio', 'Fecha Inicio', 'Fecha de Inicio', 'inicio']);
+                const inicioDate = techDateValue(inicioRaw);
+                let duracion = techPickField(row, ['Duración', 'Duracion', 'duracion']);
+                if (inicioDate && finDate && finDate.getTime() >= inicioDate.getTime()) {
+                    duracion = techDurationLabel((finDate.getTime() - inicioDate.getTime()) / 1000);
+                } else if (!duracion) {
+                    duracion = '--';
+                }
+
+                const estado = techPickField(row, ['Estado', 'Estado de orden', 'estado', 'Situación', 'Situacion']) || 'Sin estado';
+                const zona = techPickField(row, ['Zona', 'Zona / SET', 'SET', 'zona']);
+
+                const detail = {
+                    ticket: ticketVal,
+                    odm: techPickField(row, ['ODM', 'odm', 'Orden', 'Nro ODM']),
+                    tipo: techPickField(row, ['Tipo de falla', 'Tipo de Falla', 'Tipo de Equipo probable de falla', 'Tipo', 'tipo']),
+                    sed: techPickField(row, ['SED', 'sed', 'Subestación', 'Subestacion']),
+                    distrito: techPickField(row, ['Distrito', 'distrito']),
+                    inicio: inicioRaw,
+                    fin: restorationRaw,
+                    duracion,
+                    estado,
+                    nota: techPickField(row, ['Nota', 'nota', 'Observación', 'Observacion', 'Observaciones', 'Comentario', 'Comentarios'])
+                };
+
+                if (!groups.has(groupKey)) {
+                    groups.set(groupKey, {
+                        dia,
+                        empresa,
+                        minDate: finDate,
+                        maxDate: finDate,
+                        zonaCounts: new Map(),
+                        states: new Map(),
+                        tickets: []
+                    });
+                }
+                const group = groups.get(groupKey);
+                if (finDate.getTime() < group.minDate.getTime()) group.minDate = finDate;
+                if (finDate.getTime() > group.maxDate.getTime()) group.maxDate = finDate;
+                if (zona) group.zonaCounts.set(zona, (group.zonaCounts.get(zona) || 0) + 1);
+                if (estado) {
+                    const stKey = techKey(estado) || estado.toUpperCase();
+                    if (!group.states.has(stKey)) group.states.set(stKey, estado);
+                }
+                group.tickets.push(detail);
+            });
+
+            const result = [];
+            groups.forEach(group => {
+                let topZona = '--';
+                let topZonaCount = 0;
+                group.zonaCounts.forEach((count, zonaName) => {
+                    if (count > topZonaCount) {
+                        topZonaCount = count;
+                        topZona = zonaName;
+                    }
+                });
+                const uniqueStates = [...group.states.values()];
+                const orderState = uniqueStates.length === 1
+                    ? uniqueStates[0]
+                    : (uniqueStates.length > 1 ? 'Mixto (OMS)' : 'Sin estado');
+
+                result.push({
+                    'día': group.dia,
+                    'Tecnico visible': 'Sin asignar',
+                    Skill: 'Sin técnico FSM',
+                    Empresa: group.empresa,
+                    'Zona / SET': topZona,
+                    'Estado de orden': orderState,
+                    'Primer trabajo': formatTechLocalIso(group.minDate),
+                    'Último trabajo': formatTechLocalIso(group.maxDate),
+                    'Cantidad de trabajos': group.tickets.length,
+                    'Segundos desde último trabajo': 0,
+                    'Tickets_Detalle': JSON.stringify(group.tickets),
+                    __isSynthetic: true
+                });
+            });
+
+            return result;
+        }
         function techAllowedRecords() {
-            const contractor = sessionStorage.getItem('oms_assigned_contractor') || '*';
+            const contractor = (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('oms_assigned_contractor') : null) || '*';
             const allowed = contractor.split(',').map(s => techKey(s.trim())).filter(Boolean);
-            return tecnicosRecords.filter(row => contractor === '*' || allowed.includes(techKey(row.Empresa)));
+            const baseList = Array.isArray(tecnicosRecords) ? tecnicosRecords : [];
+            const baseAllowed = baseList.filter(row => contractor === '*' || allowed.includes(techKey(row.Empresa)));
+            const execAllowed = getEjecutadosForTecnicos().filter(row => {
+                if (contractor === '*') return true;
+                const emp = techPickField(row, ['Empresa', 'Contratista', 'CONTRATISTA', 'empresa', 'Pto.tbjo.responsable']);
+                return allowed.includes(techKey(emp));
+            });
+            return baseAllowed.concat(buildUnassignedTechRows(baseAllowed, execAllowed));
         }
         function techFilterValues() {
             return Object.fromEntries(Object.values(TECH_FILTER_FIELDS).map(id => {
@@ -152,15 +310,39 @@
                 const color = row.value < average ? '#fbc140' : '#6cab5e';
                 return `<text x="${left - 9}" y="${y + 12}" text-anchor="end" font-size="11" font-weight="600" fill="#334155">${escapeHtml(label)}</text><rect x="${left}" y="${y}" width="${barWidth}" height="15" rx="4" fill="${color}"><title>${escapeHtml(row.label)}: ${row.value} cierres</title></rect><text x="${Math.min(width - right + 3, left + barWidth + 6)}" y="${y + 12}" font-size="10" font-weight="700" fill="#334155">${row.value}</text>`;
             }).join('');
-            const stateJobs = needle => records.filter(row => String(row['Estado de orden'] || '').toLowerCase().includes(needle)).reduce((sum,row) => sum + (Number(row['Cantidad de trabajos']) || 0), 0);
+            const realRecords = records.filter(row => !row.__isSynthetic);
             const totalJobs = records.reduce((sum,row) => sum + (Number(row['Cantidad de trabajos']) || 0), 0);
-            const closed = stateJobs('cerrado'), restored = stateJobs('restaurado'), other = Math.max(0, totalJobs - closed - restored);
-            const outcomes = [{label:'Cerrados', value:closed, color:'#6cab5e'}, {label:'Restaurados', value:restored, color:'#3c5a9f'}, ...(other ? [{label:'Otros estados', value:other, color:'#94a3b8'}] : [])];
+            let closed = 0, restored = 0, forced = 0, other = 0;
+            const addStateCount = (stateText, weight) => {
+                const st = String(stateText || '').toLowerCase();
+                if (st.includes('forzos')) forced += weight;
+                else if (st.includes('cerrad')) closed += weight;
+                else if (st.includes('restaur')) restored += weight;
+                else other += weight;
+            };
+            records.forEach(row => {
+                if (row.__isSynthetic) {
+                    const tickets = parseTechTickets(row);
+                    if (tickets.length) {
+                        tickets.forEach(ticket => addStateCount(ticket?.estado, 1));
+                    } else {
+                        addStateCount(row['Estado de orden'], Number(row['Cantidad de trabajos']) || 0);
+                    }
+                } else {
+                    addStateCount(row['Estado de orden'], Number(row['Cantidad de trabajos']) || 0);
+                }
+            });
+            const outcomes = [
+                {label:'Cerrados', value:closed, color:'#6cab5e'},
+                {label:'Restaurados', value:restored, color:'#3c5a9f'},
+                ...(forced ? [{label:'Cierre Forzoso', value:forced, color:'#d97706'}] : []),
+                ...(other ? [{label:'Otros estados', value:other, color:'#94a3b8'}] : [])
+            ];
             const outcomeHtml = outcomes.map(item => {
                 const pct = totalJobs ? (item.value / totalJobs * 100).toFixed(1) : '0.0';
                 return `<div style="border-left:4px solid ${item.color};background:#f8fafc;border-radius:7px;padding:10px 11px"><div style="font-size:11px;font-weight:800;color:#475569">${item.label}</div><div style="font-size:23px;font-weight:800;color:#0f172a;margin-top:2px">${item.value}</div><div style="font-size:11px;color:#64748b">${pct}% de trabajos</div></div>`;
             }).join('');
-            const activityCounts = records.reduce((summary, row) => {
+            const activityCounts = realRecords.reduce((summary, row) => {
                 summary[techActivityStatus(techSecondsSinceLast(row)).key] += 1;
                 return summary;
             }, { recent: 0, attention: 0, alert: 0 });
@@ -465,20 +647,38 @@
                 const result = Number.isFinite(numberA) && Number.isFinite(numberB) && String(valueA).trim() !== '' && String(valueB).trim() !== '' ? numberA - numberB : String(valueA).localeCompare(String(valueB), 'es', {numeric:true, sensitivity:'base'});
                 return result * (currentTechSortDir === 'asc' ? 1 : -1);
             });
-            const durations = records.map(techSecondsSinceLast);
+            const realRecords = records.filter(row => !row.__isSynthetic);
+            const durations = realRecords.map(techSecondsSinceLast);
             const alerts = durations.filter(seconds => seconds > 4 * 3600).length;
-            document.getElementById('techKpiActive').innerText = new Set(records.map(row => row['Tecnico visible'])).size;
+            document.getElementById('techKpiActive').innerText = new Set(realRecords.map(row => row['Tecnico visible'])).size;
             document.getElementById('techKpiJobs').innerText = records.reduce((sum,row) => sum + (Number(row['Cantidad de trabajos']) || 0), 0);
             document.getElementById('techKpiAlerts').innerText = alerts;
             document.getElementById('techKpiAverage').innerText = durations.length ? techDurationLabel(durations.reduce((a,b)=>a+b,0)/durations.length) : '--';
             renderTechCharts(records);
             updateTechSortHeaderIcons();
             body.innerHTML = records.length ? records.map((row, idx) => {
-                const seconds = techSecondsSinceLast(row); const activity = techActivityStatus(seconds); const alert = activity.key === 'alert';
+                const isSynthetic = Boolean(row.__isSynthetic);
+                const seconds = isSynthetic ? 0 : techSecondsSinceLast(row);
+                const activity = techActivityStatus(seconds);
                 const first = techDateValue(row['Primer trabajo']); const last = techDateValue(row['Último trabajo']);
                 const hour = value => value ? value.toLocaleTimeString('es-PE',{hour:'2-digit',minute:'2-digit'}) : '--';
-                return `<tr class="tech-row-clickable" onclick="openTechDetailByIndex(${idx})" title="Ver cierres y cronología de ${escapeHtml(row['Tecnico visible'])}"><td data-label="Fecha">${escapeHtml(row['día'])}</td><td data-label="Técnico"><strong>${escapeHtml(row['Tecnico visible'])}</strong></td><td data-label="Skill">${escapeHtml(row.Skill)}</td><td data-label="Empresa">${escapeHtml(row.Empresa)}</td><td data-label="Zona / SET">${escapeHtml(row['Zona / SET'])}</td><td data-label="Estado">${escapeHtml(row['Estado de orden'])}</td><td data-label="Primer cierre">${hour(first)}</td><td data-label="Último cierre">${hour(last)}</td><td data-label="Trabajos" style="text-align:center;font-weight:700;">${escapeHtml(row['Cantidad de trabajos'])}</td><td data-label="Desde último cierre">${techDurationLabel(seconds)}</td><td data-label="Estado de actividad"><span class="tech-activity-status tech-activity-status--${activity.key}">${activity.label}</span></td></tr>`;
+                const sinceLastCell = isSynthetic ? '--' : techDurationLabel(seconds);
+                const activityBadge = isSynthetic
+                    ? '<span class="tech-activity-status" style="background:#f1f5f9;color:#475569;border:1px solid #cbd5e1;">Solo OMS</span>'
+                    : `<span class="tech-activity-status tech-activity-status--${activity.key}">${activity.label}</span>`;
+                return `<tr class="tech-row-clickable" onclick="openTechDetailByIndex(${idx})" title="Ver cierres y cronología de ${escapeHtml(row['Tecnico visible'])}"><td data-label="Fecha">${escapeHtml(row['día'])}</td><td data-label="Técnico"><strong>${escapeHtml(row['Tecnico visible'])}</strong></td><td data-label="Skill">${escapeHtml(row.Skill)}</td><td data-label="Empresa">${escapeHtml(row.Empresa)}</td><td data-label="Zona / SET">${escapeHtml(row['Zona / SET'])}</td><td data-label="Estado">${escapeHtml(row['Estado de orden'])}</td><td data-label="Primer cierre">${hour(first)}</td><td data-label="Último cierre">${hour(last)}</td><td data-label="Trabajos" style="text-align:center;font-weight:700;">${escapeHtml(row['Cantidad de trabajos'])}</td><td data-label="Desde último cierre">${sinceLastCell}</td><td data-label="Estado de actividad">${activityBadge}</td></tr>`;
             }).join('') : '<tr><td colspan="11" style="padding:18px;text-align:center">No hay registros para el filtro actual.</td></tr>';
+        }
+
+        if (typeof window !== 'undefined') {
+            window.onEjecutadosRecordsUpdatedForTecnicos = function() {
+                if (typeof tecnicosLoaded !== 'undefined' && tecnicosLoaded) {
+                    refreshTechFilterOptions();
+                    if (typeof document !== 'undefined' && document.body?.dataset?.primaryView === 'tracking') {
+                        renderTecnicos();
+                    }
+                }
+            };
         }
 
         async function loadTecnicos(options = {}) {

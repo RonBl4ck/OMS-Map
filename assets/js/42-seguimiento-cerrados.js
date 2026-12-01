@@ -1,27 +1,22 @@
 /**
  * assets/js/42-seguimiento-cerrados.js
- * Vista exclusiva PLUZ: Seguimiento de Tickets Cerrados (OMS / FSM)
- * - Muestra ticket por ticket quién lo cerró, hora, duración, ubicación y nota declarada.
- * - Detecta nuevas actualizaciones de la base y muestra un pop-up interactivo con redirección.
+ * Sección exclusiva PLUZ integrada en Balance Diario: Seguimiento de Tickets Cerrados (OMS + FSM)
+ * - Hereda los filtros globales de Balance Diario (Periodo, Empresa, Falla OMS, Falla Real, Horario).
+ * - Mantiene filtros locales exclusivos (Técnico, Zona/SET, Estado, Recién cerrados y buscador libre).
+ * - Detecta nuevas actualizaciones de la base y muestra un pop-up interactivo con redirección directa.
  */
 (function () {
     const BASELINE_STORAGE_KEY = 'oms_pluz_closed_baseline_v2';
     const LEGACY_BASELINE_KEY = 'oms_pluz_closed_baseline_v1';
     const CLOSED_PAGE_SIZE = 80;
-    const CLOSED_FILTER_FIELDS = {
-        dia: 'closedFilterDate',
-        empresa: 'closedFilterCompany',
+    const CLOSED_LOCAL_FILTER_FIELDS = {
         tecnico: 'closedFilterTech',
         zona: 'closedFilterZone',
-        tipoFallaReal: 'closedFilterFault',
         estado: 'closedFilterState'
     };
-    const CLOSED_FILTER_LABELS = {
-        closedFilterDate: 'Fecha',
-        closedFilterCompany: 'Empresa',
+    const CLOSED_LOCAL_FILTER_LABELS = {
         closedFilterTech: 'Técnico',
         closedFilterZone: 'Zona / SET',
-        closedFilterFault: 'Falla Real',
         closedFilterState: 'Estado'
     };
 
@@ -31,16 +26,32 @@
     let closedFiltersInitialized = false;
     let onlyRecentMode = false;
     let recentClosedKeys = new Set();
-    let lastPopupUpdateInfo = null;
     let currentClosedSortCol = 'fin';
     let currentClosedSortDir = 'desc';
     let closedRenderLimit = CLOSED_PAGE_SIZE;
     let closedToastAutoHideTimer = null;
 
+    let globalFilters = {
+        selectedDate: '7D',
+        selectedContractor: 'ALL',
+        selectedFallas: [],
+        selectedFallasReales: [],
+        startHour: 0,
+        endHour: 24,
+        availableDays: []
+    };
+
     function isPluzAdmin() {
         if (typeof isCurrentUserAdmin === 'function') return Boolean(isCurrentUserAdmin());
         if (typeof sessionStorage !== 'undefined') return sessionStorage.getItem('oms_user_role') === 'admin';
         return false;
+    }
+
+    function normalizeFault(val) {
+        if (typeof window !== 'undefined' && typeof window.normalizeFaultCategory === 'function') {
+            return window.normalizeFaultCategory(val);
+        }
+        return String(val || '').trim().toUpperCase();
     }
 
     function getEjecutadosSource() {
@@ -102,7 +113,13 @@
         const count = recentClosedKeys.size;
         const label = count > 99 ? '99+' : String(count);
 
-        const badgeIds = ['cuadrillasClosedBadge', 'closedSubnavBadge', 'closedSubnavBadgeFromTec', 'closedSubnavBadgeFromHist'];
+        const badgeIds = [
+            'metricasClosedBadge',
+            'balanceSubnavBadge',
+            'balanceSubnavBadgeFromPlazos',
+            'balanceSubnavBadgeFromCalls',
+            'balanceSubnavBadgeFromCreacion'
+        ];
         badgeIds.forEach(id => {
             const el = document.getElementById(id);
             if (!el) return;
@@ -114,6 +131,16 @@
                 el.hidden = true;
             }
         });
+
+        const accRecentPill = document.getElementById('closedAccordionRecentPill');
+        if (accRecentPill) {
+            if (count > 0 && isPluzAdmin()) {
+                accRecentPill.textContent = `${count} nuevo${count === 1 ? '' : 's'}`;
+                accRecentPill.hidden = false;
+            } else {
+                accRecentPill.hidden = true;
+            }
+        }
 
         const recentBtn = document.getElementById('btnClosedOnlyRecent');
         const recentCountEl = document.getElementById('closedRecentChipCount');
@@ -148,7 +175,7 @@
                 <div class="closed-toast-meta" id="closedToastMeta"></div>
             </div>
             <div class="closed-toast-actions">
-                <button type="button" class="closed-toast-btn-action" id="closedToastBtnAction">Ver cerrados →</button>
+                <button type="button" class="closed-toast-btn-action" id="closedToastBtnAction">Ver en Balance →</button>
                 <button type="button" class="closed-toast-btn-close" id="closedToastBtnClose" title="Cerrar aviso" aria-label="Cerrar aviso">✕</button>
             </div>
         `;
@@ -229,15 +256,68 @@
         }, 18000);
     }
 
+    /**
+     * Aplica los filtros globales heredados de Balance Diario (Periodo, Empresa, Fallas, Horario).
+     */
+    function matchesBalanceGlobalFilters(row) {
+        if (onlyRecentMode) {
+            if (!recentClosedKeys.has(row.key)) return false;
+        } else {
+            // 1. Periodo ('7D' o día puntual D/M/YYYY)
+            if (globalFilters.selectedDate && globalFilters.selectedDate !== '7D') {
+                if (row.diaDmy !== globalFilters.selectedDate) return false;
+            } else if (Array.isArray(globalFilters.availableDays) && globalFilters.availableDays.length > 0) {
+                const last7 = new Set(globalFilters.availableDays.slice(0, 7));
+                if (row.diaDmy && !last7.has(row.diaDmy)) return false;
+            }
+
+            // 2. Rango horario (Desde / Hasta)
+            const startH = Number(globalFilters.startHour) || 0;
+            const endH = globalFilters.endHour === undefined ? 24 : Number(globalFilters.endHour);
+            if ((startH > 0 || endH < 24) && row.finHour !== null && row.finHour !== undefined) {
+                if (row.finHour < startH || row.finHour >= endH) return false;
+            }
+        }
+
+        // 3. Empresa / Contratista
+        if (globalFilters.selectedContractor && globalFilters.selectedContractor !== 'ALL') {
+            const target = String(globalFilters.selectedContractor).trim().toUpperCase();
+            const emp = String(row.empresa || '').trim().toUpperCase();
+            if (emp !== target) return false;
+        }
+
+        // 4. Falla (OMS) — multi-select
+        if (Array.isArray(globalFilters.selectedFallas) && globalFilters.selectedFallas.length > 0) {
+            const f = normalizeFault(row.fallaOms || row.tipo);
+            const matched = globalFilters.selectedFallas.some(sel => {
+                const normSel = normalizeFault(sel);
+                return f === normSel || (normSel && f.includes(normSel));
+            });
+            if (!matched) return false;
+        }
+
+        // 5. Falla Real — multi-select
+        if (Array.isArray(globalFilters.selectedFallasReales) && globalFilters.selectedFallasReales.length > 0) {
+            const fr = normalizeFault(row.fallaReal || row.tipoFallaReal || row.tipo);
+            const matched = globalFilters.selectedFallasReales.some(sel => {
+                const normSel = normalizeFault(sel);
+                return fr === normSel || (normSel && fr.includes(normSel));
+            });
+            if (!matched) return false;
+        }
+
+        return true;
+    }
+
     function closedFilterValues() {
-        return Object.fromEntries(Object.values(CLOSED_FILTER_FIELDS).map(id => {
+        return Object.fromEntries(Object.values(CLOSED_LOCAL_FILTER_FIELDS).map(id => {
             const ctrl = closedFilterControls[id];
             return [id, ctrl?.isAllSelected() ? [] : (ctrl?.getSelected() || [])];
         }));
     }
 
-    function closedMatchesFilters(row, values, excludedId = '') {
-        return Object.entries(CLOSED_FILTER_FIELDS).every(([field, id]) => {
+    function closedMatchesLocalFilters(row, values, excludedId = '') {
+        return Object.entries(CLOSED_LOCAL_FILTER_FIELDS).every(([field, id]) => {
             const selected = values[id];
             return id === excludedId || matchesMultiSelection(row[field], selected);
         });
@@ -245,13 +325,11 @@
 
     function refreshClosedFilterOptions() {
         const selections = closedFilterValues();
-        const basePool = onlyRecentMode
-            ? allClosedTickets.filter(t => recentClosedKeys.has(t.key))
-            : allClosedTickets;
+        const basePool = allClosedTickets.filter(matchesBalanceGlobalFilters);
 
-        Object.entries(CLOSED_FILTER_FIELDS).forEach(([field, id]) => {
+        Object.entries(CLOSED_LOCAL_FILTER_FIELDS).forEach(([field, id]) => {
             closedFilterControls[id]?.setOptions(
-                getFacetedFilterValues(basePool, field, CLOSED_FILTER_FIELDS, selections, id)
+                getFacetedFilterValues(basePool, field, CLOSED_LOCAL_FILTER_FIELDS, selections, id)
             );
         });
     }
@@ -263,16 +341,18 @@
     }
 
     function initializeClosedFilters(preserveSelection = false) {
-        if (typeof document === 'undefined' || !document.getElementById('closedFilterDate')) return;
+        if (typeof document === 'undefined' || !document.getElementById('closedFilterTech')) return;
 
         const prevSelection = preserveSelection ? closedFilterValues() : null;
         closedFilterControls = {};
-        Object.entries(CLOSED_FILTER_FIELDS).forEach(([field, id]) => {
+        Object.entries(CLOSED_LOCAL_FILTER_FIELDS).forEach(([field, id]) => {
             closedFilterControls[id] = initMultiSelect(
                 id,
-                CLOSED_FILTER_LABELS[id],
+                CLOSED_LOCAL_FILTER_LABELS[id],
                 allClosedTickets.map(row => String(row[field] || '')).filter(Boolean),
-                applyClosedFilters
+                applyClosedFilters,
+                v => v,
+                { searchable: id !== 'closedFilterState', searchPlaceholder: `Buscar ${CLOSED_LOCAL_FILTER_LABELS[id].toLowerCase()}…` }
             );
         });
 
@@ -282,23 +362,6 @@
                     closedFilterControls[id]?.setSelected(selected, false);
                 }
             });
-        } else {
-            // Por defecto seleccionar el día actual o el día más reciente disponible
-            const dateOptions = [...new Set(allClosedTickets.map(row => String(row.dia || '')).filter(Boolean))];
-            const todayKey = CerradosService.toIsoDateKey(new Date());
-            const todayMatch = dateOptions.filter(opt => opt === todayKey);
-            if (todayMatch.length > 0) {
-                closedFilterControls.closedFilterDate?.setSelected(todayMatch, false);
-            } else if (dateOptions.length > 0) {
-                const sorted = [...dateOptions].sort((a, b) => {
-                    const da = CerradosService.parseDateValue(a)?.getTime() || 0;
-                    const db = CerradosService.parseDateValue(b)?.getTime() || 0;
-                    return db - da;
-                });
-                if (sorted[0]) {
-                    closedFilterControls.closedFilterDate?.setSelected([sorted[0]], false);
-                }
-            }
         }
 
         closedFiltersInitialized = true;
@@ -314,7 +377,7 @@
             empresa: row.empresa || '',
             zona: row.zona || '',
             sed: row.sed || '',
-            tipo: row.tipo || '',
+            tipo: row.fallaOms || row.tipo || '',
             duracion: row.duracionSegundos || 0,
             estado: row.estado || ''
         };
@@ -342,20 +405,17 @@
 
     function getVisibleClosedTickets() {
         const query = String(document.getElementById('inputFilterCerrados')?.value || '').trim().toLowerCase();
-        const filters = closedFilterValues();
+        const localFilters = closedFilterValues();
 
         return allClosedTickets.filter(row => {
-            if (onlyRecentMode && !recentClosedKeys.has(row.key)) return false;
-
-            // Si estamos en modo "Solo recién cerrados", ignoramos el filtro de fecha para no ocultar cierres recientes
-            const excluded = onlyRecentMode ? 'closedFilterDate' : '';
-            if (!closedMatchesFilters(row, filters, excluded)) return false;
+            if (!matchesBalanceGlobalFilters(row)) return false;
+            if (!closedMatchesLocalFilters(row, localFilters)) return false;
 
             if (query) {
                 const haystack = [
                     row.ticket, row.odm, row.tecnico, row.skill, row.empresa,
                     row.zona, row.sed, row.distrito, row.suministro, row.alimentador,
-                    row.tipo, row.fallaReal, row.estado, row.nota
+                    row.tipo, row.fallaOms, row.fallaReal, row.estado, row.nota
                 ].join(' ').toLowerCase();
                 if (!haystack.includes(query)) return false;
             }
@@ -380,6 +440,32 @@
         renderSeguimientoCerrados();
     }
 
+    function syncCerradosFromBalance(ctx) {
+        if (!isPluzAdmin()) return;
+        if (ctx && typeof ctx === 'object') {
+            globalFilters = {
+                selectedDate: ctx.selectedDate || '7D',
+                selectedContractor: ctx.selectedContractor || 'ALL',
+                selectedFallas: Array.isArray(ctx.selectedFallas) ? [...ctx.selectedFallas] : [],
+                selectedFallasReales: Array.isArray(ctx.selectedFallasReales) ? [...ctx.selectedFallasReales] : [],
+                startHour: Number(ctx.startHour) || 0,
+                endHour: ctx.endHour === undefined ? 24 : Number(ctx.endHour),
+                availableDays: Array.isArray(ctx.availableDays) ? [...ctx.availableDays] : []
+            };
+        }
+        closedRenderLimit = CLOSED_PAGE_SIZE;
+        if (!allClosedTickets.length && (getEjecutadosSource().length > 0 || getTecnicosSource().length > 0)) {
+            rebuildClosedTicketsFromSources();
+        }
+        if (!closedFiltersInitialized || !document.getElementById('closedFilterTech')?.querySelector('.multiselect-btn')) {
+            initializeClosedFilters(true);
+        } else {
+            refreshClosedFilterOptions();
+        }
+        bindClosedViewEvents();
+        renderSeguimientoCerrados();
+    }
+
     function renderSeguimientoCerrados() {
         if (!isPluzAdmin() || typeof document === 'undefined') return;
 
@@ -387,16 +473,15 @@
         const statusEl = document.getElementById('closedStatus');
         if (!body) return;
 
-        if (!allClosedTickets.length && getTecnicosSource().length > 0) {
+        if (!allClosedTickets.length && (getEjecutadosSource().length > 0 || getTecnicosSource().length > 0)) {
             rebuildClosedTicketsFromSources();
         }
-        if (!closedFiltersInitialized && allClosedTickets.length > 0) {
+        if (!closedFiltersInitialized || !document.getElementById('closedFilterTech')?.querySelector('.multiselect-btn')) {
             initializeClosedFilters(false);
         }
 
         const records = getVisibleClosedTickets();
         records.sort((a, b) => {
-            // En modo normal con orden por defecto, priorizar fecha/hora de cierre
             const valA = closedSortValue(a, currentClosedSortCol);
             const valB = closedSortValue(b, currentClosedSortCol);
             const numA = Number(valA);
@@ -407,7 +492,6 @@
             return cmp * (currentClosedSortDir === 'asc' ? 1 : -1);
         });
 
-        // KPIs
         const total = records.length;
         const closedCount = records.filter(r => String(r.estado || '').toLowerCase().includes('cerrad')).length;
         const restoredCount = records.filter(r => String(r.estado || '').toLowerCase().includes('restaur')).length;
@@ -416,15 +500,13 @@
             ? CerradosService.formatDurationFromSeconds(validDurations.reduce((a, b) => a + b, 0) / validDurations.length)
             : '--';
 
-        const kpiTotal = document.getElementById('closedKpiTotal');
-        const kpiRecent = document.getElementById('closedKpiRecent');
-        const kpiBreakdown = document.getElementById('closedKpiBreakdown');
-        const kpiAvgDur = document.getElementById('closedKpiAvgDuration');
-
-        if (kpiTotal) kpiTotal.textContent = String(total);
-        if (kpiRecent) kpiRecent.textContent = String(recentClosedKeys.size);
-        if (kpiBreakdown) kpiBreakdown.textContent = `${closedCount} / ${restoredCount}`;
-        if (kpiAvgDur) kpiAvgDur.textContent = avgDuration;
+        // Actualizar métricas inline en la cabecera del acordeón
+        const accCount = document.getElementById('closedAccordionCount');
+        const accBreakdown = document.getElementById('closedAccordionBreakdown');
+        if (accCount) accCount.textContent = `${total} cerrado${total === 1 ? '' : 's'}`;
+        if (accBreakdown) {
+            accBreakdown.textContent = `${closedCount} Cerr. · ${restoredCount} Rest. · Prom. ${avgDuration}`;
+        }
 
         if (statusEl) {
             const ts = currentBaseTimestamp || '--';
@@ -458,6 +540,7 @@
             const isNew = recentClosedKeys.has(row.key);
             const st = String(row.estado || '').toLowerCase();
             const stateClass = st.includes('cerrad') ? 'closed-state-pill--cerrado' : (st.includes('restaur') ? 'closed-state-pill--restaurado' : 'closed-state-pill--otro');
+            const fallaMain = row.fallaOms || row.tipo;
             const fallaExtra = row.fallaReal ? `<div class="closed-subtext">Real: ${escapeHtml(row.fallaReal)}</div>` : '';
             const extraLoc = [row.suministro ? `Sum: ${row.suministro}` : '', row.alimentador ? row.alimentador : ''].filter(Boolean).join(' · ');
             const notaText = row.nota ? escapeHtml(row.nota) : '<span style="color:#94a3b8;font-style:italic;">Sin nota registrada</span>';
@@ -465,6 +548,7 @@
             const shortStart = row.inicioDisplay && row.inicioDisplay !== '--'
                 ? row.inicioDisplay.replace(/\/\d{4}\s+/, ' ')
                 : '--';
+            const isOmsOnly = row.source === 'OMS';
 
             return `
                 <tr class="${isNew ? 'closed-row-recent' : ''}">
@@ -486,16 +570,16 @@
                     <td data-label="Quién cerró">
                         <div class="closed-tech-row">
                             <span class="closed-company-tag">${escapeHtml(row.empresa)}</span>
-                            <strong style="color:#0f172a;">${escapeHtml(row.tecnico)}</strong>
+                            <strong style="color:${isOmsOnly ? '#64748b' : '#17213a'};">${escapeHtml(row.tecnico)}</strong>
                         </div>
                         <div class="closed-subtext">${escapeHtml(row.skill)}</div>
                     </td>
                     <td data-label="SED / Zona" class="closed-cell-sed">
-                        <div style="font-weight:700;color:#0f766e;">${escapeHtml(row.sed)} <span style="color:#64748b;font-weight:500;">· ${escapeHtml(row.zona)}</span></div>
+                        <div style="font-weight:700;color:#3c5a9f;">${escapeHtml(row.sed)} <span style="color:#64748b;font-weight:500;">· ${escapeHtml(row.zona)}</span></div>
                         <div class="closed-subtext">${escapeHtml(row.distrito)}${extraLoc ? ` · ${escapeHtml(extraLoc)}` : ''}</div>
                     </td>
                     <td data-label="Falla" class="closed-cell-fault">
-                        <span class="closed-fault-pill">${escapeHtml(row.tipo)}</span>
+                        <span class="closed-fault-pill">${escapeHtml(fallaMain)}</span>
                         ${fallaExtra}
                     </td>
                     <td data-label="Nota declarada" class="closed-note-cell">
@@ -518,6 +602,7 @@
         }
         const rows = records.map(r => ({
             Recien_Cerrado: recentClosedKeys.has(r.key) ? 'SI' : 'NO',
+            Origen: r.source || 'OMS+FSM',
             Fecha: r.dia,
             Hora_Cierre: r.finDisplay,
             Hora_Inicio: r.inicioDisplay,
@@ -532,7 +617,7 @@
             Distrito: r.distrito,
             Suministro: r.suministro,
             Alimentador: r.alimentador,
-            Tipo_Falla: r.tipo,
+            Falla_OMS: r.fallaOms || r.tipo,
             Falla_Real: r.fallaReal,
             Estado: r.estado,
             Nota_Declarada: r.nota
@@ -543,11 +628,7 @@
         }
     }
 
-    /**
-     * Hook llamado cada vez que se carga o recarga SEGUIMIENTO_TECNICOS.
-     * Solo opera para PLUZ (admin).
-     */
-    function onTecnicosRecordsUpdated(records, options = {}) {
+    function onTecnicosRecordsUpdated() {
         if (!isPluzAdmin() || typeof CerradosService === 'undefined') return;
 
         const prevBaseline = readStoredBaseline();
@@ -560,7 +641,6 @@
 
         if (diff.hasUpdate) {
             diff.newKeys.forEach(k => recentClosedKeys.add(k));
-            lastPopupUpdateInfo = diff;
             writeStoredBaseline(tickets, baseTimestamp);
             updateClosedNavBadges();
             showClosedTicketsPopup(diff);
@@ -575,24 +655,20 @@
             initializeClosedFilters(true);
         }
 
-        const isViewingClosed = typeof document !== 'undefined' && document.body?.dataset?.primaryView === 'closedTracking';
-        if (isViewingClosed) {
+        const isViewingBalance = typeof document !== 'undefined' && document.body?.dataset?.primaryView === 'productivity';
+        if (isViewingBalance) {
             renderSeguimientoCerrados();
         }
     }
 
-    /**
-     * Hook ligero cuando BASE_EJECUTADOS termina de cargar en segundo plano
-     * para complementar Suministro / Alimentador / Falla Real en la tabla si ya hay datos.
-     */
     function onEjecutadosRecordsUpdatedForCerrados() {
-        if (!isPluzAdmin() || !allClosedTickets.length) return;
+        if (!isPluzAdmin() || typeof CerradosService === 'undefined') return;
         rebuildClosedTicketsFromSources();
         if (closedFiltersInitialized) {
             refreshClosedFilterOptions();
         }
-        const isViewingClosed = typeof document !== 'undefined' && document.body?.dataset?.primaryView === 'closedTracking';
-        if (isViewingClosed) {
+        const isViewingBalance = typeof document !== 'undefined' && document.body?.dataset?.primaryView === 'productivity';
+        if (isViewingBalance) {
             renderSeguimientoCerrados();
         }
     }
@@ -649,17 +725,11 @@
         }
     }
 
-    if (typeof document !== 'undefined') {
-        if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', bindClosedViewEvents);
-        } else {
-            bindClosedViewEvents();
-        }
-    }
-
     if (typeof window !== 'undefined') {
         window.onTecnicosRecordsUpdated = onTecnicosRecordsUpdated;
         window.onEjecutadosRecordsUpdatedForCerrados = onEjecutadosRecordsUpdatedForCerrados;
+        window.syncCerradosFromBalance = syncCerradosFromBalance;
+        window.bindClosedViewEvents = bindClosedViewEvents;
         window.renderSeguimientoCerrados = renderSeguimientoCerrados;
         window.setClosedOnlyRecentMode = setClosedOnlyRecentMode;
         window.markRecentClosedAsReviewed = markRecentClosedAsReviewed;

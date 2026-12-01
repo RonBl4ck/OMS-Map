@@ -391,12 +391,6 @@ function updateUserBadge() {
     if (tabLlamadas) tabLlamadas.style.display = isAdmin ? '' : 'none';
     const tabHistorialPluz = document.getElementById('tabHistorialPluz');
     if (tabHistorialPluz) tabHistorialPluz.style.display = isAdmin ? '' : 'none';
-    const tabCerrados = document.getElementById('tabCerrados');
-    if (tabCerrados) tabCerrados.style.display = isAdmin ? '' : 'none';
-    const btnSubnavCerradosFromHist = document.getElementById('btnSubnavCerradosFromHist');
-    if (btnSubnavCerradosFromHist) btnSubnavCerradosFromHist.style.display = isAdmin ? '' : 'none';
-    const btnSubnavHistFromCerrados = document.getElementById('btnSubnavHistFromCerrados');
-    if (btnSubnavHistFromCerrados) btnSubnavHistFromCerrados.style.display = isAdmin ? '' : 'none';
     const tabSeguimientoDia = document.getElementById('tabSeguimientoDia');
     if (tabSeguimientoDia) tabSeguimientoDia.style.display = '';
     const btnSubnavCallsFromSeg = document.getElementById('btnSubnavCallsFromSeg');
@@ -820,6 +814,9 @@ async function loadData() {
                     }
                     if (typeof window !== 'undefined' && typeof window.onEjecutadosRecordsUpdatedForCerrados === 'function') {
                         window.onEjecutadosRecordsUpdatedForCerrados();
+                    }
+                    if (typeof window !== 'undefined' && typeof window.onEjecutadosRecordsUpdatedForTecnicos === 'function') {
+                        window.onEjecutadosRecordsUpdatedForTecnicos();
                     }
                 },
                 error: function(err) {

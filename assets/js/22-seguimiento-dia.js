@@ -14,27 +14,27 @@
 (function (global) {
     'use strict';
 
-    // Paleta de colores oficial intencional
+    // Paleta oficial PLUZ (DESIGN.md - Official Palette Rule)
     const PALETTE = {
-        ingresos: '#3B82F6',           // Azul sobrio
-        ingresosAlpha: 'rgba(59, 130, 246, 0.85)',
-        ingresosLight: 'rgba(59, 130, 246, 0.12)',
-        cierres: '#10B981',            // Verde esmeralda
-        cierresAlpha: 'rgba(16, 185, 129, 0.85)',
-        cierresLight: 'rgba(16, 185, 129, 0.12)',
-        cierresBosque: '#059669',       // Verde bosque para backlog
-        backlog: '#F59E0B',            // Ámbar
-        backlogAlpha: 'rgba(245, 158, 11, 0.85)',
-        backlogLight: 'rgba(245, 158, 11, 0.12)',
-        critico: '#EF4444',            // Rojo coral
-        criticoAlpha: 'rgba(239, 68, 68, 0.85)',
-        criticoLight: 'rgba(239, 68, 68, 0.12)',
-        waterfallInicial: '#64748B',    // Gris azulado
-        waterfallFinal: '#1E293B',      // Azul pizarra
+        ingresos: '#3c5a9f',            // Azul PLUZ (--pluz-blue)
+        ingresosAlpha: 'rgba(60, 90, 159, 0.88)',
+        ingresosLight: '#edf2fa',       // --pluz-blue-subtle
+        cierres: '#6cab5e',             // Verde PLUZ (--pluz-green)
+        cierresAlpha: 'rgba(108, 171, 94, 0.88)',
+        cierresLight: '#eef7ec',        // --pluz-green-subtle
+        cierresBosque: '#4e8a42',       // Verde profundo para backlog
+        backlog: '#d97706',             // Ámbar operativo (--plazo-warning)
+        backlogAlpha: 'rgba(217, 119, 6, 0.88)',
+        backlogLight: '#fef3c7',        // --plazo-warning-subtle
+        critico: '#e63946',             // Rojo PLUZ (--plazo-overdue)
+        criticoAlpha: 'rgba(230, 57, 70, 0.88)',
+        criticoLight: '#fdecee',        // --plazo-overdue-subtle
+        waterfallInicial: '#64748b',    // Neutro secundario
+        waterfallFinal: '#111c38',      // Azul oscuro PLUZ (--pluz-dark)
         cardBg: '#ffffff',
-        border: 'rgba(226, 232, 240, 0.8)',
-        textMain: '#0f172a',
-        textMuted: '#64748b'
+        border: '#dfe5ef',              // --border-default
+        textMain: '#17213a',            // --ink-primary
+        textMuted: '#64748b'            // --ink-muted
     };
 
     // Estado interno del componente
@@ -42,14 +42,22 @@
         selectedDate: '7D',            // Por defecto: '7D' (Vista General 7 Días)
         selectedContractor: 'ALL',
         selectedWorkType: 'ALL',
-        selectedFalla: 'ALL',
-        selectedFallaReal: 'ALL',
+        selectedFallas: [],            // Multi-select Falla (OMS): [] = Todas
+        selectedFallasReales: [],      // Multi-select Falla Real: [] = Todas
         startHour: 0,
         endHour: 24,
         searchQuery7D: '',
         recurrenceTab: 'SEDS',         // 'SEDS' o 'SUMINISTROS'
         limit7D: 20,
         expanded7D: false,
+        closedAccordionOpen: true,     // Acordeón Cerrados abierto por defecto (admin PLUZ)
+        recurrenceAccordionOpen: null, // null -> auto (cerrado para admin, abierto para contratistas)
+        shellMounted: false,
+        shellIsAdmin: null,
+        fallaControl: null,
+        fallaRealControl: null,
+        lastFallasSignature: '',
+        lastFallasRealesSignature: '',
         containerEl: null,
         charts: {
             chartA: null,              // Gráfico Principal (Evolución 7D o Balance Horario)
@@ -127,61 +135,66 @@
             }
 
             .segdia-time-select:focus {
-                border-color: #3b82f6;
-                box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.25);
+                border-color: var(--pluz-blue, #3c5a9f);
+                box-shadow: 0 0 0 3px rgba(60, 90, 159, 0.16);
                 background-color: #ffffff;
             }
 
             .segdia-btn-now {
                 appearance: none;
-                border: none;
+                border: 1px solid var(--border-default, #dfe5ef);
                 outline: none;
-                background: #2563eb;
-                color: #ffffff;
+                background: var(--surface-subtle, #f1f5f9);
+                color: var(--pluz-blue, #3c5a9f);
                 font-size: 12px;
                 font-weight: 700;
-                padding: 6px 14px;
-                border-radius: 8px;
+                padding: 5px 11px;
+                border-radius: 6px;
                 cursor: pointer;
                 display: inline-flex;
                 align-items: center;
                 gap: 5px;
-                transition: background-color 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
-                box-shadow: 0 1px 2px rgba(37, 99, 235, 0.2);
+                transition: transform 140ms var(--ease-spring), background-color 140ms ease, border-color 140ms ease, color 140ms ease;
                 user-select: none;
             }
 
             .segdia-btn-now:hover {
-                background: #1d4ed8;
-                box-shadow: 0 2px 4px rgba(37, 99, 235, 0.3);
+                background: var(--pluz-blue-subtle, #edf2fa);
+                border-color: var(--pluz-blue, #3c5a9f);
             }
 
             .segdia-btn-now:active {
                 transform: scale(0.97);
             }
 
+            .segdia-btn-now.is-active {
+                background: var(--pluz-blue, #3c5a9f);
+                color: #ffffff;
+                border-color: var(--pluz-blue, #3c5a9f);
+            }
+
             .segdia-btn-24h {
                 appearance: none;
                 outline: none;
                 background: #ffffff;
-                border: 1px solid #cbd5e1;
-                color: #334155;
+                border: 1px solid var(--border-default, #dfe5ef);
+                color: #475569;
                 font-size: 12px;
                 font-weight: 700;
-                padding: 5px 12px;
-                border-radius: 8px;
+                padding: 5px 10px;
+                border-radius: 6px;
                 cursor: pointer;
                 display: inline-flex;
                 align-items: center;
                 gap: 4px;
-                transition: all 0.15s ease;
+                transition: transform 140ms var(--ease-spring), background-color 140ms ease, border-color 140ms ease, color 140ms ease;
                 user-select: none;
             }
 
             .segdia-btn-24h:hover {
-                background: #f1f5f9;
-                color: #0f172a;
-                border-color: #94a3b8;
+                background: var(--surface-subtle, #f1f5f9);
+                color: var(--ink-primary, #17213a);
+                border-color: #cbd5e1;
             }
 
             .segdia-btn-24h:active {
@@ -197,44 +210,20 @@
                 letter-spacing: -0.02em;
             }
 
-            /* Barra superior de herramientas y filtros */
+            /* Barra superior sticky de herramientas y filtros (Flat-by-default + Quiet Filter Rule) */
             .segdia-toolbar {
+                position: sticky;
+                top: 0;
+                z-index: 15;
                 display: flex;
                 flex-wrap: wrap;
                 align-items: center;
                 justify-content: space-between;
-                gap: 12px;
-                background: #ffffff;
-                border: 1px solid ${PALETTE.border};
-                border-radius: 12px;
-                padding: 12px 16px;
-                box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
-            }
-
-            .segdia-title-group {
-                display: flex;
-                align-items: center;
-                gap: 10px;
-            }
-
-            .segdia-title-group h2 {
-                margin: 0;
-                font-size: 16px;
-                font-weight: 700;
-                color: #0f172a;
-                letter-spacing: -0.01em;
-            }
-
-            .segdia-tag-badge {
-                display: inline-flex;
-                align-items: center;
-                gap: 5px;
-                font-size: 11px;
-                font-weight: 600;
-                padding: 2px 8px;
-                border-radius: 6px;
-                background: ${PALETTE.ingresosLight};
-                color: ${PALETTE.ingresos};
+                gap: 10px 12px;
+                background: var(--surface-card, #ffffff);
+                border: 1px solid var(--border-default, #dfe5ef);
+                border-radius: 10px;
+                padding: 10px 14px;
             }
 
             .segdia-filters {
@@ -242,58 +231,147 @@
                 align-items: center;
                 gap: 8px;
                 flex-wrap: wrap;
+                width: 100%;
+            }
+
+            .segdia-filter-group {
+                display: inline-flex;
+                align-items: center;
+                gap: 6px;
             }
 
             .segdia-filter-label {
-                font-size: 12px;
-                font-weight: 600;
-                color: ${PALETTE.textMuted};
-                margin-right: 2px;
+                font-size: 11px;
+                font-weight: 700;
+                text-transform: uppercase;
+                letter-spacing: 0.04em;
+                color: var(--ink-muted, #64748b);
+                white-space: nowrap;
             }
 
             .segdia-select,
             .segdia-input {
                 appearance: none;
-                background: #f8fafc;
-                border: 1px solid #cbd5e1;
-                border-radius: 8px;
-                padding: 6px 12px;
+                background: var(--surface-subtle, #f1f5f9);
+                border: 1px solid var(--border-default, #dfe5ef);
+                border-radius: 6px;
+                padding: 6px 10px;
                 font-size: 12px;
-                font-weight: 500;
-                color: #0f172a;
+                font-weight: 600;
+                color: var(--ink-primary, #17213a);
                 outline: none;
-                transition: border-color var(--anim-fast), background-color var(--anim-fast), box-shadow var(--anim-fast);
+                transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+            }
+
+            .segdia-select:hover,
+            .segdia-input:hover {
+                border-color: #cbd5e1;
+                background: #ffffff;
             }
 
             .segdia-select:focus,
             .segdia-input:focus {
-                border-color: ${PALETTE.ingresos};
+                border-color: var(--pluz-blue, #3c5a9f);
                 background: #ffffff;
-                box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+                box-shadow: 0 0 0 3px rgba(60, 90, 159, 0.14);
+            }
+
+            /* Multi-select integrado en barra global (Quiet Filter Rule + Origin-aware popover) */
+            .segdia-multiselect-wrap {
+                min-width: 168px;
+                max-width: 240px;
+            }
+
+            .segdia-multiselect-wrap .custom-multiselect {
+                width: 100%;
+            }
+
+            .segdia-multiselect-wrap .multiselect-btn {
+                height: 31px;
+                padding: 5px 24px 5px 10px;
+                font-size: 12px;
+                font-weight: 600;
+                background: var(--surface-subtle, #f1f5f9);
+                border: 1px solid var(--border-default, #dfe5ef);
+                border-radius: 6px;
+                color: var(--ink-primary, #17213a);
+                transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease, transform 140ms var(--ease-spring);
+            }
+
+            .segdia-multiselect-wrap .multiselect-btn:hover {
+                background: #ffffff;
+                border-color: #cbd5e1;
+            }
+
+            .segdia-multiselect-wrap .multiselect-btn:active {
+                transform: scale(0.98);
+            }
+
+            .segdia-multiselect-wrap.is-filtered .multiselect-btn {
+                background: var(--pluz-blue-subtle, #edf2fa);
+                border-color: var(--pluz-blue, #3c5a9f);
+                color: var(--pluz-blue, #3c5a9f);
+            }
+
+            .segdia-multiselect-wrap .multiselect-dropdown-menu {
+                transform-origin: top left;
+                border-radius: 10px;
+                border: 1px solid var(--border-default, #dfe5ef);
+                box-shadow: 0 8px 24px rgba(17, 28, 56, 0.14);
+                animation: segdiaPopoverIn 160ms var(--ease-spring);
+            }
+
+            @keyframes segdiaPopoverIn {
+                from { opacity: 0; transform: scale(0.96) translateY(-2px); }
+                to { opacity: 1; transform: scale(1) translateY(0); }
+            }
+
+            .segdia-btn-reset-global {
+                appearance: none;
+                background: #ffffff;
+                border: 1px solid var(--border-default, #dfe5ef);
+                color: #475569;
+                font-size: 11.5px;
+                font-weight: 600;
+                padding: 5px 10px;
+                border-radius: 6px;
+                cursor: pointer;
+                margin-left: auto;
+                transition: transform 140ms var(--ease-spring), background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+            }
+
+            .segdia-btn-reset-global:hover {
+                background: var(--plazo-overdue-subtle, #fdecee);
+                border-color: var(--plazo-overdue, #e63946);
+                color: var(--plazo-overdue, #e63946);
+            }
+
+            .segdia-btn-reset-global:active {
+                transform: scale(0.97);
             }
 
             .segdia-btn {
                 appearance: none;
-                border: none;
+                border: 1px solid var(--border-default, #dfe5ef);
                 outline: none;
-                background: #f1f5f9;
-                color: #334155;
+                background: var(--surface-subtle, #f1f5f9);
+                color: var(--ink-primary, #17213a);
                 font-size: 12px;
                 font-weight: 600;
-                padding: 7px 14px;
-                border-radius: 8px;
+                padding: 6px 12px;
+                border-radius: 6px;
                 cursor: pointer;
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
                 gap: 6px;
-                transition: transform var(--anim-fast), background-color var(--anim-fast), color var(--anim-fast), box-shadow var(--anim-fast);
+                transition: transform 140ms var(--ease-spring), background-color 140ms ease, color 140ms ease, border-color 140ms ease;
                 user-select: none;
             }
 
             .segdia-btn:hover {
                 background: #e2e8f0;
-                color: #0f172a;
+                border-color: #cbd5e1;
             }
 
             .segdia-btn:active {
@@ -301,12 +379,14 @@
             }
 
             .segdia-btn-primary {
-                background: ${PALETTE.ingresos};
+                background: var(--pluz-blue, #3c5a9f);
+                border-color: var(--pluz-blue, #3c5a9f);
                 color: #ffffff;
             }
 
             .segdia-btn-primary:hover {
-                background: #2563eb;
+                background: var(--pluz-blue-hover, #2e4885);
+                border-color: var(--pluz-blue-hover, #2e4885);
                 color: #ffffff;
             }
 
@@ -316,29 +396,10 @@
                 border-radius: 6px;
             }
 
-            .segdia-btn-now {
-                background: #eff6ff;
-                color: #1d4ed8;
-                border: 1px solid #bfdbfe;
-                font-weight: 700;
-            }
-
-            .segdia-btn-now:hover {
-                background: #dbeafe;
-                color: #1e40af;
-            }
-
-            .segdia-btn-now.is-active {
-                background: #2563eb;
-                color: #ffffff;
-                border-color: #1d4ed8;
-                box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.2);
-            }
-
             /* Botón Icono Compacto */
             .segdia-btn-icon {
                 appearance: none;
-                border: 1px solid #e2e8f0;
+                border: 1px solid var(--border-default, #dfe5ef);
                 outline: none;
                 background: #ffffff;
                 color: #334155;
@@ -349,20 +410,20 @@
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
-                transition: transform var(--anim-fast), background-color var(--anim-fast), border-color var(--anim-fast);
+                transition: transform 140ms var(--ease-spring), background-color 140ms ease, border-color 140ms ease;
             }
 
             .segdia-btn-icon:hover {
-                background: #f8fafc;
+                background: var(--surface-subtle, #f1f5f9);
                 border-color: #cbd5e1;
-                color: #0f172a;
+                color: var(--ink-primary, #17213a);
             }
 
             .segdia-btn-icon:active {
-                transform: scale(0.94);
+                transform: scale(0.95);
             }
 
-            /* Bento Grid de Tarjetas KPI */
+            /* Bento Grid de Tarjetas KPI (Flat-by-Default Rule, sin barra lateral decorativa) */
             .segdia-bento-kpis {
                 display: grid;
                 grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
@@ -370,65 +431,52 @@
             }
 
             .segdia-kpi-card {
-                background: #ffffff;
-                border: 1px solid ${PALETTE.border};
-                border-radius: 12px;
+                background: var(--surface-card, #ffffff);
+                border: 1px solid var(--border-default, #dfe5ef);
+                border-radius: 10px;
                 padding: 14px 16px;
                 display: flex;
                 flex-direction: column;
                 justify-content: space-between;
-                position: relative;
-                overflow: hidden;
-                box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
-                transition: transform var(--anim-fast), box-shadow var(--anim-fast), border-color var(--anim-fast);
+                transition: border-color 150ms ease;
             }
 
             .segdia-kpi-card:hover {
                 border-color: #cbd5e1;
-                box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
-                transform: translateY(-1px);
             }
-
-            .segdia-kpi-card::before {
-                content: "";
-                position: absolute;
-                top: 0;
-                left: 0;
-                bottom: 0;
-                width: 4px;
-                border-radius: 12px 0 0 12px;
-            }
-
-            .segdia-kpi-card.is-ingresos::before { background: ${PALETTE.ingresos}; }
-            .segdia-kpi-card.is-cierres::before { background: ${PALETTE.cierres}; }
-            .segdia-kpi-card.is-balance::before { background: ${PALETTE.backlog}; }
-            .segdia-kpi-card.is-ttr::before { background: #8B5CF6; }
 
             .segdia-kpi-head {
                 display: flex;
                 align-items: center;
                 justify-content: space-between;
-                margin-bottom: 8px;
+                margin-bottom: 6px;
             }
 
             .segdia-kpi-label {
-                font-size: 11.5px;
-                font-weight: 600;
+                font-size: 11px;
+                font-weight: 700;
                 text-transform: uppercase;
                 letter-spacing: 0.04em;
-                color: ${PALETTE.textMuted};
+                color: var(--ink-muted, #64748b);
             }
 
-            .segdia-kpi-icon {
-                font-size: 15px;
-                opacity: 0.85;
+            .segdia-kpi-dot {
+                width: 8px;
+                height: 8px;
+                border-radius: 9999px;
+                flex-shrink: 0;
             }
+
+            .segdia-kpi-card.is-ingresos .segdia-kpi-dot { background: var(--pluz-blue, #3c5a9f); }
+            .segdia-kpi-card.is-cierres .segdia-kpi-dot { background: var(--pluz-green, #6cab5e); }
+            .segdia-kpi-card.is-balance .segdia-kpi-dot { background: var(--plazo-warning, #d97706); }
+            .segdia-kpi-card.is-ttr .segdia-kpi-dot { background: var(--pluz-dark, #111c38); }
 
             .segdia-kpi-val {
                 font-size: 26px;
-                font-weight: 700;
+                font-weight: 800;
                 line-height: 1.1;
-                color: #0f172a;
+                color: var(--ink-primary, #17213a);
             }
 
             .segdia-kpi-sub {
@@ -440,6 +488,157 @@
                 font-weight: 500;
                 color: ${PALETTE.textMuted};
                 flex-wrap: wrap;
+            }
+
+            /* Acordeones desplegables (Emil Kowalski: CSS Grid 0fr -> 1fr, 200ms ease-out) */
+            .segdia-accordion {
+                background: var(--surface-card, #ffffff);
+                border: 1px solid var(--border-default, #dfe5ef);
+                border-radius: 10px;
+                overflow: hidden;
+            }
+
+            .segdia-accordion-trigger {
+                width: 100%;
+                appearance: none;
+                border: none;
+                background: transparent;
+                padding: 13px 16px;
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 12px;
+                cursor: pointer;
+                text-align: left;
+                color: var(--ink-primary, #17213a);
+                transition: background-color 140ms ease;
+            }
+
+            .segdia-accordion-trigger:hover {
+                background: var(--surface-canvas, #f8f9fa);
+            }
+
+            .segdia-accordion-left {
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                flex-wrap: wrap;
+                min-width: 0;
+            }
+
+            .segdia-accordion-chevron {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                width: 22px;
+                height: 22px;
+                border-radius: 6px;
+                background: var(--surface-subtle, #f1f5f9);
+                color: var(--ink-secondary, #475569);
+                flex-shrink: 0;
+                transition: transform 180ms var(--ease-spring), background-color 140ms ease, color 140ms ease;
+            }
+
+            .segdia-accordion.is-open .segdia-accordion-chevron {
+                transform: rotate(90deg);
+                background: var(--pluz-blue-subtle, #edf2fa);
+                color: var(--pluz-blue, #3c5a9f);
+            }
+
+            .segdia-accordion-title {
+                margin: 0;
+                font-size: 14.5px;
+                font-weight: 700;
+                color: var(--ink-primary, #17213a);
+                letter-spacing: -0.01em;
+            }
+
+            .segdia-accordion-meta {
+                display: inline-flex;
+                align-items: center;
+                gap: 6px;
+                flex-wrap: wrap;
+                font-size: 11.5px;
+                font-weight: 600;
+                color: var(--ink-muted, #64748b);
+                font-variant-numeric: tabular-nums;
+            }
+
+            .segdia-accordion-count {
+                display: inline-flex;
+                align-items: center;
+                padding: 2px 8px;
+                border-radius: 9999px;
+                background: var(--pluz-blue-subtle, #edf2fa);
+                color: var(--pluz-blue, #3c5a9f);
+                font-size: 11.5px;
+                font-weight: 700;
+                font-variant-numeric: tabular-nums;
+            }
+
+            .segdia-accordion-count.is-green {
+                background: var(--pluz-green-subtle, #eef7ec);
+                color: #2f6b25;
+            }
+
+            .segdia-accordion-scope {
+                font-size: 11px;
+                font-weight: 600;
+                color: var(--ink-muted, #64748b);
+                background: var(--surface-subtle, #f1f5f9);
+                padding: 2px 8px;
+                border-radius: 6px;
+            }
+
+            .segdia-accordion-panel {
+                display: grid;
+                grid-template-rows: 0fr;
+                opacity: 0;
+                transition: grid-template-rows 200ms var(--ease-spring), opacity 180ms ease;
+            }
+
+            .segdia-accordion.is-open .segdia-accordion-panel {
+                grid-template-rows: 1fr;
+                opacity: 1;
+            }
+
+            .segdia-accordion-inner {
+                overflow: hidden;
+            }
+
+            .segdia-accordion-content {
+                padding: 0 16px 16px;
+                border-top: 1px solid var(--border-default, #dfe5ef);
+                display: flex;
+                flex-direction: column;
+                gap: 12px;
+            }
+
+            .segdia-closed-subbar {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 8px;
+                padding-top: 12px;
+            }
+
+            .segdia-closed-subbar .segdia-closed-ms {
+                min-width: 145px;
+                flex: 0 1 170px;
+            }
+
+            .segdia-closed-subbar .segdia-closed-search {
+                flex: 1 1 220px;
+                min-width: 200px;
+            }
+
+            @media (prefers-reduced-motion: reduce) {
+                .segdia-accordion-panel,
+                .segdia-accordion-chevron,
+                .segdia-multiselect-wrap .multiselect-dropdown-menu {
+                    transition: none !important;
+                    animation: none !important;
+                }
             }
 
             .segdia-pill {
@@ -2661,6 +2860,412 @@
             .replace(/'/g, '&#39;');
     }
 
+    const CHEVRON_SVG = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6 3.5L10.5 8L6 12.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+    /**
+     * Evalúa si un registro cumple los filtros multi-selección de Falla (OMS) y Falla Real.
+     */
+    function matchesFallaFilters(r) {
+        if (Array.isArray(state.selectedFallas) && state.selectedFallas.length > 0) {
+            const f = normalizeFaultCategory(extractFallaFromRow(r));
+            const matched = state.selectedFallas.some(sel => {
+                const normSel = normalizeFaultCategory(sel);
+                return f === normSel || (normSel && f.includes(normSel));
+            });
+            if (!matched) return false;
+        }
+        if (Array.isArray(state.selectedFallasReales) && state.selectedFallasReales.length > 0) {
+            const fr = normalizeFaultCategory(extractFallaRealFromRow(r));
+            const matched = state.selectedFallasReales.some(sel => {
+                const normSel = normalizeFaultCategory(sel);
+                return fr === normSel || (normSel && fr.includes(normSel));
+            });
+            if (!matched) return false;
+        }
+        return true;
+    }
+
+    /**
+     * Retorna el contexto global de filtros activos para sincronizar Seguimiento de Cerrados.
+     */
+    function getBalanceGlobalFilters(availableDays = []) {
+        return {
+            selectedDate: state.selectedDate,
+            selectedContractor: state.selectedContractor,
+            selectedFallas: [...state.selectedFallas],
+            selectedFallasReales: [...state.selectedFallasReales],
+            startHour: state.startHour,
+            endHour: state.endHour,
+            availableDays: Array.isArray(availableDays) ? [...availableDays] : []
+        };
+    }
+
+    function hasActiveGlobalFilters(isAdmin) {
+        return state.selectedDate !== '7D'
+            || (isAdmin && state.selectedContractor !== 'ALL')
+            || state.selectedFallas.length > 0
+            || state.selectedFallasReales.length > 0
+            || state.startHour !== 0
+            || state.endHour !== 24;
+    }
+
+    function setAccordionState(accordionEl, isOpen) {
+        if (!accordionEl) return;
+        accordionEl.classList.toggle('is-open', Boolean(isOpen));
+        const trigger = accordionEl.querySelector('.segdia-accordion-trigger');
+        if (trigger) trigger.setAttribute('aria-expanded', String(Boolean(isOpen)));
+    }
+
+    /**
+     * Monta una sola vez la estructura persistente de Balance Diario:
+     * 1) Barra global sticky (multi-selects persistentes que no se destruyen al marcar checkboxes)
+     * 2) KPIs + Gráficos (#segdiaMetricsMount)
+     * 3) Acordeón 1 (Admin PLUZ): Seguimiento de Cerrados (#segdiaCerradosAccordion)
+     * 4) Acordeón 2: Monitor de Recurrencia 7D (#segdiaRecurrenceAccordion)
+     */
+    function ensureShell(container, isAdmin) {
+        if (state.shellMounted && state.shellIsAdmin === isAdmin && container.querySelector('#segdiaToolbarMount')) {
+            return;
+        }
+
+        if (state.recurrenceAccordionOpen === null) {
+            state.recurrenceAccordionOpen = !isAdmin;
+        }
+
+        const hourStartOpts = Array.from({ length: 24 }, (_, i) => {
+            const hStr = String(i).padStart(2, '0') + ':00';
+            return `<option value="${i}">${hStr}</option>`;
+        }).join('');
+
+        const hourEndOpts = Array.from({ length: 25 }, (_, i) => {
+            const hStr = String(i).padStart(2, '0') + ':00';
+            return `<option value="${i}">${hStr}</option>`;
+        }).join('');
+
+        const cerradosAccordionHtml = isAdmin ? `
+            <section id="segdiaCerradosAccordion" class="segdia-accordion ${state.closedAccordionOpen ? 'is-open' : ''}" aria-label="Seguimiento de Cerrados">
+                <button type="button" id="btnToggleCerradosAccordion" class="segdia-accordion-trigger" aria-expanded="${state.closedAccordionOpen ? 'true' : 'false'}" aria-controls="segdiaCerradosPanel">
+                    <div class="segdia-accordion-left">
+                        <span class="segdia-accordion-chevron">${CHEVRON_SVG}</span>
+                        <h3 class="segdia-accordion-title">Seguimiento de Cerrados</h3>
+                        <span id="closedAccordionCount" class="segdia-accordion-count">0 cerrados</span>
+                        <span id="closedAccordionRecentPill" class="segdia-accordion-count is-green" hidden>0 nuevos</span>
+                        <span id="closedAccordionBreakdown" class="segdia-accordion-meta"></span>
+                    </div>
+                    <div class="segdia-accordion-meta">
+                        <span class="segdia-accordion-scope">OMS + FSM · Solo PLUZ</span>
+                    </div>
+                </button>
+                <div id="segdiaCerradosPanel" class="segdia-accordion-panel">
+                    <div class="segdia-accordion-inner">
+                        <div class="segdia-accordion-content">
+                            <div class="segdia-closed-subbar">
+                                <div id="closedFilterTech" class="segdia-closed-ms tech-control" title="Técnico"></div>
+                                <div id="closedFilterZone" class="segdia-closed-ms tech-control" title="Zona / SET"></div>
+                                <div id="closedFilterState" class="segdia-closed-ms tech-control" title="Estado"></div>
+                                <button type="button" id="btnClosedOnlyRecent" class="closed-recent-chip" aria-pressed="false" title="Filtrar solo los tickets cerrados en la última actualización de la base">
+                                    <span>Recién cerrados</span>
+                                    <span id="closedRecentChipCount" class="closed-recent-chip-count">0</span>
+                                </button>
+                                <button type="button" id="btnClosedMarkReviewed" class="segdia-btn segdia-btn-sm" style="display:none;" title="Limpiar contador de recién cerrados">
+                                    ✓ Marcar revisados
+                                </button>
+                                <input id="inputFilterCerrados" class="segdia-input segdia-closed-search" placeholder="Buscar Ticket, ODM, técnico, SED o nota…" autocomplete="off" aria-label="Buscar en seguimiento de cerrados">
+                                <button type="button" id="btnResetClosedFilters" class="segdia-btn segdia-btn-sm" title="Limpiar filtros locales de cerrados">Limpiar</button>
+                                <button type="button" id="btnExportCerrados" class="segdia-btn segdia-btn-sm" style="background:var(--pluz-green,#6cab5e);border-color:var(--pluz-green,#6cab5e);color:#fff;" title="Exportar cerrados visibles a Excel">
+                                    Exportar Excel
+                                </button>
+                            </div>
+                            <div id="closedStatus" style="font-size:11.5px;color:var(--ink-muted,#64748b);font-variant-numeric:tabular-nums;">Cargando cierres…</div>
+                            <div class="tech-table-scroll" style="overflow:auto;max-height:540px;border:1px solid var(--border-default,#dfe5ef);border-radius:8px;">
+                                <table class="tech-table closed-table" style="width:100%;border-collapse:collapse;font-size:12px;">
+                                    <thead>
+                                        <tr style="background:var(--pluz-dark,#111c38);color:#fff;position:sticky;top:0;z-index:4;">
+                                            <th style="width:128px;" data-closed-sort="fin" data-label="Cierre / Dur." onclick="sortCerradosTable('fin')" title="Ordenar por hora de cierre">Cierre / Dur. <span>▼</span></th>
+                                            <th style="width:158px;" data-closed-sort="ticket" data-label="Ticket / Estado" onclick="sortCerradosTable('ticket')" title="Ordenar por Ticket">Ticket / Estado <span>↕</span></th>
+                                            <th style="width:148px;" data-closed-sort="tecnico" data-label="Quién cerró" onclick="sortCerradosTable('tecnico')" title="Ordenar por Técnico">Quién cerró <span>↕</span></th>
+                                            <th style="width:185px;" data-closed-sort="sed" data-label="SED / Zona" onclick="sortCerradosTable('sed')" title="Ordenar por SED">SED / Zona <span>↕</span></th>
+                                            <th style="width:170px;" data-closed-sort="tipo" data-label="Falla" onclick="sortCerradosTable('tipo')" title="Ordenar por tipo de falla">Falla <span>↕</span></th>
+                                            <th style="min-width:260px;">Nota declarada</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="cerradosTableBody"></tbody>
+                                </table>
+                            </div>
+                            <div id="closedLoadMoreWrap" style="display:none;justify-content:center;">
+                                <button type="button" id="btnClosedLoadMore" class="segdia-btn segdia-btn-primary segdia-btn-sm">Mostrar más</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        ` : '';
+
+        container.innerHTML = `
+            <div class="segdia-root">
+                <div id="segdiaToolbarMount" class="segdia-toolbar">
+                    <div class="segdia-filters">
+                        <div class="segdia-filter-group">
+                            <label class="segdia-filter-label" for="segdiaSelectDate">Periodo</label>
+                            <select id="segdiaSelectDate" class="segdia-select" aria-label="Seleccionar fecha o periodo"></select>
+                        </div>
+
+                        <div id="segdiaContractorGroup" class="segdia-filter-group">
+                            <label class="segdia-filter-label" for="segdiaSelectContractor">Empresa</label>
+                            <select id="segdiaSelectContractor" class="segdia-select" aria-label="Seleccionar contratista"></select>
+                        </div>
+
+                        <div id="segFilterFallaWrap" class="segdia-multiselect-wrap" title="Falla (OMS) — Selección múltiple">
+                            <div id="segFilterFalla"></div>
+                        </div>
+
+                        <div id="segFilterFallaRealWrap" class="segdia-multiselect-wrap" title="Falla Real — Selección múltiple">
+                            <div id="segFilterFallaReal"></div>
+                        </div>
+
+                        <div class="segdia-time-filter">
+                            <label for="segdiaSelectStartHour" class="segdia-range-sublabel">Desde</label>
+                            <select id="segdiaSelectStartHour" class="segdia-time-select" aria-label="Hora de inicio">${hourStartOpts}</select>
+
+                            <label for="segdiaSelectEndHour" class="segdia-range-sublabel">Hasta</label>
+                            <select id="segdiaSelectEndHour" class="segdia-time-select" aria-label="Hora de corte">${hourEndOpts}</select>
+
+                            <button type="button" id="btnSegdiaNow" class="segdia-btn-now" title="Ajustar corte hasta la hora actual">Ahora</button>
+                            <button type="button" id="btnSegdia24h" class="segdia-btn-24h" title="Restablecer jornada completa (24 horas)">24h</button>
+                        </div>
+
+                        <button type="button" id="btnSegdiaResetGlobal" class="segdia-btn-reset-global" style="display:none;" title="Restablecer todos los filtros globales">Limpiar filtros</button>
+                    </div>
+                </div>
+
+                <div id="segdiaMetricsMount"></div>
+
+                ${cerradosAccordionHtml}
+
+                <section id="segdiaRecurrenceAccordion" class="segdia-accordion ${state.recurrenceAccordionOpen ? 'is-open' : ''}" aria-label="Monitor de Recurrencia 7D">
+                    <button type="button" id="btnToggleRecurrenceAccordion" class="segdia-accordion-trigger" aria-expanded="${state.recurrenceAccordionOpen ? 'true' : 'false'}" aria-controls="segdiaRecurrencePanel">
+                        <div class="segdia-accordion-left">
+                            <span class="segdia-accordion-chevron">${CHEVRON_SVG}</span>
+                            <h3 class="segdia-accordion-title">Monitor de Recurrencia 7D</h3>
+                            <span id="recurrenceAccordionCount" class="segdia-accordion-count">0 puntos</span>
+                        </div>
+                        <div class="segdia-accordion-meta">
+                            <span class="segdia-accordion-scope">Ventana móvil 7D · hereda Empresa y Fallas</span>
+                        </div>
+                    </button>
+                    <div id="segdiaRecurrencePanel" class="segdia-accordion-panel">
+                        <div class="segdia-accordion-inner">
+                            <div id="segdiaRecurrenceBodyMount" class="segdia-accordion-content"></div>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        `;
+
+        state.shellMounted = true;
+        state.shellIsAdmin = isAdmin;
+        state.fallaControl = null;
+        state.fallaRealControl = null;
+        state.lastFallasSignature = '';
+        state.lastFallasRealesSignature = '';
+
+        attachPersistentToolbarListeners();
+
+        if (isAdmin && typeof window.bindClosedViewEvents === 'function') {
+            window.bindClosedViewEvents();
+        }
+    }
+
+    function attachPersistentToolbarListeners() {
+        const dateSelect = document.getElementById('segdiaSelectDate');
+        if (dateSelect) {
+            dateSelect.addEventListener('change', (e) => {
+                state.selectedDate = e.target.value;
+                render();
+            });
+        }
+
+        const contractorSelect = document.getElementById('segdiaSelectContractor');
+        if (contractorSelect) {
+            contractorSelect.addEventListener('change', (e) => {
+                state.selectedContractor = e.target.value;
+                render();
+            });
+        }
+
+        const selectStartHour = document.getElementById('segdiaSelectStartHour');
+        const selectEndHour = document.getElementById('segdiaSelectEndHour');
+
+        if (selectStartHour) {
+            selectStartHour.addEventListener('change', (e) => {
+                const val = parseInt(e.target.value, 10) || 0;
+                state.startHour = val;
+                if (state.startHour > state.endHour) state.endHour = state.startHour;
+                render();
+            });
+        }
+
+        if (selectEndHour) {
+            selectEndHour.addEventListener('change', (e) => {
+                const val = parseInt(e.target.value, 10);
+                state.endHour = isNaN(val) ? 24 : val;
+                if (state.endHour < state.startHour) state.startHour = state.endHour;
+                render();
+            });
+        }
+
+        const btnNow = document.getElementById('btnSegdiaNow');
+        if (btnNow) {
+            btnNow.addEventListener('click', () => {
+                const nowHour = new Date().getHours();
+                state.endHour = Math.min(24, Math.max(0, nowHour));
+                if (state.startHour > state.endHour) state.startHour = 0;
+                render();
+            });
+        }
+
+        const btn24h = document.getElementById('btnSegdia24h');
+        if (btn24h) {
+            btn24h.addEventListener('click', () => {
+                state.startHour = 0;
+                state.endHour = 24;
+                render();
+            });
+        }
+
+        const btnResetGlobal = document.getElementById('btnSegdiaResetGlobal');
+        if (btnResetGlobal) {
+            btnResetGlobal.addEventListener('click', () => {
+                const isAdmin = (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('oms_user_role') : null) === 'admin';
+                state.selectedDate = '7D';
+                if (isAdmin) state.selectedContractor = 'ALL';
+                state.selectedFallas = [];
+                state.selectedFallasReales = [];
+                state.startHour = 0;
+                state.endHour = 24;
+                state.fallaControl?.reset?.();
+                state.fallaRealControl?.reset?.();
+                render();
+            });
+        }
+
+        const btnToggleClosed = document.getElementById('btnToggleCerradosAccordion');
+        if (btnToggleClosed) {
+            btnToggleClosed.addEventListener('click', () => {
+                state.closedAccordionOpen = !state.closedAccordionOpen;
+                setAccordionState(document.getElementById('segdiaCerradosAccordion'), state.closedAccordionOpen);
+            });
+        }
+
+        const btnToggleRecurrence = document.getElementById('btnToggleRecurrenceAccordion');
+        if (btnToggleRecurrence) {
+            btnToggleRecurrence.addEventListener('click', () => {
+                state.recurrenceAccordionOpen = !state.recurrenceAccordionOpen;
+                setAccordionState(document.getElementById('segdiaRecurrenceAccordion'), state.recurrenceAccordionOpen);
+            });
+        }
+    }
+
+    function syncToolbarControls(isAdmin, availableDays, contractors, fallasList, fallasRealesList) {
+        const dateSelect = document.getElementById('segdiaSelectDate');
+        if (dateSelect) {
+            const desiredHtml = `<option value="7D">Últimos 7 Días</option>`
+                + availableDays.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join('');
+            if (dateSelect.dataset.sig !== availableDays.join('|')) {
+                dateSelect.innerHTML = desiredHtml;
+                dateSelect.dataset.sig = availableDays.join('|');
+            }
+            dateSelect.value = state.selectedDate;
+        }
+
+        const contractorGroup = document.getElementById('segdiaContractorGroup');
+        const contractorSelect = document.getElementById('segdiaSelectContractor');
+        if (contractorGroup && contractorSelect) {
+            const showContractor = isAdmin || contractors.length > 1;
+            contractorGroup.style.display = showContractor ? 'inline-flex' : 'none';
+            if (showContractor) {
+                const sig = contractors.join('|');
+                if (contractorSelect.dataset.sig !== sig) {
+                    contractorSelect.innerHTML = `<option value="ALL">Todas las empresas</option>`
+                        + contractors.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+                    contractorSelect.dataset.sig = sig;
+                }
+                contractorSelect.value = state.selectedContractor;
+            }
+        }
+
+        // Multi-select Falla (OMS) — se monta una vez y solo actualiza opciones si cambian
+        const fallasSig = fallasList.join('|');
+        if (typeof initMultiSelect === 'function') {
+            if (!state.fallaControl) {
+                state.fallaControl = initMultiSelect(
+                    'segFilterFalla',
+                    'Falla OMS',
+                    fallasList,
+                    () => {
+                        state.selectedFallas = state.fallaControl?.isAllSelected()
+                            ? []
+                            : (state.fallaControl?.getSelected() || []);
+                        render();
+                    },
+                    v => v,
+                    { searchable: true, searchPlaceholder: 'Buscar falla OMS…' }
+                );
+                state.lastFallasSignature = fallasSig;
+                if (state.selectedFallas.length > 0) {
+                    state.fallaControl?.setSelected(state.selectedFallas, false);
+                }
+            } else if (state.lastFallasSignature !== fallasSig) {
+                state.fallaControl.setOptions(fallasList);
+                state.lastFallasSignature = fallasSig;
+            }
+        }
+
+        // Multi-select Falla Real
+        const fallasRealesSig = fallasRealesList.join('|');
+        if (typeof initMultiSelect === 'function') {
+            if (!state.fallaRealControl) {
+                state.fallaRealControl = initMultiSelect(
+                    'segFilterFallaReal',
+                    'Falla Real',
+                    fallasRealesList,
+                    () => {
+                        state.selectedFallasReales = state.fallaRealControl?.isAllSelected()
+                            ? []
+                            : (state.fallaRealControl?.getSelected() || []);
+                        render();
+                    },
+                    v => v,
+                    { searchable: true, searchPlaceholder: 'Buscar falla real…' }
+                );
+                state.lastFallasRealesSignature = fallasRealesSig;
+                if (state.selectedFallasReales.length > 0) {
+                    state.fallaRealControl?.setSelected(state.selectedFallasReales, false);
+                }
+            } else if (state.lastFallasRealesSignature !== fallasRealesSig) {
+                state.fallaRealControl.setOptions(fallasRealesList);
+                state.lastFallasRealesSignature = fallasRealesSig;
+            }
+        }
+
+        // Quiet Filter Rule: iluminar solo cuando hay filtro activo
+        document.getElementById('segFilterFallaWrap')?.classList.toggle('is-filtered', state.selectedFallas.length > 0);
+        document.getElementById('segFilterFallaRealWrap')?.classList.toggle('is-filtered', state.selectedFallasReales.length > 0);
+
+        const selectStartHour = document.getElementById('segdiaSelectStartHour');
+        const selectEndHour = document.getElementById('segdiaSelectEndHour');
+        if (selectStartHour) selectStartHour.value = String(state.startHour);
+        if (selectEndHour) selectEndHour.value = String(state.endHour);
+
+        const nowHour = new Date().getHours();
+        document.getElementById('btnSegdiaNow')?.classList.toggle('is-active', state.endHour === nowHour && state.endHour < 24);
+
+        const btnReset = document.getElementById('btnSegdiaResetGlobal');
+        if (btnReset) {
+            btnReset.style.display = hasActiveGlobalFilters(isAdmin) ? 'inline-flex' : 'none';
+        }
+    }
+
     /**
      * Renderiza todo el contenido visual en el contenedor destino.
      */
@@ -2684,7 +3289,6 @@
         const { pendientes, ejecutados } = getRawRecords();
         const availableDays = getDaysList(ejecutados, pendientes);
 
-        // Si selectedDate no es '7D' y no existe en los días disponibles, default a '7D'
         if (state.selectedDate !== '7D' && !availableDays.includes(state.selectedDate)) {
             state.selectedDate = '7D';
         }
@@ -2700,29 +3304,15 @@
         const fallasList = getFallasList(ejecutados, pendientes);
         const fallasRealesList = getFallasRealesList(ejecutados, pendientes);
 
+        ensureShell(container, isAdmin);
+        syncToolbarControls(isAdmin, availableDays, contractors, fallasList, fallasRealesList);
+
         const contractorParam = (!state.selectedContractor || state.selectedContractor === 'ALL') ? '*' : state.selectedContractor;
         const workTypeParam = (!state.selectedWorkType || state.selectedWorkType === 'ALL') ? '*' : state.selectedWorkType;
-
-        // Filtro doble: Falla (OMS) y Falla Real (con normalización canónica)
-        const filterFalla = (state.selectedFalla && state.selectedFalla !== 'ALL') ? normalizeFaultCategory(state.selectedFalla) : null;
-        const filterFallaReal = (state.selectedFallaReal && state.selectedFallaReal !== 'ALL') ? normalizeFaultCategory(state.selectedFallaReal) : null;
-
-        const matchesFallaFilters = r => {
-            if (filterFalla) {
-                const f = normalizeFaultCategory(extractFallaFromRow(r));
-                if (f !== filterFalla && !f.includes(filterFalla)) return false;
-            }
-            if (filterFallaReal) {
-                const fr = normalizeFaultCategory(extractFallaRealFromRow(r));
-                if (fr !== filterFallaReal && !fr.includes(filterFallaReal)) return false;
-            }
-            return true;
-        };
 
         const filteredPendientes = pendientes.filter(matchesFallaFilters);
         const filteredEjecutados = ejecutados.filter(matchesFallaFilters);
 
-        // Calcular datos según fecha seleccionada ('7D' o día específico)
         const productivity = computeDailyProductivity(filteredPendientes, filteredEjecutados, {
             date: state.selectedDate,
             contractor: contractorParam,
@@ -2731,14 +3321,12 @@
             endHour: state.endHour
         });
 
-        // Monitor dual de recurrencia (SEDs vs Suministros)
         const isSuministrosTab = state.recurrenceTab === 'SUMINISTROS';
         const recurrentItems = computeRecurrentItems(filteredPendientes, filteredEjecutados, {
             contractor: contractorParam,
             workType: workTypeParam
         }, state.recurrenceTab);
 
-        // Filtrado por buscador rápido
         const query = (state.searchQuery7D || '').toLowerCase().trim();
         const filteredItems = recurrentItems.filter(item => {
             if (!query) return true;
@@ -2748,17 +3336,15 @@
                        (item.suministro && item.suministro.toLowerCase().includes(query)) ||
                        (item.sed && item.sed.toLowerCase().includes(query)) ||
                        (item.distrito && item.distrito.toLowerCase().includes(query));
-            } else {
-                return matchesTicket ||
-                       (item.sed && item.sed.toLowerCase().includes(query)) ||
-                       (item.distrito && item.distrito.toLowerCase().includes(query)) ||
-                       (item.alimentador && item.alimentador.toLowerCase().includes(query));
             }
+            return matchesTicket ||
+                   (item.sed && item.sed.toLowerCase().includes(query)) ||
+                   (item.distrito && item.distrito.toLowerCase().includes(query)) ||
+                   (item.alimentador && item.alimentador.toLowerCase().includes(query));
         });
 
         const displayedItems = state.expanded7D ? filteredItems : filteredItems.slice(0, state.limit7D);
 
-        // Configuración visual de Tarjeta KPI Balance Neto (Requisito 3)
         const net = productivity.balanceNeto;
         let balanceDisplay = '0';
         let balanceColorClass = 'pill-blue';
@@ -2781,10 +3367,10 @@
         let cardDescA = 'Ingresos vs. Cierres agrupados por hora del día seleccionado';
         if (isWeek) {
             cardTitleA = 'Evolución Diaria (Últimos 7 Días)';
-            cardDescA = 'Ingresos (Azul) vs. Cierres (Verde) por cada jornada';
+            cardDescA = 'Ingresos (Azul PLUZ) vs. Cierres (Verde PLUZ) por jornada';
         } else if (isSingleDayAllContractors) {
             cardTitleA = 'Casos Ingresados vs. Cerrados por Contratista';
-            cardDescA = 'Comparativo de nuevos ingresos (Azul) vs. cierres efectivos (Verde) por empresa';
+            cardDescA = 'Comparativo de nuevos ingresos vs. cierres efectivos por empresa';
         } else {
             cardTitleA = `Balance Horario de Flujo (${escapeHtml(state.selectedContractor)})`;
             cardDescA = `Distribución horaria (00:00 - 23:00) para ${escapeHtml(state.selectedContractor)}`;
@@ -2793,312 +3379,158 @@
         const cardTitleB = isWeek ? 'Cierres por Contratista (Semana)' : 'Evolución diaria';
         const cardDescB = isWeek ? 'Producción acumulada de contratistas en los últimos 7 días' : 'Flujo de inventario: Inicial, Nuevos, Intradía, Backlog y Remanente final';
 
-        // Construir HTML UI
-        container.innerHTML = `
-            <div class="segdia-root">
-                <!-- BARRA SUPERIOR / FILTROS -->
-                <div class="segdia-toolbar">
-                    <div class="segdia-title-group">
-                        <h2>Seguimiento y Productividad Diaria</h2>
-                        <span class="segdia-tag-badge">⚡ Control Operativo OMS</span>
-                    </div>
-
-                    <div class="segdia-filters">
-                        <label class="segdia-filter-label" for="segdiaSelectDate">Periodo:</label>
-                        <select id="segdiaSelectDate" class="segdia-select" aria-label="Seleccionar fecha o periodo">
-                            <option value="7D" ${state.selectedDate === '7D' ? 'selected' : ''}>🌟 Vista General (Últimos 7 Días)</option>
-                            ${availableDays.map(d => `<option value="${d}" ${d === state.selectedDate ? 'selected' : ''}>${d}</option>`).join('')}
-                        </select>
-
-                        ${(isAdmin || contractors.length > 1) ? `
-                        <label class="segdia-filter-label" for="segdiaSelectContractor">Empresa:</label>
-                        <select id="segdiaSelectContractor" class="segdia-select" aria-label="Seleccionar contratista">
-                            <option value="ALL" ${state.selectedContractor === 'ALL' ? 'selected' : ''}>Todas las empresas</option>
-                            ${contractors.map(c => `<option value="${c}" ${c === state.selectedContractor ? 'selected' : ''}>${c}</option>`).join('')}
-                        </select>
-                        ` : ''}
-
-                        <label class="segdia-filter-label" for="segFilterFalla">Falla (OMS):</label>
-                        <select id="segFilterFalla" class="segdia-select" aria-label="Seleccionar falla OMS">
-                            <option value="ALL" ${state.selectedFalla === 'ALL' ? 'selected' : ''}>Todas las fallas</option>
-                            ${fallasList.map(f => `<option value="${escapeHtml(f)}" ${f === state.selectedFalla ? 'selected' : ''}>${escapeHtml(f)}</option>`).join('')}
-                        </select>
-
-                        <label class="segdia-filter-label" for="segFilterFallaReal">Falla Real:</label>
-                        <select id="segFilterFallaReal" class="segdia-select" aria-label="Seleccionar falla real">
-                            <option value="ALL" ${state.selectedFallaReal === 'ALL' ? 'selected' : ''}>Todas las fallas reales</option>
-                            ${fallasRealesList.map(fr => `<option value="${escapeHtml(fr)}" ${fr === state.selectedFallaReal ? 'selected' : ''}>${escapeHtml(fr)}</option>`).join('')}
-                        </select>
-
-                        
-                        <!-- FILTRO HORARIO INTERACTIVO (DESDE / HASTA / AHORA / 24H) -->
-                        <div class="segdia-time-filter">
-                            <label for="segdiaSelectStartHour" class="segdia-range-sublabel">Desde:</label>
-                            <select id="segdiaSelectStartHour" class="segdia-time-select" aria-label="Hora de inicio" title="Hora de inicio">
-                                ${Array.from({ length: 24 }, (_, i) => {
-                                    const hStr = String(i).padStart(2, '0') + ':00';
-                                    return `<option value="${i}" ${i === state.startHour ? 'selected' : ''}>${hStr}</option>`;
-                                }).join('')}
-                            </select>
-
-                            <label for="segdiaSelectEndHour" class="segdia-range-sublabel">Hasta:</label>
-                            <select id="segdiaSelectEndHour" class="segdia-time-select" aria-label="Hora de corte" title="Hora de corte">
-                                ${Array.from({ length: 25 }, (_, i) => {
-                                    const hStr = String(i).padStart(2, '0') + ':00';
-                                    return `<option value="${i}" ${i === state.endHour ? 'selected' : ''}>${hStr}</option>`;
-                                }).join('')}
-                            </select>
-
-                            <button type="button" id="btnSegdiaNow" class="segdia-btn-now" title="Ajustar corte hasta la hora actual (Ahora)">
-                                ⚡ Ahora
-                            </button>
-
-                            <button type="button" id="btnSegdia24h" class="segdia-btn-24h" title="Restablecer a jornada completa (24 horas)">
-                                24h
-                            </button>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- BENTO GRID KPIS SUPERIORES -->
-                <div class="segdia-bento-kpis">
-                    <!-- KPI 1: Ingresos -->
-                    <div class="segdia-kpi-card is-ingresos">
-                        <div class="segdia-kpi-head">
-                            <span class="segdia-kpi-label">${isWeek ? 'Ingresos (7 Días)' : 'Ingresos del Día'}</span>
-                            <span class="segdia-kpi-icon">📥</span>
-                        </div>
-                        <div class="segdia-kpi-val">${productivity.ingresosTotal}</div>
-                        <div class="segdia-kpi-sub">
-                            <span class="segdia-pill pill-blue">Nuevos tickets</span>
-                            <span>${isWeek ? 'semana móvil 7D' : 'registrados en fecha'}</span>
-                        </div>
-                    </div>
-
-                    <!-- KPI 2: Cierres -->
-                    <div class="segdia-kpi-card is-cierres">
-                        <div class="segdia-kpi-head">
-                            <span class="segdia-kpi-label">${isWeek ? 'Cierres (7 Días)' : 'Cierres del Día'}</span>
-                            <span class="segdia-kpi-icon">✅</span>
-                        </div>
-                        <div class="segdia-kpi-val">${productivity.cierresTotal}</div>
-                        <div class="segdia-kpi-sub">
-                            <span class="segdia-pill pill-green">${productivity.pctIntradia}% intradía</span>
-                            <span class="segdia-pill pill-amber">${productivity.pctBacklog}% backlog</span>
-                        </div>
-                    </div>
-
-                    <!-- KPI 3: Balance Neto -->
-                    <div class="segdia-kpi-card is-balance">
-                        <div class="segdia-kpi-head">
-                            <span class="segdia-kpi-label">Balance Neto</span>
-                            <span class="segdia-kpi-icon">⚖️</span>
-                        </div>
-                        <div class="segdia-kpi-val">${balanceDisplay}</div>
-                        <div class="segdia-kpi-sub">
-                            <span class="segdia-pill ${balanceColorClass}">${balanceText}</span>
-                        </div>
-                    </div>
-
-                    <!-- KPI 4: TTR Promedio -->
-                    <div class="segdia-kpi-card is-ttr">
-                        <div class="segdia-kpi-head">
-                            <span class="segdia-kpi-label">TTR Promedio</span>
-                            <span class="segdia-kpi-icon">⏱️</span>
-                        </div>
-                        <div class="segdia-kpi-val">${productivity.ttrPromedioHoras > 0 ? productivity.ttrPromedioHoras + 'h' : '--'}</div>
-                        <div class="segdia-kpi-sub">
-                            <span>Horas promedio de resolución</span>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- BENTO GRID DE GRÁFICOS DINÁMICOS -->
-                <div class="segdia-charts-grid">
-                    <!-- Gráfico Principal A -->
-                    <div class="segdia-card">
-                        <div class="segdia-card-header">
-                            <div>
-                                <h3 class="segdia-card-title">${cardTitleA}</h3>
-                                <p class="segdia-card-desc">${cardDescA}</p>
+        // 1. Renderizar KPIs + Gráficos
+        const metricsMount = document.getElementById('segdiaMetricsMount');
+        if (metricsMount) {
+            metricsMount.innerHTML = `
+                <div style="display:flex;flex-direction:column;gap:14px;">
+                    <div class="segdia-bento-kpis">
+                        <div class="segdia-kpi-card is-ingresos">
+                            <div class="segdia-kpi-head">
+                                <span class="segdia-kpi-label">${isWeek ? 'Ingresos (7 Días)' : 'Ingresos del Día'}</span>
+                                <span class="segdia-kpi-dot" aria-hidden="true"></span>
+                            </div>
+                            <div class="segdia-kpi-val">${productivity.ingresosTotal}</div>
+                            <div class="segdia-kpi-sub">
+                                <span class="segdia-pill pill-blue">Nuevos tickets</span>
+                                <span>${isWeek ? 'semana móvil 7D' : 'registrados en fecha'}</span>
                             </div>
                         </div>
-                        <div class="segdia-chart-wrapper">
-                            <canvas id="chartSeguimientoA"></canvas>
+
+                        <div class="segdia-kpi-card is-cierres">
+                            <div class="segdia-kpi-head">
+                                <span class="segdia-kpi-label">${isWeek ? 'Cierres (7 Días)' : 'Cierres del Día'}</span>
+                                <span class="segdia-kpi-dot" aria-hidden="true"></span>
+                            </div>
+                            <div class="segdia-kpi-val">${productivity.cierresTotal}</div>
+                            <div class="segdia-kpi-sub">
+                                <span class="segdia-pill pill-green">${productivity.pctIntradia}% intradía</span>
+                                <span class="segdia-pill pill-amber">${productivity.pctBacklog}% backlog</span>
+                            </div>
+                        </div>
+
+                        <div class="segdia-kpi-card is-balance">
+                            <div class="segdia-kpi-head">
+                                <span class="segdia-kpi-label">Balance Neto</span>
+                                <span class="segdia-kpi-dot" aria-hidden="true"></span>
+                            </div>
+                            <div class="segdia-kpi-val">${balanceDisplay}</div>
+                            <div class="segdia-kpi-sub">
+                                <span class="segdia-pill ${balanceColorClass}">${balanceText}</span>
+                            </div>
+                        </div>
+
+                        <div class="segdia-kpi-card is-ttr">
+                            <div class="segdia-kpi-head">
+                                <span class="segdia-kpi-label">TTR Promedio</span>
+                                <span class="segdia-kpi-dot" aria-hidden="true"></span>
+                            </div>
+                            <div class="segdia-kpi-val">${productivity.ttrPromedioHoras > 0 ? productivity.ttrPromedioHoras + 'h' : '--'}</div>
+                            <div class="segdia-kpi-sub">
+                                <span>Horas promedio de resolución</span>
+                            </div>
                         </div>
                     </div>
 
-                    <!-- Gráfico Secundario B -->
-                    <div class="segdia-card">
-                        <div class="segdia-card-header">
-                            <div>
-                                <h3 class="segdia-card-title">${cardTitleB}</h3>
-                                <p class="segdia-card-desc">${cardDescB}</p>
+                    <div class="segdia-charts-grid">
+                        <div class="segdia-card">
+                            <div class="segdia-card-header">
+                                <div>
+                                    <h3 class="segdia-card-title">${cardTitleA}</h3>
+                                    <p class="segdia-card-desc">${cardDescA}</p>
+                                </div>
+                            </div>
+                            <div class="segdia-chart-wrapper">
+                                <canvas id="chartSeguimientoA"></canvas>
                             </div>
                         </div>
-                        <div class="segdia-chart-wrapper">
-                            <canvas id="chartSeguimientoB"></canvas>
+
+                        <div class="segdia-card">
+                            <div class="segdia-card-header">
+                                <div>
+                                    <h3 class="segdia-card-title">${cardTitleB}</h3>
+                                    <p class="segdia-card-desc">${cardDescB}</p>
+                                </div>
+                            </div>
+                            <div class="segdia-chart-wrapper">
+                                <canvas id="chartSeguimientoB"></canvas>
+                            </div>
                         </div>
                     </div>
                 </div>
+            `;
+        }
 
-                <!-- MONITOR DE RECURRENCIA 7D DUAL (SEDs / SUMINISTROS) -->
-                <div class="segdia-card">
-                    <div class="segdia-card-header">
-                        <div>
-                            <h3 class="segdia-card-title">Monitor de Recurrencia 7D</h3>
-                            <p class="segdia-card-desc">Detección de puntos con fallas repetidas en la última semana móvil</p>
-                        </div>
-                        
-                        <!-- SELECTOR SWITCH DUAL -->
-                        <div class="segdia-recurrence-tabs">
-                            <button type="button" class="segdia-tab-pill ${state.recurrenceTab === 'SEDS' ? 'active' : ''}" data-tab="SEDS">🏢 Subestaciones (SEDs)</button>
-                            <button type="button" class="segdia-tab-pill ${state.recurrenceTab === 'SUMINISTROS' ? 'active' : ''}" data-tab="SUMINISTROS">⚡ Suministros</button>
-                        </div>
-                    </div>
+        // 2. Renderizar contenido del Acordeón de Recurrencia 7D
+        const recCountEl = document.getElementById('recurrenceAccordionCount');
+        if (recCountEl) {
+            recCountEl.textContent = `${filteredItems.length} ${isSuministrosTab ? 'suministros' : 'SEDs'}`;
+        }
 
-                    <!-- Buscador rápido en vivo -->
-                    <div style="display: flex; gap: 8px; align-items: center; margin-top: 4px;">
-                        <input type="text" id="inputSearchRecurrent" class="segdia-input" style="flex: 1; max-width: 380px;" placeholder="${isSuministrosTab ? '🔎 Buscar suministro, código SED o distrito...' : '🔎 Buscar por código SED, distrito o alimentador...'}" value="${escapeHtml(state.searchQuery7D)}">
-                        <span style="font-size: 11.5px; color: ${PALETTE.textMuted};">
-                            Mostrando <b>${displayedItems.length}</b> de <b>${filteredItems.length}</b> registros
+        const recBody = document.getElementById('segdiaRecurrenceBodyMount');
+        if (recBody) {
+            recBody.innerHTML = `
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-top:12px;">
+                    <div style="display:flex;gap:8px;align-items:center;flex:1;min-width:240px;">
+                        <input type="text" id="inputSearchRecurrent" class="segdia-input" style="flex:1;max-width:380px;" placeholder="${isSuministrosTab ? 'Buscar suministro, código SED o distrito…' : 'Buscar por código SED, distrito o alimentador…'}" value="${escapeHtml(state.searchQuery7D)}">
+                        <span style="font-size:11.5px;color:${PALETTE.textMuted};font-variant-numeric:tabular-nums;">
+                            Mostrando <b>${displayedItems.length}</b> de <b>${filteredItems.length}</b>
                         </span>
                     </div>
-
-                    <!-- Tabla de Resultados -->
-                    <div class="segdia-table-container">
-                        ${displayedItems.length > 0 ? `
-                            <table class="segdia-table">
-                                <thead>
-                                    <tr>
-                                        <th style="width: 105px;">${isSuministrosTab ? 'Suministro' : 'SED'}</th>
-                                        <th style="width: 195px;">${isSuministrosTab ? 'SED Asignada / Distrito' : 'Ubicación / CT'}</th>
-                                        <th style="min-width: 240px;">${isSuministrosTab ? 'Falla Real' : 'Fallas Reales'}</th>
-                                        <th style="width: 85px; text-align: center;">Eventos 7D</th>
-                                        <th style="width: 255px;">Pendientes</th>
-                                        <th style="width: 135px; text-align: right;">Acción</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    ${displayedItems.map(item => renderTableRow(item, isSuministrosTab)).join('')}
-                                </tbody>
-                            </table>
-                        ` : `
-                            <div class="segdia-empty-state">
-                                <div class="segdia-empty-icon">🔍</div>
-                                <div class="segdia-empty-title">Sin resultados de recurrencia</div>
-                                <div class="segdia-empty-text">No se encontraron ${isSuministrosTab ? 'suministros' : 'subestaciones'} con eventos repetidos en los últimos 7 días.</div>
-                            </div>
-                        `}
+                    <div class="segdia-recurrence-tabs">
+                        <button type="button" class="segdia-tab-pill ${state.recurrenceTab === 'SEDS' ? 'active' : ''}" data-tab="SEDS">Subestaciones (SEDs)</button>
+                        <button type="button" class="segdia-tab-pill ${state.recurrenceTab === 'SUMINISTROS' ? 'active' : ''}" data-tab="SUMINISTROS">Suministros</button>
                     </div>
-
-                    <!-- Paginación / Ver Más -->
-                    ${filteredItems.length > state.limit7D ? `
-                        <div style="display: flex; justify-content: center; margin-top: 8px;">
-                            <button type="button" id="btnToggleExpandRecurrent" class="segdia-btn">
-                                ${state.expanded7D ? '▲ Mostrar solo Top 20' : `▼ Ver todos (${filteredItems.length} registros)`}
-                            </button>
-                        </div>
-                    ` : ''}
                 </div>
-            </div>
-        `;
 
-        // Conectar listeners de eventos
-        attachEventListeners();
+                <div class="segdia-table-container">
+                    ${displayedItems.length > 0 ? `
+                        <table class="segdia-table">
+                            <thead>
+                                <tr>
+                                    <th style="width: 105px;">${isSuministrosTab ? 'Suministro' : 'SED'}</th>
+                                    <th style="width: 195px;">${isSuministrosTab ? 'SED Asignada / Distrito' : 'Ubicación / CT'}</th>
+                                    <th style="min-width: 240px;">${isSuministrosTab ? 'Falla Real' : 'Fallas Reales'}</th>
+                                    <th style="width: 85px; text-align: center;">Eventos 7D</th>
+                                    <th style="width: 255px;">Pendientes</th>
+                                    <th style="width: 135px; text-align: right;">Acción</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${displayedItems.map(item => renderTableRow(item, isSuministrosTab)).join('')}
+                            </tbody>
+                        </table>
+                    ` : `
+                        <div class="segdia-empty-state">
+                            <div class="segdia-empty-title">Sin resultados de recurrencia</div>
+                            <div class="segdia-empty-text">No se encontraron ${isSuministrosTab ? 'suministros' : 'subestaciones'} con eventos repetidos en los últimos 7 días.</div>
+                        </div>
+                    `}
+                </div>
 
-        // Renderizar gráficos dinámicos en Chart.js
+                ${filteredItems.length > state.limit7D ? `
+                    <div style="display:flex;justify-content:center;margin-top:4px;">
+                        <button type="button" id="btnToggleExpandRecurrent" class="segdia-btn segdia-btn-sm">
+                            ${state.expanded7D ? 'Mostrar solo Top 20' : `Ver todos (${filteredItems.length} registros)`}
+                        </button>
+                    </div>
+                ` : ''}
+            `;
+        }
+
+        attachRecurrenceEventListeners();
         renderDynamicCharts(productivity);
+
+        // 3. Sincronizar Acordeón de Seguimiento de Cerrados (Solo Admin PLUZ)
+        if (isAdmin && typeof window.syncCerradosFromBalance === 'function') {
+            window.syncCerradosFromBalance(getBalanceGlobalFilters(availableDays));
+        }
     }
 
     /**
-     * Vincula los event listeners de los controles interactivos.
+     * Vincula eventos del bloque de Monitor de Recurrencia 7D.
      */
-    function attachEventListeners() {
-        const dateSelect = document.getElementById('segdiaSelectDate');
-        if (dateSelect) {
-            dateSelect.addEventListener('change', (e) => {
-                state.selectedDate = e.target.value;
-                render();
-            });
-        }
-
-        const contractorSelect = document.getElementById('segdiaSelectContractor');
-        if (contractorSelect) {
-            contractorSelect.addEventListener('change', (e) => {
-                state.selectedContractor = e.target.value;
-                render();
-            });
-        }
-
-        const filterFallaSelect = document.getElementById('segFilterFalla');
-        if (filterFallaSelect) {
-            filterFallaSelect.addEventListener('change', (e) => {
-                state.selectedFalla = e.target.value;
-                render();
-            });
-        }
-
-        const filterFallaRealSelect = document.getElementById('segFilterFallaReal');
-        if (filterFallaRealSelect) {
-            filterFallaRealSelect.addEventListener('change', (e) => {
-                state.selectedFallaReal = e.target.value;
-                render();
-            });
-        }
-
-        
-        // Filtro de horario interactivo: Desde / Hasta con selección directa
-        const selectStartHour = document.getElementById('segdiaSelectStartHour');
-        const selectEndHour = document.getElementById('segdiaSelectEndHour');
-
-        if (selectStartHour) {
-            selectStartHour.addEventListener('change', (e) => {
-                const val = parseInt(e.target.value, 10) || 0;
-                state.startHour = val;
-                if (state.startHour > state.endHour) {
-                    state.endHour = state.startHour;
-                }
-                render();
-            });
-        }
-
-        if (selectEndHour) {
-            selectEndHour.addEventListener('change', (e) => {
-                const val = parseInt(e.target.value, 10);
-                const endVal = isNaN(val) ? 24 : val;
-                state.endHour = endVal;
-                if (state.endHour < state.startHour) {
-                    state.startHour = state.endHour;
-                }
-                render();
-            });
-        }
-
-        // Botón "Ahora" (corte hasta la hora actual)
-        const btnNow = document.getElementById('btnSegdiaNow');
-        if (btnNow) {
-            btnNow.addEventListener('click', () => {
-                const nowHour = new Date().getHours();
-                state.endHour = Math.min(24, Math.max(0, nowHour));
-                if (state.startHour > state.endHour) {
-                    state.startHour = 0;
-                }
-                render();
-            });
-        }
-
-        // Botón "24h" (jornada completa 00:00 a 24:00)
-        const btn24h = document.getElementById('btnSegdia24h');
-        if (btn24h) {
-            btn24h.addEventListener('click', () => {
-                state.startHour = 0;
-                state.endHour = 24;
-                render();
-            });
-        }
-
-        // Switch de pestañas SEDs / Suministros
+    function attachRecurrenceEventListeners() {
         const tabButtons = document.querySelectorAll('.segdia-recurrence-tabs .segdia-tab-pill');
         tabButtons.forEach(btn => {
             btn.addEventListener('click', () => {
@@ -3110,7 +3542,6 @@
             });
         });
 
-        // Buscador rápido
         const searchInput = document.getElementById('inputSearchRecurrent');
         if (searchInput) {
             searchInput.addEventListener('input', (e) => {
@@ -3127,11 +3558,9 @@
             });
         }
 
-        // Delegación de eventos para acordeón, tickets y botones de ubicar SED en mapa
         const tableContainer = document.querySelector('.segdia-table-container');
         if (tableContainer) {
             tableContainer.addEventListener('click', (e) => {
-                // Clic en píldora de Ticket vigente -> Redirigir y enfocar en mapa
                 const ticketBtn = e.target.closest('.segdia-ticket-pill');
                 if (ticketBtn) {
                     const ticketId = ticketBtn.dataset.ticket;
@@ -3143,7 +3572,6 @@
                             const btnClose = document.getElementById('btnCloseSeguimientoDia');
                             if (btnClose) btnClose.click();
                         }
-
                         setTimeout(() => {
                             if (typeof window.focusTicketInMap === 'function') {
                                 window.focusTicketInMap(ticketId, true);
@@ -3190,27 +3618,27 @@
     }
 
     /**
-     * Actualiza únicamente la tabla al tipear en el buscador para una interacción fluida a 60fps.
+     * Expande y enfoca la sección de Seguimiento de Cerrados dentro de Balance Diario.
+     */
+    function openBalanceCerradosSection(options = {}) {
+        state.closedAccordionOpen = true;
+        render();
+        const acc = document.getElementById('segdiaCerradosAccordion');
+        if (acc) {
+            setAccordionState(acc, true);
+            if (options.scrollIntoView !== false && typeof acc.scrollIntoView === 'function') {
+                setTimeout(() => acc.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+            }
+        }
+    }
+
+    /**
+     * Actualiza únicamente la tabla de recurrencia al tipear en el buscador (0ms).
      */
     function updateTableOnly() {
         const { pendientes, ejecutados } = getRawRecords();
         const contractorParam = (!state.selectedContractor || state.selectedContractor === 'ALL') ? '*' : state.selectedContractor;
         const workTypeParam = (!state.selectedWorkType || state.selectedWorkType === 'ALL') ? '*' : state.selectedWorkType;
-
-        const filterFalla = (state.selectedFalla && state.selectedFalla !== 'ALL') ? normalizeFaultCategory(state.selectedFalla) : null;
-        const filterFallaReal = (state.selectedFallaReal && state.selectedFallaReal !== 'ALL') ? normalizeFaultCategory(state.selectedFallaReal) : null;
-
-        const matchesFallaFilters = r => {
-            if (filterFalla) {
-                const f = normalizeFaultCategory(extractFallaFromRow(r));
-                if (f !== filterFalla && !f.includes(filterFalla)) return false;
-            }
-            if (filterFallaReal) {
-                const fr = normalizeFaultCategory(extractFallaRealFromRow(r));
-                if (fr !== filterFallaReal && !fr.includes(filterFallaReal)) return false;
-            }
-            return true;
-        };
 
         const filteredPendientes = pendientes.filter(matchesFallaFilters);
         const filteredEjecutados = ejecutados.filter(matchesFallaFilters);
@@ -3230,12 +3658,11 @@
                        (item.suministro && item.suministro.toLowerCase().includes(query)) ||
                        (item.sed && item.sed.toLowerCase().includes(query)) ||
                        (item.distrito && item.distrito.toLowerCase().includes(query));
-            } else {
-                return matchesTicket ||
-                       (item.sed && item.sed.toLowerCase().includes(query)) ||
-                       (item.distrito && item.distrito.toLowerCase().includes(query)) ||
-                       (item.alimentador && item.alimentador.toLowerCase().includes(query));
             }
+            return matchesTicket ||
+                   (item.sed && item.sed.toLowerCase().includes(query)) ||
+                   (item.distrito && item.distrito.toLowerCase().includes(query)) ||
+                   (item.alimentador && item.alimentador.toLowerCase().includes(query));
         });
 
         const displayedItems = state.expanded7D ? filteredItems : filteredItems.slice(0, state.limit7D);
@@ -3245,7 +3672,6 @@
         if (displayedItems.length === 0) {
             container.innerHTML = `
                 <div class="segdia-empty-state">
-                    <div class="segdia-empty-icon">🔍</div>
                     <div class="segdia-empty-title">Sin resultados de recurrencia</div>
                     <div class="segdia-empty-text">No se encontraron resultados para "${escapeHtml(state.searchQuery7D)}".</div>
                 </div>
@@ -3306,6 +3732,8 @@
     global.initSeguimientoDia = initSeguimientoDia;
     global.renderSeguimientoDia = render;
     global.destroySeguimientoDia = destroyCharts;
+    global.openBalanceCerradosSection = openBalanceCerradosSection;
+    global.getBalanceGlobalFilters = getBalanceGlobalFilters;
     global.isNetworkLevelFaultForSed = isNetworkLevelFaultForSed;
     global.normalizeFaultCategory = normalizeFaultCategory;
     global.computeLocalRecurrentSeds = computeLocalRecurrentSeds;

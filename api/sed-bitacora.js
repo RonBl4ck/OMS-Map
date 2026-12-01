@@ -206,8 +206,9 @@ module.exports = async (req, res) => {
     if (isGetAction) {
         const webhookUrl = resolveWebhookUrl(scriptUrlOverride);
         const sedFilter = normalizeSedCode(parseQueryParam(req, 'sed') || body.sed);
-        let entries = null;
+        let entries = [];
         let source = 'local';
+        let sheetsSucceeded = false;
 
         if (webhookUrl && webhookUrl.startsWith('http')) {
             try {
@@ -218,20 +219,19 @@ module.exports = async (req, res) => {
                 });
                 if (gasResp && gasResp.ok) {
                     const data = await gasResp.json().catch(() => null);
-                    if (data && data.success && Array.isArray(data.entries) && data.entries.length > 0) {
+                    if (data && data.success && Array.isArray(data.entries)) {
                         entries = normalizeEntriesArray(data.entries);
                         source = 'sheets';
+                        sheetsSucceeded = true;
+                        writeLocalBackupEntries(entries);
                     }
                 }
             } catch (_) {}
         }
 
-        if (!entries || entries.length === 0) {
-            const localEntries = readLocalBackupEntries();
-            if (localEntries.length > 0 || !entries) {
-                entries = localEntries;
-                source = 'local';
-            }
+        if (!sheetsSucceeded) {
+            entries = readLocalBackupEntries();
+            source = 'local';
         }
 
         const filteredEntries = sedFilter

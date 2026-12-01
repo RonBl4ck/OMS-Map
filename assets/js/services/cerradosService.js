@@ -76,6 +76,35 @@
         return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
     }
 
+    function toDmyDateKey(date) {
+        if (!(date instanceof Date) || Number.isNaN(date.getTime())) return '';
+        return `${date.getDate()}/${date.getMonth() + 1}/${date.getFullYear()}`;
+    }
+
+    function extractFallaOmsFromExec(row) {
+        return getProp(
+            row,
+            'Tipo de Equipo probable de falla',
+            'Tipo de equipo probable de falla',
+            'Tipo de Falla',
+            'Tipo de falla',
+            'Falla OMS',
+            'Falla',
+            'Tipo'
+        );
+    }
+
+    function extractFallaRealFromExec(row) {
+        return getProp(
+            row,
+            'Falla Real',
+            'falla_real',
+            'Objeto Técnico',
+            'Objeto Tecnico',
+            'Objeto Tcnico'
+        );
+    }
+
     function formatDisplayDateTime(date) {
         if (!(date instanceof Date) || Number.isNaN(date.getTime())) return '--';
         const dd = String(date.getDate()).padStart(2, '0');
@@ -163,13 +192,15 @@
     }
 
     /**
-     * Aplana los tickets cerrados de SEGUIMIENTO_TECNICOS y complementa campos de cierre
-     * puntuales desde BASE_EJECUTADOS (Suministro, Alimentador, Falla Real, coordenadas, nota fallback).
+     * Construye la lista unificada de tickets cerrados (OMS BASE_EJECUTADOS + enriquecimiento FSM SEGUIMIENTO_TECNICOS).
+     * Garantiza cuadre 1:1 con Balance Diario y mantiene técnico, skill, duración y nota declarada de FSM.
      */
     function buildClosedTicketsList(tecnicosRecords, ejecutadosRecords = []) {
         const safeTech = Array.isArray(tecnicosRecords) ? tecnicosRecords : [];
-        const baseTimestamp = extractBaseTimestamp(safeTech);
-        const execIndex = indexEjecutados(ejecutadosRecords);
+        const safeExec = Array.isArray(ejecutadosRecords) ? ejecutadosRecords : [];
+        const baseTimestamp = extractBaseTimestamp(safeTech) || extractBaseTimestamp(safeExec);
+        const execIndex = indexEjecutados(safeExec);
+        const matchedExecSet = new Set();
         const dedupMap = new Map();
 
         for (let i = 0; i < safeTech.length; i++) {
@@ -192,29 +223,40 @@
                 const odm = cleanText(item.odm || item.ODM);
                 const inicioRaw = cleanText(item.inicio || item.Inicio);
                 const finRaw = cleanText(item.fin || item.Fin);
-                const inicioDate = parseDateValue(inicioRaw);
-                const finDate = parseDateValue(finRaw);
+
+                // Complemento de BASE_EJECUTADOS (OMS)
+                const execMatch = (ticket && execIndex.byTicket.get(normalizeKey(ticket)))
+                    || (odm && execIndex.byOdm.get(normalizeKey(odm)))
+                    || null;
+                if (execMatch) matchedExecSet.add(execMatch);
+
+                const omsInicioRaw = execMatch ? getProp(execMatch, 'Hora de inicio', 'Hora de Inicio', 'Fecha Inicio', 'Fecha de Creación') : '';
+                const omsFinRaw = execMatch ? getProp(execMatch, 'Hora de restauración', 'Hora de restauracion', 'Hora de restauracin', 'Fecha de restauración', 'Fecha Cierre') : '';
+
+                const effectiveInicioRaw = inicioRaw || omsInicioRaw;
+                const effectiveFinRaw = finRaw || omsFinRaw;
+                const inicioDate = parseDateValue(effectiveInicioRaw);
+                const finDate = parseDateValue(effectiveFinRaw);
                 const finTimestamp = finDate ? finDate.getTime() : 0;
                 const inicioTimestamp = inicioDate ? inicioDate.getTime() : 0;
 
                 const dia = rowDia || toIsoDateKey(finDate) || toIsoDateKey(inicioDate) || '';
-                const sed = cleanText(item.sed || item.SED);
-                const distrito = cleanText(item.distrito || item.Distrito);
-                const tipo = cleanText(item.tipo || item.Tipo) || 'Sin tipo';
-                const estado = cleanText(item.estado || item.Estado) || rowEstado || 'Cerrado';
+                const diaDmy = toDmyDateKey(finDate) || toDmyDateKey(parseDateValue(rowDia)) || toDmyDateKey(inicioDate) || '';
+                const finHour = finDate ? finDate.getHours() : null;
+
+                const sed = cleanText(item.sed || item.SED) || (execMatch ? getProp(execMatch, 'SED', 'Cod_Sed', 'COD_SED') : '');
+                const distrito = cleanText(item.distrito || item.Distrito) || (execMatch ? getProp(execMatch, 'Distrito', 'DISTRITO') : '');
+                const tipo = cleanText(item.tipo || item.Tipo) || (execMatch ? extractFallaOmsFromExec(execMatch) : '') || 'Sin tipo';
+                const estado = cleanText(item.estado || item.Estado) || rowEstado || (execMatch ? getProp(execMatch, 'Estado', 'estado') : '') || 'Cerrado';
                 const duracionSegundos = parseDurationToSeconds(item.duracion, inicioDate, finDate);
                 const duracion = cleanText(item.duracion) || (duracionSegundos > 0 ? formatDurationFromSeconds(duracionSegundos) : '--');
 
-                // Complemento ligero de BASE_EJECUTADOS (solo campos de cierre OMS)
-                const execMatch = (ticket && execIndex.byTicket.get(normalizeKey(ticket)))
-                    || (odm && execIndex.byOdm.get(normalizeKey(odm)))
-                    || null;
-
                 const suministro = execMatch ? getProp(execMatch, 'Suministro', 'suministro', 'SUMINISTRO') : '';
                 const alimentador = execMatch ? getProp(execMatch, 'Alimentador', 'alimentador', 'ALIMENTADOR') : '';
-                const fallaRealRaw = execMatch ? getProp(execMatch, 'Falla Real', 'falla_real', 'Objeto Técnico', 'Objeto Tecnico', 'Objeto Tcnico') : '';
+                const fallaOms = (execMatch ? extractFallaOmsFromExec(execMatch) : '') || tipo;
+                const fallaRealRaw = execMatch ? extractFallaRealFromExec(execMatch) : '';
                 const fallaReal = (fallaRealRaw && fallaRealRaw.toUpperCase() !== tipo.toUpperCase()) ? fallaRealRaw : '';
-                const tipoFallaReal = fallaReal || tipo;
+                const tipoFallaReal = fallaReal || fallaRealRaw || tipo;
 
                 const notaTech = cleanText(item.nota || item.Nota);
                 const notaExec = execMatch ? getProp(execMatch, 'Nota específica', 'Nota especifica', 'nota_especifica', 'nota', 'Observaciones') : '';
@@ -226,13 +268,16 @@
 
                 const key = normalizeKey(ticket)
                     || normalizeKey(odm)
-                    || normalizeKey(`${tecnico}|${finRaw || inicioRaw}|${sed}`);
+                    || normalizeKey(`${tecnico}|${effectiveFinRaw || effectiveInicioRaw}|${sed}`);
 
                 const record = {
                     key,
                     ticket,
                     odm,
                     dia,
+                    diaDmy,
+                    finHour,
+                    source: execMatch ? 'OMS+FSM' : 'FSM',
                     tecnico,
                     skill,
                     empresa,
@@ -242,14 +287,15 @@
                     suministro: suministro || '',
                     alimentador: alimentador || '',
                     tipo,
+                    fallaOms,
                     fallaReal,
                     tipoFallaReal,
                     estado,
-                    inicio: inicioRaw || '--',
-                    fin: finRaw || '--',
-                    finDisplay: finDate ? formatDisplayDateTime(finDate) : (finRaw || '--'),
+                    inicio: effectiveInicioRaw || '--',
+                    fin: effectiveFinRaw || '--',
+                    finDisplay: finDate ? formatDisplayDateTime(finDate) : (effectiveFinRaw || '--'),
                     finTime: finDate ? formatDisplayTime(finDate) : '--',
-                    inicioDisplay: inicioDate ? formatDisplayDateTime(inicioDate) : (inicioRaw || '--'),
+                    inicioDisplay: inicioDate ? formatDisplayDateTime(inicioDate) : (effectiveInicioRaw || '--'),
                     finTimestamp,
                     inicioTimestamp,
                     duracion,
@@ -263,7 +309,6 @@
                 if (!existing) {
                     dedupMap.set(key, record);
                 } else {
-                    // Conservar el registro con hora de cierre más reciente o con nota más completa
                     const shouldReplace =
                         record.finTimestamp > existing.finTimestamp ||
                         (record.finTimestamp === existing.finTimestamp && record.nota.length > existing.nota.length);
@@ -272,6 +317,85 @@
                     }
                 }
             }
+        }
+
+        // Segunda pasada: incorporar cierres OMS (BASE_EJECUTADOS) sin match en FSM para cuadre 1:1 con Balance Diario
+        for (let i = 0; i < safeExec.length; i++) {
+            const execRow = safeExec[i];
+            if (!execRow || typeof execRow !== 'object' || matchedExecSet.has(execRow)) continue;
+
+            const ticket = getProp(execRow, 'Ticket', 'ticket', 'INCIDENCIA', 'Incidencia', 'Aviso', 'aviso');
+            const odm = getProp(execRow, 'ODM', 'odm', 'Orden', 'orden');
+            const inicioRaw = getProp(execRow, 'Hora de inicio', 'Hora de Inicio', 'Fecha Inicio', 'Fecha de Creación', 'Fecha de Creacion', 'Fecha');
+            const finRaw = getProp(execRow, 'Hora de restauración', 'Hora de restauracion', 'Hora de restauracin', 'Fecha de restauración', 'Fecha de restauracion', 'Fecha de Ejecución', 'Fecha de ejecucion', 'Fecha Cierre', 'Fecha cierre');
+            const inicioDate = parseDateValue(inicioRaw);
+            const finDate = parseDateValue(finRaw);
+            if (!ticket && !odm && !finDate) continue;
+
+            const finTimestamp = finDate ? finDate.getTime() : 0;
+            const inicioTimestamp = inicioDate ? inicioDate.getTime() : 0;
+            const dia = toIsoDateKey(finDate) || toIsoDateKey(inicioDate) || '';
+            const diaDmy = toDmyDateKey(finDate) || toDmyDateKey(inicioDate) || '';
+            const finHour = finDate ? finDate.getHours() : null;
+
+            const empresa = getProp(execRow, 'Contratista', 'Empresa', 'EMPRESA', 'CONTRATISTA', 'Pto.tbjo.responsable') || 'Sin empresa';
+            const zona = getProp(execRow, 'Zona / SET', 'Zona', 'ZONA', 'SET', 'Subestacion de Transmision') || '--';
+            const sed = getProp(execRow, 'SED', 'Cod_Sed', 'COD_SED', 'sed') || '--';
+            const distrito = getProp(execRow, 'Distrito', 'DISTRITO', 'distrito') || '--';
+            const suministro = getProp(execRow, 'Suministro', 'suministro', 'SUMINISTRO');
+            const alimentador = getProp(execRow, 'Alimentador', 'alimentador', 'ALIMENTADOR');
+            const fallaOms = extractFallaOmsFromExec(execRow) || 'Sin tipo';
+            const fallaRealRaw = extractFallaRealFromExec(execRow);
+            const fallaReal = (fallaRealRaw && fallaRealRaw.toUpperCase() !== fallaOms.toUpperCase()) ? fallaRealRaw : '';
+            const tipoFallaReal = fallaReal || fallaRealRaw || fallaOms;
+            const estado = getProp(execRow, 'Estado', 'Estado de orden', 'estado') || 'Cerrado';
+            const nota = getProp(execRow, 'Nota específica', 'Nota especifica', 'nota_especifica', 'nota', 'Observaciones');
+            const duracionSegundos = parseDurationToSeconds(getProp(execRow, 'Duración', 'Duracion', 'duracion'), inicioDate, finDate);
+            const duracion = duracionSegundos > 0 ? formatDurationFromSeconds(duracionSegundos) : '--';
+
+            const latNum = parseFloat(getProp(execRow, 'Latitud', 'latitud', 'Lat', 'lat'));
+            const lonNum = parseFloat(getProp(execRow, 'Longitud', 'longitud', 'Lon', 'lon', 'lng'));
+            const hasCoords = Number.isFinite(latNum) && Number.isFinite(lonNum);
+
+            const key = normalizeKey(ticket)
+                || normalizeKey(odm)
+                || normalizeKey(`OMS|${finRaw || inicioRaw}|${sed}`);
+            if (!key || dedupMap.has(key)) continue;
+
+            dedupMap.set(key, {
+                key,
+                ticket,
+                odm,
+                dia,
+                diaDmy,
+                finHour,
+                source: 'OMS',
+                tecnico: 'Sin técnico FSM',
+                skill: 'Solo OMS',
+                empresa,
+                zona,
+                sed,
+                distrito,
+                suministro: suministro || '',
+                alimentador: alimentador || '',
+                tipo: fallaOms,
+                fallaOms,
+                fallaReal,
+                tipoFallaReal,
+                estado,
+                inicio: inicioRaw || '--',
+                fin: finRaw || '--',
+                finDisplay: finDate ? formatDisplayDateTime(finDate) : (finRaw || '--'),
+                finTime: finDate ? formatDisplayTime(finDate) : '--',
+                inicioDisplay: inicioDate ? formatDisplayDateTime(inicioDate) : (inicioRaw || '--'),
+                finTimestamp,
+                inicioTimestamp,
+                duracion,
+                duracionSegundos,
+                nota: nota || '',
+                lat: hasCoords ? latNum : null,
+                lon: hasCoords ? lonNum : null
+            });
         }
 
         const tickets = Array.from(dedupMap.values()).sort((a, b) => {
@@ -409,6 +533,7 @@
         normalizeKey,
         parseDateValue,
         toIsoDateKey,
+        toDmyDateKey,
         formatDisplayDateTime,
         formatDisplayTime,
         parseDurationToSeconds,
