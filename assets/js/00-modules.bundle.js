@@ -4418,9 +4418,10 @@
         if (mapRef && typeof mapRef.clear === 'function') {
             mapRef.clear();
         }
-        if (!Array.isArray(rows) || rows.length === 0 || !mapRef) return mapRef;
+        if (!mapRef) return mapRef;
 
-        rows.forEach((r) => {
+        if (Array.isArray(rows) && rows.length > 0) {
+            rows.forEach((r) => {
             if (!r || typeof r !== 'object') return;
             const ticketVal = getPropSafe(r, 'Ticket', 'ticket', 'TICKET', 'nro_ticket');
             const tKey = String(ticketVal || '').trim().toLowerCase();
@@ -4493,7 +4494,8 @@
                 record.latest = latestEntry;
                 record.history.unshift(latestEntry, ...prevDesc);
             }
-        });
+            });
+        }
 
         // Fusionar registros optimistas recientes en sessionStorage (cubre el delay del CDN de Google Sheets /pub?output=csv)
         mergeRecentOptimisticIntoMap(mapRef);
@@ -4717,6 +4719,14 @@
             current[key] = { ts: Date.now(), entry: normalized };
             storage.setItem(OPTIMISTIC_STORAGE_KEY, JSON.stringify(current));
             storage.removeItem('oms_contractor_supervisor_csv');
+        } catch (_) {}
+    }
+
+    function clearContractorOptimisticCache() {
+        const storage = getStorage();
+        if (!storage) return;
+        try {
+            storage.removeItem(OPTIMISTIC_STORAGE_KEY);
         } catch (_) {}
     }
 
@@ -5743,6 +5753,7 @@
         canEditContractorSupervision,
         canViewContractorBadgeInPluz,
         buildContractorMapFromRows,
+        clearContractorOptimisticCache,
         getContractorDataForTicket,
         addContractorLogOptimistic,
         loadContractorOperaLogTurns,

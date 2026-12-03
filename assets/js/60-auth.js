@@ -1032,6 +1032,9 @@ async function refreshLiveOmsData(options = {}) {
     }
     _isRefreshingLiveOms = true;
 
+    if (typeof ContractorSupervisionService !== 'undefined' && typeof ContractorSupervisionService.clearContractorOptimisticCache === 'function') {
+        ContractorSupervisionService.clearContractorOptimisticCache();
+    }
     const btn = (typeof document !== 'undefined') ? document.getElementById('btnRefreshLiveOms') : null;
     let prevOpacity = '';
     let prevDisabled = false;
