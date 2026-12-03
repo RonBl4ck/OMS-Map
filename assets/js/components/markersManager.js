@@ -27,6 +27,24 @@
         return null;
     }
 
+    function getContractorSupervisionSvc() {
+        if (typeof window !== 'undefined' && window.ContractorSupervisionService) {
+            return window.ContractorSupervisionService;
+        }
+        if (typeof root !== 'undefined' && root && root.ContractorSupervisionService) {
+            return root.ContractorSupervisionService;
+        }
+        return null;
+    }
+
+    function getTicketContractorStatusForMap(ticket) {
+        const svc = getContractorSupervisionSvc();
+        if (svc && typeof svc.getContractorStatusLabelForMap === 'function') {
+            return svc.getContractorStatusLabelForMap(ticket);
+        }
+        return 'SIN ESTADO';
+    }
+
     /**
      * Crea el DivIcon personalizado para un ticket con SLA y estado
      * @param {Object} loc Datos de la incidencia
@@ -134,6 +152,12 @@
                     maxWidth: 310
                 });
 
+                marker.on('click', () => {
+                    if (typeof window !== 'undefined' && window.ContractorMapBulkManager && window.ContractorMapBulkManager.isBulkSelectMode()) {
+                        window.ContractorMapBulkManager.toggleTicketSelection(loc.ticket);
+                        marker.closePopup();
+                    }
+                });
                 marker.on('popupopen', () => {
                     if (typeof focusSedCloud === 'function') focusSedCloud(loc.sed);
                     else if (root.SedCloudsManager && typeof root.SedCloudsManager.focusSedCloud === 'function') {
@@ -159,6 +183,14 @@
 
         if (typeof window !== 'undefined') {
             window.renderMapMarkers = setupMapMarkers;
+            if (window.ContractorMapBulkManager) {
+                if (typeof window.ContractorMapBulkManager.syncContractorMapToolbarVisibility === 'function') {
+                    window.ContractorMapBulkManager.syncContractorMapToolbarVisibility();
+                }
+                if (typeof window.ContractorMapBulkManager.refreshContractorLegendCounts === 'function') {
+                    window.ContractorMapBulkManager.refreshContractorLegendCounts();
+                }
+            }
         }
     }
 
@@ -185,6 +217,7 @@
         const mapFal = (typeof mapCtrlFalla !== 'undefined') ? mapCtrlFalla : (typeof window !== 'undefined' ? window.mapCtrlFalla : null);
         const mapEstPluz = (typeof mapCtrlEstadoPluz !== 'undefined') ? mapCtrlEstadoPluz : (typeof window !== 'undefined' ? window.mapCtrlEstadoPluz : null);
         const mapTecPluz = (typeof mapCtrlTecnicoPluz !== 'undefined') ? mapCtrlTecnicoPluz : (typeof window !== 'undefined' ? window.mapCtrlTecnicoPluz : null);
+        const mapEstContr = (typeof mapCtrlEstadoContratista !== 'undefined') ? mapCtrlEstadoContratista : (typeof window !== 'undefined' ? window.mapCtrlEstadoContratista : null);
         const mapCapaSed = (typeof mapCtrlCapaSed !== 'undefined') ? mapCtrlCapaSed : (typeof window !== 'undefined' ? window.mapCtrlCapaSed : null);
 
         const selDias = mapDia ? mapDia.getSelected() : [];
@@ -193,6 +226,10 @@
         const selFallas = mapFal ? mapFal.getSelected() : [];
         const selEstPluz = mapEstPluz ? mapEstPluz.getSelected() : [];
         const selTecPluz = mapTecPluz ? mapTecPluz.getSelected() : [];
+        const selEstContr = mapEstContr ? mapEstContr.getSelected() : [];
+        const hasEstContrCtrl = Boolean(mapEstContr);
+        const contrSvc = getContractorSupervisionSvc();
+        const canEditContr = Boolean(contrSvc && typeof contrSvc.canEditContractorSupervision === 'function' && contrSvc.canEditContractorSupervision());
         const selCapasSed = mapCapaSed ? mapCapaSed.getSelected() : [];
 
         const chk7 = document.getElementById("chk7LlamadasMap");
@@ -232,6 +269,8 @@
             const matchEstPluz = !isAdmin || !mapEstPluz || ((typeof matchesMultiSelection === 'function') ? matchesMultiSelection(itemEstPluz, selEstPluz) : true);
             const itemTecPluz = item.tecnico_pluz || (typeof getTicketPluzTechnician === 'function' ? getTicketPluzTechnician(item.ticket) : 'SIN TÉCNICO');
             const matchTecPluz = !isAdmin || !mapTecPluz || ((typeof matchesMultiSelection === 'function') ? matchesMultiSelection(itemTecPluz, selTecPluz) : true);
+            const itemEstContr = getTicketContractorStatusForMap(item.ticket);
+            const matchEstContr = !canEditContr || !hasEstContrCtrl || ((typeof matchesMultiSelection === 'function') ? matchesMultiSelection(itemEstContr, selEstContr) : true);
             const matchCapaSed = !isAdmin || !mapCapaSed || ((typeof recordMatchesSedLayers === 'function') ? recordMatchesSedLayers(item, selCapasSed) : true);
             const numLlamadas = parseInt(item.llamadas || 0, 10) || 0;
             const matchLlamadas = !only7Llamadas || numLlamadas >= 7;
@@ -242,7 +281,7 @@
             const isImpSum = isAdmin && Boolean(item.es_suministro_importante || (typeof isSuministroImportante === 'function' && isSuministroImportante(item.suministro)));
             const matchImp = !onlyImpSum || isImpSum;
 
-            return matchQuery && matchDia && matchEst && matchEmp && matchFal && matchEstPluz && matchTecPluz && matchCapaSed && matchLlamadas && matchSed && matchSum && matchCrit && matchImp;
+            return matchQuery && matchDia && matchEst && matchEmp && matchFal && matchEstPluz && matchTecPluz && matchEstContr && matchCapaSed && matchLlamadas && matchSed && matchSum && matchCrit && matchImp;
         }
 
         const allRecordsSource = (tdRecords && tdRecords.length > 0) ? tdRecords : locs;
@@ -297,17 +336,101 @@
         } else if (root.SedCloudsManager && typeof root.SedCloudsManager.renderSedPerimeters === 'function') {
             root.SedCloudsManager.renderSedPerimeters(visibleLocations);
         }
+
+        if (typeof window !== 'undefined' && window.ContractorMapBulkManager) {
+            if (typeof window.ContractorMapBulkManager.syncContractorMapToolbarVisibility === 'function') {
+                window.ContractorMapBulkManager.syncContractorMapToolbarVisibility();
+            }
+            if (typeof window.ContractorMapBulkManager.refreshContractorLegendCounts === 'function') {
+                window.ContractorMapBulkManager.refreshContractorLegendCounts();
+            }
+        }
+    }
+
+    /**
+     * Refresca icono y popup de marcadores específicos (o todos) tras cambios de supervisión/selección contratista
+     * @param {Array<string>} [tickets] Lista opcional de tickets a refrescar; si se omite o está vacía, refresca todos
+     * @returns {number} Cantidad de marcadores actualizados
+     */
+    function refreshContractorMarkers(tickets) {
+        const mm = (typeof markerMap !== 'undefined') ? markerMap : (typeof window !== 'undefined' ? window.markerMap : (root ? root.markerMap : null));
+        if (!mm || typeof mm.get !== 'function') return 0;
+
+        const popups = getPopupsModule();
+        const targetKeys = (Array.isArray(tickets) && tickets.length > 0)
+            ? tickets.map((t) => String(t || '').trim().toLowerCase()).filter(Boolean)
+            : Array.from(mm.keys());
+
+        let updated = 0;
+        targetKeys.forEach((key) => {
+            const entry = mm.get(key);
+            if (!entry || !entry.marker || !entry.loc) return;
+            const { marker, loc } = entry;
+            loc.estado_contratista = getTicketContractorStatusForMap(loc.ticket);
+            if (typeof marker.setIcon === 'function') {
+                const nextIcon = getMarkerIcon(loc);
+                if (nextIcon) marker.setIcon(nextIcon);
+            }
+            if (popups && typeof popups.renderIncidentPopup === 'function' && typeof marker.setPopupContent === 'function') {
+                marker.setPopupContent(popups.renderIncidentPopup(loc));
+            }
+            updated++;
+        });
+
+        const mapEstContr = (typeof window !== 'undefined' && window.mapCtrlEstadoContratista)
+            ? window.mapCtrlEstadoContratista
+            : (root && root.mapCtrlEstadoContratista ? root.mapCtrlEstadoContratista : null);
+        if (mapEstContr) {
+            const statusValues = [];
+            if (typeof mm.forEach === 'function') {
+                mm.forEach((entry) => {
+                    if (entry && entry.loc) {
+                        const st = getTicketContractorStatusForMap(entry.loc.ticket);
+                        entry.loc.estado_contratista = st;
+                        statusValues.push(st);
+                    }
+                });
+            }
+            if (typeof syncMultiSelectControl === 'function') {
+                syncMultiSelectControl(
+                    mapEstContr,
+                    'mapMultiEstadoContratista',
+                    'Estado (Contr.)',
+                    statusValues,
+                    typeof applyMapFilters === 'function' ? applyMapFilters : undefined
+                );
+            } else {
+                if (typeof mapEstContr.setBaseOptions === 'function') {
+                    mapEstContr.setBaseOptions(statusValues);
+                }
+                if (typeof mapEstContr.setOptions === 'function') {
+                    mapEstContr.setOptions(statusValues);
+                }
+            }
+        }
+
+        const bulkMgr = (typeof window !== 'undefined' && window.ContractorMapBulkManager)
+            ? window.ContractorMapBulkManager
+            : (root && root.ContractorMapBulkManager ? root.ContractorMapBulkManager : null);
+        if (bulkMgr && typeof bulkMgr.refreshContractorLegendCounts === 'function') {
+            bulkMgr.refreshContractorLegendCounts();
+        }
+        return updated;
     }
 
     if (typeof window !== 'undefined') {
         window.setupMapMarkers = setupMapMarkers;
         window.renderMapMarkers = setupMapMarkers;
         window.filterMapMarkers = filterMapMarkers;
+        window.refreshContractorMarkers = refreshContractorMarkers;
+        window.getTicketContractorStatusForMap = getTicketContractorStatusForMap;
     }
 
     return {
         setupMapMarkers,
         filterMapMarkers,
+        refreshContractorMarkers,
+        getTicketContractorStatusForMap,
         getMarkerIcon,
         createMarkerIcon: getMarkerIcon
     };

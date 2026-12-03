@@ -1275,6 +1275,60 @@ body:not([data-primary-view="map"]) .map-legend {
   transform: scale(0.97);
 }
 
+/* --- SUPERVISIÓN CONTRATISTA: PINES DE ESTADO, SELECCIÓN MASIVA Y TARJETA POPUP --- */
+.marker-sla-badge.contr-pin-pendiente {
+  background: linear-gradient(135deg, #16a34a, #22c55e) !important;
+  border-color: #14532d !important;
+  color: #ffffff;
+}
+
+.marker-sla-badge.contr-pin-encurso {
+  background: linear-gradient(135deg, #2563eb, #0284c7) !important;
+  border-color: #1e3a8a !important;
+  color: #ffffff;
+}
+
+.marker-sla-badge.contr-pin-alerta {
+  background: linear-gradient(135deg, #9333ea, #a855f7) !important;
+  border-color: #581c87 !important;
+  color: #ffffff;
+}
+
+.marker-sla-badge.contr-pin-cerrado {
+  background: linear-gradient(135deg, #64748b, #94a3b8) !important;
+  border-color: #334155 !important;
+  color: #ffffff;
+  opacity: 0.72;
+  filter: grayscale(0.45);
+}
+
+.marker-sla-badge.is-bulk-selected {
+  outline: 3.5px solid #facc15 !important;
+  outline-offset: 2px;
+  transform: scale(1.14);
+  z-index: 1200 !important;
+}
+
+.oms-popup__card--contractor {
+  border-color: rgba(13, 148, 136, 0.34);
+  background: rgba(13, 148, 136, 0.08);
+}
+
+.oms-popup__card--contractor-empty {
+  border-style: dashed;
+  border-color: rgba(13, 148, 136, 0.45);
+  background: rgba(13, 148, 136, 0.05);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+}
+
+.oms-popup__card-title--contractor {
+  color: #0f766e;
+}
+
 /* --- HOVERS PROTEGIDOS PARA DISPOSITIVOS CON PUNTERO FINO --- */
 @media (hover: hover) and (pointer: fine) {
   .oms-marker-cluster:hover {

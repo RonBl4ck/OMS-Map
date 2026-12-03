@@ -24,7 +24,7 @@
     <link rel="stylesheet" href="assets/css/10-map.css?v=b3d6e422">
     <link rel="stylesheet" href="assets/css/20-dashboard.css?v=6e8dd661">
     <link rel="stylesheet" href="assets/css/40-technicians.css?v=515fd62a">
-    <link rel="stylesheet" href="assets/css/90-modern.css?v=57bc70b6">
+    <link rel="stylesheet" href="assets/css/90-modern.css?v=8efa0c09">
     <link rel="stylesheet" href="assets/css/30-responsive.css?v=f9cd0d42">
 </head>
 <body>
@@ -158,6 +158,7 @@
                 <div id="mapMultiEmpresa" class="custom-multiselect"><button type="button" class="multiselect-btn multiselect-btn--loading" disabled aria-busy="true">Empresa: —</button></div>
                 <div id="mapMultiFalla" class="custom-multiselect"><button type="button" class="multiselect-btn multiselect-btn--loading" disabled aria-busy="true">Falla: —</button></div>
                 <div id="mapMultiEstadoPluz" class="custom-multiselect" style="display: none;"><button type="button" class="multiselect-btn multiselect-btn--loading" disabled aria-busy="true">Estado (PLUZ): —</button></div>
+                <div id="mapMultiEstadoContratista" class="custom-multiselect" style="display: none;"><button type="button" class="multiselect-btn multiselect-btn--loading" disabled aria-busy="true">Estado (Contr.): —</button></div>
                 <div id="mapMultiTecnicoPluz" class="custom-multiselect" style="display: none;"><button type="button" class="multiselect-btn multiselect-btn--loading" disabled aria-busy="true">Técnico: —</button></div>
                 <div id="mapMultiCapaSed" class="custom-multiselect" style="display: none;"><button type="button" class="multiselect-btn multiselect-btn--loading" disabled aria-busy="true">🗂️ Capa SED: —</button></div>
                 <div id="mapMultiFiltros" class="custom-multiselect map-criteria-dropdown">
@@ -185,6 +186,7 @@
                         </label>
                     </div>
                 </div>
+                <button class="btn-action-sm btn-contractor-bulk-toggle" id="btnToggleContractorBulkMap" type="button" style="display: none;" data-requires-primary-data title="Seleccionar varios tickets en el mapa para asignar técnico y estado en bloque">🎯 Selección Masiva</button>
                 <button class="btn-action-sm btn-reset" id="btnLimpiar" type="button" data-requires-primary-data>Limpiar</button>
             </div>
         </div>
@@ -238,6 +240,47 @@
                 <span>&ge; 100% Plazo (Fuera de plazo)</span>
             </div>
         </div>
+
+        <div id="contractorMapLegendSection" class="contractor-legend-section" style="display: none;">
+            <div class="legend-section-divider">Estado Contratista</div>
+            <label class="contractor-legend-toggle">
+                <input type="checkbox" id="chkContractorColorMode" checked>
+                <span>Colorear por mi estado</span>
+            </label>
+            <div class="legend-items-list">
+                <div class="legend-item-row">
+                    <span class="legend-contr-dot legend-contr-sla"></span>
+                    <span>Sin tomar (Plazo): <strong id="contrLegendSinTomar">0</strong></span>
+                </div>
+                <div class="legend-item-row">
+                    <span class="legend-contr-dot legend-contr-green"></span>
+                    <span>Pendiente: <strong id="contrLegendPendiente">0</strong></span>
+                </div>
+                <div class="legend-item-row">
+                    <span class="legend-contr-dot legend-contr-blue"></span>
+                    <span>En curso: <strong id="contrLegendEnCurso">0</strong></span>
+                </div>
+                <div class="legend-item-row">
+                    <span class="legend-contr-dot legend-contr-purple"></span>
+                    <span>Alerta / Impedido: <strong id="contrLegendAlerta">0</strong></span>
+                </div>
+                <div class="legend-item-row">
+                    <span class="legend-contr-dot legend-contr-gray"></span>
+                    <span>Cerrado / Ejecutado: <strong id="contrLegendCerrado">0</strong></span>
+                </div>
+            </div>
+        </div>
+        </div>
+    </div>
+
+    <!-- Barra flotante de selección masiva en Mapa (Contratista) -->
+    <div id="contractorMapBulkBar" class="contractor-map-bulk-bar" role="region" aria-label="Selección masiva en mapa" style="display: none;">
+        <span class="contractor-bulk-bar-count">🎯 <strong id="contractorBulkCount">0</strong> seleccionados</span>
+        <div class="contractor-bulk-bar-actions">
+            <button type="button" id="btnContractorBoxSelect" class="ops-btn ops-btn-secondary ops-btn-sm" title="Arrastra un rectángulo en el mapa para seleccionar varios tickets (o mantén Shift + arrastrar)">⬜ Rectángulo</button>
+            <button type="button" id="btnContractorClearSelection" class="ops-btn ops-btn-secondary ops-btn-sm">Limpiar</button>
+            <button type="button" id="btnOpenContractorBulkModal" class="ops-btn ops-btn-primary ops-btn-sm">⚡ Asignar en bloque</button>
+            <button type="button" id="btnCloseContractorBulkMode" class="ops-btn ops-btn-secondary ops-btn-sm" title="Salir de selección masiva" aria-label="Salir de selección masiva">✕</button>
         </div>
     </div>
 
@@ -425,6 +468,10 @@
                     <button type="button" id="btnOpenBulkPluzEnEjecucion" class="btn-export-table td-btn-pluz-bulk" style="display: none;" title="Actualizar masivamente estado EN EJECUCIÓN o C. CAMPO en Supervisión PLUZ">
                         <span>⚡</span>
                         <span>Gestión Masiva (PLUZ)</span>
+                    </button>
+                    <button type="button" id="btnOpenBulkContractorTdOms" class="btn-export-table td-btn-contractor-bulk" style="display: none;" title="Carga masiva desde Excel para Supervisión Contratista (Ticket y JC)">
+                        <span>⚡</span>
+                        <span>Carga Masiva</span>
                     </button>
                     <button type="button" id="btnOpenHistorialPluzFromTdOms" class="btn-export-table td-btn-pluz-history" style="display: none;" title="Abrir historial completo de supervisión PLUZ">
                         <span>🛡️</span>
@@ -795,11 +842,17 @@
                 </p>
             </div>
             <div class="contratista-header-actions">
-                <button type="button" id="btnExportContratistaCsv" class="ops-btn ops-btn-secondary" title="Exportar registros visibles a CSV">
-                    📥 Exportar CSV
+                <button type="button" id="btnOpenBulkContractorTab" class="ops-btn ops-btn-secondary" style="display: none;" title="Carga masiva desde Excel (Ticket y JC)">
+                    ⚡ Carga Masiva
                 </button>
-                <button type="button" id="btnCloseContratista" class="ops-btn ops-btn-primary" title="Cerrar vista (Esc)">
-                    ✕ Cerrar
+                <button type="button" id="btnCopyContratistaWhatsapp" class="ops-btn ops-btn-primary" title="Copiar registros filtrados en formato listo para WhatsApp con enlaces de Google Maps">
+                    📋 Copiar WhatsApp
+                </button>
+                <button type="button" id="btnCopyContratistaTable" class="ops-btn ops-btn-secondary" title="Copiar registros filtrados como tabla (Excel / Google Sheets) con enlace de Google Maps">
+                    📊 Copiar tabla
+                </button>
+                <button type="button" id="btnExportContratistaCsv" class="ops-btn ops-btn-secondary" title="Exportar registros visibles a Excel (.xlsx)">
+                    📥 Exportar Excel
                 </button>
             </div>
         </div>
@@ -827,6 +880,24 @@
             </div>
         </div>
 
+        <section id="contratistaChartsSection" class="contratista-charts-section" aria-label="Analítica Operativa Contratista">
+            <div class="contratista-charts-toolbar">
+                <div class="contratista-charts-toolbar-left">
+                    <span class="contratista-charts-heading">Analítica del Turno</span>
+                    <div id="contratistaActiveChartFilterBar" class="contratista-active-filter-bar" style="display: none;"></div>
+                </div>
+                <button type="button" id="btnToggleContratistaCharts" class="ops-btn ops-btn-secondary ops-btn-sm is-collapsed" aria-expanded="false" aria-controls="contratistaChartsGrid">
+                    📊 Mostrar gráficos
+                </button>
+            </div>
+            <div id="contratistaChartsGrid" class="contratista-charts-grid is-collapsed" hidden></div>
+        </section>
+
+        <section id="contratistaWorkloadSection" class="contratista-workload-section" aria-label="Carga por Técnico">
+            <div class="contratista-workload-header">👷 Carga por Técnico (clic para filtrar)</div>
+            <div id="contratistaWorkloadGrid" class="contratista-workload-grid"></div>
+        </section>
+
         <div class="table-section-card contratista-table-card">
             <div class="contratista-filter-bar">
                 <div class="contratista-filter-field contratista-filter-field--search">
@@ -837,6 +908,12 @@
                     <label for="selectContratistaEstado" class="ops-label">Estado</label>
                     <select id="selectContratistaEstado" class="ops-input ops-input--compact">
                         <option value="">Todos los estados</option>
+                    </select>
+                </div>
+                <div class="contratista-filter-field">
+                    <label for="selectContratistaTecnico" class="ops-label">Técnico (JC)</label>
+                    <select id="selectContratistaTecnico" class="ops-input ops-input--compact">
+                        <option value="">Todos los técnicos</option>
                     </select>
                 </div>
                 <div class="contratista-filter-field" id="contratistaEmpresaFilterWrap" style="display: none;">
@@ -1141,6 +1218,7 @@
                         <span class="contractor-sup-pill">SED: <b id="contractorSupPillSed">--</b></span>
                         <span class="contractor-sup-pill">Suministro: <b id="contractorSupPillSuministro">--</b></span>
                         <span class="contractor-sup-pill">Intervalo: <b id="contractorSupPillIntervalo">--</b></span>
+                        <span class="contractor-sup-pill">Inicio: <b id="contractorSupPillHoraInicio">--</b></span>
                     </div>
                 </div>
                 <button id="btnCloseContractorSupModal" class="btn-close-modal" title="Cerrar (Esc)" type="button">✕</button>
@@ -1168,7 +1246,7 @@
                         <div class="sup-grid-2 contractor-sup-grid-spaced">
                             <div>
                                 <label for="contractorSupInputTecnico" class="sup-field-label">
-                                    <span>Técnico (JC):</span>
+                                    <span>Técnico (JC):<span class="contractor-req-star" data-closure-req hidden>*</span></span>
                                     <button type="button" id="btnRefreshContractorOperaLogJc" class="sup-jc-refresh-btn" title="Actualizar lista de JC desde OperaLog">🔄 OperaLog</button>
                                 </label>
                                 <div class="sup-jc-combobox">
@@ -1177,18 +1255,18 @@
                                 </div>
                             </div>
                             <div>
-                                <label for="contractorSupInputCodigo" class="sup-field-label">Código:</label>
+                                <label for="contractorSupInputCodigo" class="sup-field-label"><span>Código:<span class="contractor-req-star" data-closure-req hidden>*</span></span></label>
                                 <input type="text" id="contractorSupInputCodigo" class="ops-input ops-input--compact" placeholder="Código de cierre / falla...">
                             </div>
                         </div>
 
                         <div class="sup-field-spaced contractor-sup-field-spaced">
-                            <label for="contractorSupInputHoraRest" class="sup-field-label sup-field-label--eta">⏱️ Hora de Restauración (Fecha y Hora):</label>
+                            <label for="contractorSupInputHoraRest" class="sup-field-label sup-field-label--eta">⏱️ Hora de Restauración (Fecha y Hora):<span class="contractor-req-star" data-closure-req hidden>*</span></label>
                             <input type="datetime-local" id="contractorSupInputHoraRest" class="ops-input ops-input--compact sup-input-eta">
                         </div>
 
                         <div class="sup-field-spaced contractor-sup-field-spaced">
-                            <label for="contractorSupInputDescargo" class="sup-field-label">Descargo / Observación:</label>
+                            <label for="contractorSupInputDescargo" class="sup-field-label"><span>Descargo / Observación:<span class="contractor-req-star" data-closure-req hidden>*</span></span></label>
                             <textarea id="contractorSupInputDescargo" class="ops-textarea ops-textarea--compact" rows="3" placeholder="Detalle del trabajo realizado, descargo técnico o impedimento..."></textarea>
                         </div>
                     </div>
@@ -1197,10 +1275,131 @@
                         <span id="contractorSupFeedback" class="sup-save-feedback" style="display: none;"></span>
                         <div class="contractor-sup-footer-actions">
                             <button type="button" id="btnCancelContractorSupModal" class="ops-btn ops-btn-secondary">Cancelar</button>
+                            <button type="button" id="btnCloseOmsContractor" class="ops-btn ops-btn-danger" style="display: none;" title="Guardar cierre y enviar ticket a base CIERRE_OMS">🔒 Cerrar OMS</button>
                             <button type="submit" id="btnSaveContractorSupLog" class="ops-btn ops-btn-primary sup-save-btn">💾 Guardar Supervisión</button>
                         </div>
                     </div>
                 </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL DE ASIGNACIÓN MASIVA EN MAPA (CONTRATISTA) -->
+    <div id="contractorMapBulkModalOverlay" class="tech-modal-overlay supervisor-slide-drawer" role="dialog" aria-modal="true" aria-labelledby="contractorBulkModalTitle" style="display: none;">
+        <div class="tech-detail-dialog contractor-sup-modal-dialog">
+            <div class="tech-detail-header sup-drawer-header">
+                <div>
+                    <div class="sup-header-top">
+                        <h3 id="contractorBulkModalTitle" class="sup-header-title">
+                            ⚡ Asignación Masiva en Mapa (<span id="contractorBulkModalCount">0</span> tickets)
+                        </h3>
+                    </div>
+                </div>
+                <button id="btnCloseContractorBulkModal" class="btn-close-modal" title="Cerrar (Esc)" type="button">✕</button>
+            </div>
+            <div class="tech-detail-body sup-drawer-body">
+                <div id="contractorBulkTicketChips" class="contractor-bulk-ticket-chips"></div>
+                <form id="contractorBulkForm" class="sup-ticket-form-box" autocomplete="off">
+                    <div class="sup-form-subcard sup-form-subcard--operativo">
+                        <label class="sup-subcard-label">
+                            <span>ESTADO DE SUPERVISIÓN:</span>
+                            <span class="sup-subcard-hint">(Obligatorio)</span>
+                        </label>
+                        <div class="sup-chips-row" id="contractorBulkEstadoChips">
+                            <button type="button" class="sup-chip-btn active" data-val="PENDIENTE">⏳ PENDIENTE</button>
+                            <button type="button" class="sup-chip-btn" data-val="EN CAMINO">🚗 EN CAMINO</button>
+                            <button type="button" class="sup-chip-btn" data-val="EN EJECUCION">⚙️ EN EJECUCIÓN</button>
+                            <button type="button" class="sup-chip-btn" data-val="IMPEDIDO">⛔ IMPEDIDO</button>
+                            <button type="button" class="sup-chip-btn" data-val="DERIVADO">↗️ DERIVADO</button>
+                        </div>
+                        <div class="sup-field-spaced">
+                            <input type="text" id="contractorBulkInputEstado" class="ops-input ops-input--compact" value="PENDIENTE" placeholder="Estado operativo..." required>
+                        </div>
+                        <div class="sup-field-spaced contractor-sup-field-spaced">
+                            <label for="contractorBulkInputTecnico" class="sup-field-label">
+                                <span>Técnico (JC):</span>
+                                <button type="button" id="btnRefreshContractorBulkJc" class="sup-jc-refresh-btn" title="Actualizar lista de JC desde OperaLog">🔄 OperaLog</button>
+                            </label>
+                            <div class="sup-jc-combobox">
+                                <input type="text" id="contractorBulkInputTecnico" class="ops-input ops-input--compact" autocomplete="off" placeholder="Buscar o escribir JC...">
+                                <div id="contractorBulkJcDropdown" class="sup-jc-dropdown" role="listbox" style="display: none;"></div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="sup-form-footer">
+                        <span id="contractorBulkFeedback" class="sup-save-feedback" style="display: none;"></span>
+                        <div class="contractor-sup-footer-actions">
+                            <button type="submit" id="btnSaveContractorBulk" class="ops-btn ops-btn-primary sup-save-btn">💾 Asignar en bloque</button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- POP-UP DE CONFLICTO DE REASIGNACIÓN DE JC (CONTRATISTA) -->
+    <div id="contractorBulkConflictOverlay" class="ops-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="contractorBulkConflictTitle" style="display: none;">
+        <div class="ops-modal-dialog ops-modal-dialog--md contractor-conflict-dialog">
+            <div class="ops-modal-header">
+                <div>
+                    <h3 id="contractorBulkConflictTitle" class="ops-modal-title">⚠️ Tickets ya asignados a otro JC</h3>
+                </div>
+            </div>
+            <div class="ops-modal-body">
+                <p id="contractorBulkConflictSummary" class="contractor-conflict-summary"></p>
+                <div id="contractorBulkConflictList" class="contractor-conflict-list"></div>
+            </div>
+            <div class="ops-modal-footer contractor-conflict-footer">
+                <button type="button" id="btnConflictCancel" class="ops-btn ops-btn-secondary">Cancelar</button>
+                <div class="contractor-conflict-primary-actions">
+                    <button type="button" id="btnConflictSkipAssigned" class="ops-btn ops-btn-secondary">Omitir ya asignados</button>
+                    <button type="button" id="btnConflictReassignAll" class="ops-btn ops-btn-primary">Reasignar de todas formas</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL DE CARGA MASIVA EXCEL CONTRATISTA -->
+    <div id="contractorExcelBulkModalOverlay" class="ops-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="contractorExcelBulkModalTitle" style="display: none;">
+        <div class="ops-modal-dialog ops-modal-dialog--md contractor-excel-bulk-dialog">
+            <div class="ops-modal-header ops-modal-header--green">
+                <div>
+                    <h3 id="contractorExcelBulkModalTitle" class="ops-modal-title">⚡ Carga Masiva Contratista (Excel)</h3>
+                    <p class="ops-modal-subtitle">Pega desde Excel (Ticket y JC), valida contra OperaLog y aplica el estado de despacho en lote.</p>
+                </div>
+                <button id="btnCloseContractorExcelBulk" class="btn-close-modal" title="Cerrar (Esc)" type="button">✕</button>
+            </div>
+            <div class="ops-modal-body">
+                <div class="bulk-pluz-field">
+                    <span class="ops-label">🏷️ Estado de despacho a asignar:</span>
+                    <div id="contractorExcelEstadoChips" class="sup-chips-row">
+                        <button type="button" class="sup-chip-btn active" data-val="PENDIENTE" aria-pressed="true">⏳ PENDIENTE</button>
+                        <button type="button" class="sup-chip-btn" data-val="EN CAMINO" aria-pressed="false">🚗 EN CAMINO</button>
+                        <button type="button" class="sup-chip-btn" data-val="EN EJECUCION" aria-pressed="false">⚙️ EN EJECUCIÓN</button>
+                        <button type="button" class="sup-chip-btn" data-val="IMPEDIDO" aria-pressed="false">⛔ IMPEDIDO</button>
+                        <button type="button" class="sup-chip-btn" data-val="DERIVADO" aria-pressed="false">↗️ DERIVADO</button>
+                    </div>
+                </div>
+                <div class="bulk-pluz-field">
+                    <label for="contractorExcelTicketsInput" class="ops-label">📋 Pega filas desde Excel (Ticket y JC):</label>
+                    <textarea id="contractorExcelTicketsInput" class="ops-textarea bulk-pluz-textarea" rows="6" placeholder="Pega desde Excel (Ticket y JC), ej:&#10;2600269565&#09;ACHO MANUYAMA&#10;2600269481&#09;PEREZ LOPEZ"></textarea>
+                    <div class="bulk-pluz-meta">
+                        <span class="bulk-pluz-count">🔍 <strong id="contractorExcelDetectionCount">0</strong> tickets detectados</span>
+                        <span class="bulk-pluz-matched">(<strong id="contractorExcelMatchedCount">0</strong> activos en OMS)</span>
+                    </div>
+                </div>
+                <div id="contractorExcelBulkPreviewContainer" class="bulk-pluz-preview" style="display: none;">
+                    <div class="bulk-pluz-preview-head">
+                        <span>👁️ Vista previa (Ticket ➔ JC):</span>
+                        <span id="contractorExcelBulkPreviewSummary" class="bulk-pluz-preview-summary"></span>
+                    </div>
+                    <div id="contractorExcelBulkPreviewList" class="contractor-excel-preview-list"></div>
+                </div>
+                <div id="contractorExcelBulkAlert" class="bulk-alert-box" style="display: none;"></div>
+                <div class="ops-modal-footer ops-modal-footer--end">
+                    <button type="button" id="btnCancelContractorExcelBulk" class="ops-btn ops-btn-secondary">Cancelar</button>
+                    <button type="button" id="btnSaveContractorExcelBulk" class="ops-btn ops-btn-success">💾 Aplicar Carga Masiva</button>
+                </div>
             </div>
         </div>
     </div>
@@ -1445,11 +1644,11 @@
     <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 
     <!-- Paquete unificado de Estado, Utilidades, Componentes y Servicios Modulares (1 petición en lugar de 13) -->
-    <script src="assets/js/00-modules.bundle.js?v=18534428"></script>
+    <script src="assets/js/00-modules.bundle.js?v=bc78794b"></script>
 
     <script src="assets/js/00-core.js?v=24e9a9ac"></script>
     <script src="assets/js/sed-geometry.js?v=3bed3b46"></script>
-    <script src="assets/js/10-map.js?v=1ed4a145"></script>
+    <script src="assets/js/10-map.js?v=653fbe19"></script>
     <script src="assets/js/components/pluz24hMatrix.js?v=3224b8e6"></script>
     <script src="assets/js/20-dashboard.js?v=0bb53c64"></script>
     <script src="assets/js/22-seguimiento-dia.js?v=eb0e95f5"></script>
@@ -1461,9 +1660,9 @@
     <script src="assets/js/services/cerradosService.js?v=5af52dff"></script>
     <script src="assets/js/42-seguimiento-cerrados.js?v=aeb1a052"></script>
     <script src="assets/js/45-historial-pluz.js?v=1acd0624"></script>
-    <script src="assets/js/46-contratista-view.js?v=6f00c6dd"></script>
-    <script src="assets/js/50-navigation.js?v=b49c6352"></script>
-    <script src="assets/js/60-auth.js?v=d0f32cbe"></script>
+    <script src="assets/js/46-contratista-view.js?v=fe959fd4"></script>
+    <script src="assets/js/50-navigation.js?v=6b447e53"></script>
+    <script src="assets/js/60-auth.js?v=a0098637"></script>
     <script src="assets/js/70-admin.js?v=75d2f1a6"></script>
     <script src="assets/js/80-bootstrap.js?v=d0fcc834"></script>
 </body>

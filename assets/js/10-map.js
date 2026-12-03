@@ -144,9 +144,19 @@
             leafletMap.on('zoomend', syncSedCloudLabelVisibility);
         }
 
-        let mapCtrlDia, mapCtrlEstado, mapCtrlEmpresa, mapCtrlFalla, mapCtrlEstadoPluz, mapCtrlTecnicoPluz, mapCtrlCapaSed;
+        function getTicketContractorStatusForMap(ticket) {
+            if (typeof window !== 'undefined' && window.ContractorSupervisionService && typeof window.ContractorSupervisionService.getContractorStatusLabelForMap === 'function') {
+                return window.ContractorSupervisionService.getContractorStatusLabelForMap(ticket);
+            }
+            return 'SIN ESTADO';
+        }
+        if (typeof window !== 'undefined') {
+            window.getTicketContractorStatusForMap = getTicketContractorStatusForMap;
+        }
+
+        let mapCtrlDia, mapCtrlEstado, mapCtrlEmpresa, mapCtrlFalla, mapCtrlEstadoPluz, mapCtrlTecnicoPluz, mapCtrlEstadoContratista, mapCtrlCapaSed;
         let tdCtrlDia, tdCtrlIntervalo, tdCtrlEmpresa, tdCtrlFalla, tdCtrlEstado, tdCtrlEstadoPluz, tdCtrlCapaSed;
-        const MAP_FILTER_FIELDS = { dia: 'mapMultiDia', estado: 'mapMultiEstado', empresa: 'mapMultiEmpresa', falla: 'mapMultiFalla', estado_pluz: 'mapMultiEstadoPluz', tecnico_pluz: 'mapMultiTecnicoPluz' };
+        const MAP_FILTER_FIELDS = { dia: 'mapMultiDia', estado: 'mapMultiEstado', empresa: 'mapMultiEmpresa', falla: 'mapMultiFalla', estado_pluz: 'mapMultiEstadoPluz', tecnico_pluz: 'mapMultiTecnicoPluz', estado_contratista: 'mapMultiEstadoContratista' };
         const TD_FILTER_FIELDS = { dia: 'tdMultiDia', intervalo: 'tdMultiIntervalo', empresa: 'tdMultiEmpresa', falla: 'tdMultiFalla', estado: 'tdMultiEstado', estado_pluz: 'tdMultiEstadoPluz' };
 
         function filterSelections(controls) {
@@ -161,7 +171,7 @@
         }
 
         function applyMapFilters() {
-            const controls = { mapMultiDia: mapCtrlDia, mapMultiEstado: mapCtrlEstado, mapMultiEmpresa: mapCtrlEmpresa, mapMultiFalla: mapCtrlFalla, mapMultiEstadoPluz: mapCtrlEstadoPluz, mapMultiTecnicoPluz: mapCtrlTecnicoPluz };
+            const controls = { mapMultiDia: mapCtrlDia, mapMultiEstado: mapCtrlEstado, mapMultiEmpresa: mapCtrlEmpresa, mapMultiFalla: mapCtrlFalla, mapMultiEstadoPluz: mapCtrlEstadoPluz, mapMultiTecnicoPluz: mapCtrlTecnicoPluz, mapMultiEstadoContratista: mapCtrlEstadoContratista };
             refreshFacetedControls(mapLocations, MAP_FILTER_FIELDS, controls);
             filterMapMarkers();
         }
@@ -355,6 +365,7 @@
 
                 const estadoPluzVal = (typeof getTicketPluzStatus === 'function') ? getTicketPluzStatus(ticket) : 'SIN REGISTRO';
                 const tecnicoPluzVal = (typeof getTicketPluzTechnician === 'function') ? getTicketPluzTechnician(ticket) : 'SIN TÉCNICO';
+                const estadoContratistaVal = getTicketContractorStatusForMap(ticket);
                 const isAdminRecord = (typeof isCurrentUserAdmin === 'function')
                     ? isCurrentUserAdmin()
                     : (typeof sessionStorage !== 'undefined' && (sessionStorage.getItem('oms_user_role') === 'admin' || sessionStorage.getItem('oms_user_role') === '*'));
@@ -365,7 +376,7 @@
                 const suministroImportanteTitular = impSuministroInfo ? impSuministroInfo.titular : '';
 
                 const record = {
-                    lat, lon, ticket, odm, estado: est, estado_pluz: estadoPluzVal, tecnico_pluz: tecnicoPluzVal, empresa: emp, falla: fal, prioridad, duracion, sla,
+                    lat, lon, ticket, odm, estado: est, estado_pluz: estadoPluzVal, tecnico_pluz: tecnicoPluzVal, estado_contratista: estadoContratistaVal, empresa: emp, falla: fal, prioridad, duracion, sla,
                     sla_max_horas: slaMaxHoras, fecha_limite_sla: fechaLimiteSla,
                     cadena, suministro, suministro_count: finalSuministroCount, suministro_historial: parsedHistorialItems, suministro_ventana_dias: parsedDias, suministro_reincidente: isSuministroReincidente,
                     es_suministro_importante: esSuministroImportante, suministro_importante_titular: suministroImportanteTitular,
@@ -434,6 +445,13 @@
                 applyMapFilters,
                 { searchable: true, searchPlaceholder: "Buscar técnico..." }
             );
+            mapCtrlEstadoContratista = syncMultiSelectControl(
+                mapCtrlEstadoContratista,
+                "mapMultiEstadoContratista",
+                "Estado (Contr.)",
+                mapLocations.map(m => getTicketContractorStatusForMap(m.ticket)),
+                applyMapFilters
+            );
             if (typeof initSedLayerMultiSelect === 'function') {
                 mapCtrlCapaSed = syncSedLayerControl(mapCtrlCapaSed, "mapMultiCapaSed", "Capa SED", applyMapFilters);
             }
@@ -456,6 +474,7 @@
                 window.mapCtrlFalla = mapCtrlFalla;
                 window.mapCtrlEstadoPluz = mapCtrlEstadoPluz;
                 window.mapCtrlTecnicoPluz = mapCtrlTecnicoPluz;
+                window.mapCtrlEstadoContratista = mapCtrlEstadoContratista;
                 window.mapCtrlCapaSed = mapCtrlCapaSed;
                 window.tdCtrlDia = tdCtrlDia;
                 window.tdCtrlIntervalo = tdCtrlIntervalo;
@@ -673,6 +692,12 @@
                     autoPanPaddingBottomRight: L.point(16, 84),
                     maxWidth: 310
                 });
+                marker.on('click', () => {
+                    if (window.ContractorMapBulkManager && window.ContractorMapBulkManager.isBulkSelectMode()) {
+                        window.ContractorMapBulkManager.toggleTicketSelection(loc.ticket);
+                        marker.closePopup();
+                    }
+                });
                 marker.on('popupopen', () => focusSedCloud(loc.sed));
                 marker.on('popupclose', () => focusSedCloud(null));
                 markerMap.set(loc.ticket.toLowerCase(), { marker, loc });
@@ -682,6 +707,14 @@
                 checkAndNotifyCriticalSedsOnLoad();
             }
             window.renderMapMarkers = setupMapMarkers;
+            if (window.ContractorMapBulkManager) {
+                if (typeof window.ContractorMapBulkManager.syncContractorMapToolbarVisibility === 'function') {
+                    window.ContractorMapBulkManager.syncContractorMapToolbarVisibility();
+                }
+                if (typeof window.ContractorMapBulkManager.refreshContractorLegendCounts === 'function') {
+                    window.ContractorMapBulkManager.refreshContractorLegendCounts();
+                }
+            }
         }
         window.renderMapMarkers = setupMapMarkers;
 
@@ -1261,6 +1294,14 @@
             const selFallas = mapCtrlFalla ? mapCtrlFalla.getSelected() : [];
             const selEstPluz = mapCtrlEstadoPluz ? mapCtrlEstadoPluz.getSelected() : [];
             const selTecPluz = mapCtrlTecnicoPluz ? mapCtrlTecnicoPluz.getSelected() : [];
+            const selEstContr = mapCtrlEstadoContratista ? mapCtrlEstadoContratista.getSelected() : [];
+            const hasEstContrCtrl = Boolean(mapCtrlEstadoContratista);
+            const canEditContr = Boolean(
+                typeof window !== 'undefined' &&
+                window.ContractorSupervisionService &&
+                typeof window.ContractorSupervisionService.canEditContractorSupervision === 'function' &&
+                window.ContractorSupervisionService.canEditContractorSupervision()
+            );
             const selCapasSed = mapCtrlCapaSed ? mapCtrlCapaSed.getSelected() : [];
             const chk7 = document.getElementById("chk7LlamadasMap");
             const only7Llamadas = chk7 ? chk7.checked : false;
@@ -1301,6 +1342,8 @@
                 const matchEstPluz = !isAdmin || !mapCtrlEstadoPluz || matchesMultiSelection(itemEstPluz, selEstPluz);
                 const itemTecPluz = item.tecnico_pluz || (typeof getTicketPluzTechnician === 'function' ? getTicketPluzTechnician(item.ticket) : 'SIN TÉCNICO');
                 const matchTecPluz = !isAdmin || !mapCtrlTecnicoPluz || matchesMultiSelection(itemTecPluz, selTecPluz);
+                const itemEstContr = getTicketContractorStatusForMap(item.ticket);
+                const matchEstContr = !canEditContr || !hasEstContrCtrl || matchesMultiSelection(itemEstContr, selEstContr);
                 const matchCapaSed = !isAdmin || !mapCtrlCapaSed || (typeof recordMatchesSedLayers === 'function' ? recordMatchesSedLayers(item, selCapasSed) : true);
                 const numLlamadas = parseInt(item.llamadas || 0, 10) || 0;
                 const matchLlamadas = !only7Llamadas || numLlamadas >= 7;
@@ -1311,7 +1354,7 @@
                 const isImpSum = isAdmin && Boolean(item.es_suministro_importante || (typeof isSuministroImportante === 'function' && isSuministroImportante(item.suministro)));
                 const matchImp = !onlyImpSum || isImpSum;
 
-                return matchQuery && matchDia && matchEst && matchEmp && matchFal && matchEstPluz && matchTecPluz && matchCapaSed && matchLlamadas && matchSed && matchSum && matchCrit && matchImp;
+                return matchQuery && matchDia && matchEst && matchEmp && matchFal && matchEstPluz && matchTecPluz && matchEstContr && matchCapaSed && matchLlamadas && matchSed && matchSum && matchCrit && matchImp;
             }
 
             // Contar el total de incidencias que cumplen el filtro (incluyendo las no georreferenciadas / sin GPS)
@@ -1361,6 +1404,15 @@
             document.getElementById("topNavCount").innerText = count > 0 ? `🚨 ${count}` : '0';
 
             renderSedPerimeters(visibleLocations);
+
+            if (window.ContractorMapBulkManager) {
+                if (typeof window.ContractorMapBulkManager.syncContractorMapToolbarVisibility === 'function') {
+                    window.ContractorMapBulkManager.syncContractorMapToolbarVisibility();
+                }
+                if (typeof window.ContractorMapBulkManager.refreshContractorLegendCounts === 'function') {
+                    window.ContractorMapBulkManager.refreshContractorLegendCounts();
+                }
+            }
         }
 
         function renderSedPerimeters(locations) {
@@ -1678,6 +1730,7 @@
                 if (mapCtrlFalla) mapCtrlFalla.reset();
                 if (mapCtrlEstadoPluz) mapCtrlEstadoPluz.reset();
                 if (mapCtrlTecnicoPluz) mapCtrlTecnicoPluz.reset();
+                if (mapCtrlEstadoContratista) mapCtrlEstadoContratista.reset();
                 if (mapCtrlCapaSed) mapCtrlCapaSed.reset();
                 updateMapFiltrosDropdownLabel();
                 filterMapMarkers();

@@ -2216,6 +2216,60 @@ body:not([data-primary-view="map"]) .map-legend {
   transform: scale(0.97);
 }
 
+/* --- SUPERVISIÓN CONTRATISTA: PINES DE ESTADO, SELECCIÓN MASIVA Y TARJETA POPUP --- */
+.marker-sla-badge.contr-pin-pendiente {
+  background: linear-gradient(135deg, #16a34a, #22c55e) !important;
+  border-color: #14532d !important;
+  color: #ffffff;
+}
+
+.marker-sla-badge.contr-pin-encurso {
+  background: linear-gradient(135deg, #2563eb, #0284c7) !important;
+  border-color: #1e3a8a !important;
+  color: #ffffff;
+}
+
+.marker-sla-badge.contr-pin-alerta {
+  background: linear-gradient(135deg, #9333ea, #a855f7) !important;
+  border-color: #581c87 !important;
+  color: #ffffff;
+}
+
+.marker-sla-badge.contr-pin-cerrado {
+  background: linear-gradient(135deg, #64748b, #94a3b8) !important;
+  border-color: #334155 !important;
+  color: #ffffff;
+  opacity: 0.72;
+  filter: grayscale(0.45);
+}
+
+.marker-sla-badge.is-bulk-selected {
+  outline: 3.5px solid #facc15 !important;
+  outline-offset: 2px;
+  transform: scale(1.14);
+  z-index: 1200 !important;
+}
+
+.oms-popup__card--contractor {
+  border-color: rgba(13, 148, 136, 0.34);
+  background: rgba(13, 148, 136, 0.08);
+}
+
+.oms-popup__card--contractor-empty {
+  border-style: dashed;
+  border-color: rgba(13, 148, 136, 0.45);
+  background: rgba(13, 148, 136, 0.05);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+}
+
+.oms-popup__card-title--contractor {
+  color: #0f766e;
+}
+
 /* --- HOVERS PROTEGIDOS PARA DISPOSITIVOS CON PUNTERO FINO --- */
 @media (hover: hover) and (pointer: fine) {
   .oms-marker-cluster:hover {
@@ -6742,6 +6796,588 @@ tr.row-sup-overdue {
   margin-left: auto;
 }
 
+/* ==========================================================================
+   SELECCIÓN MASIVA EN MAPA, LEYENDA CONTRATISTA Y CARGA POR TÉCNICO
+   ========================================================================== */
+
+.btn-contractor-bulk-toggle {
+  background: var(--surface-card);
+  color: var(--pluz-blue);
+  border: 1px solid rgba(60, 90, 159, 0.35);
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background-color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
+}
+
+.btn-contractor-bulk-toggle:hover {
+  background: var(--pluz-blue-subtle);
+  border-color: var(--pluz-blue);
+}
+
+.btn-contractor-bulk-toggle.active {
+  background: var(--pluz-blue);
+  color: #ffffff;
+  border-color: var(--pluz-blue);
+  box-shadow: 0 0 0 3px rgba(60, 90, 159, 0.22);
+}
+
+.contractor-map-bulk-bar {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 8px 14px;
+  background: rgba(15, 23, 42, 0.94);
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 999px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.32);
+  backdrop-filter: blur(8px);
+  max-width: calc(100vw - 24px);
+}
+
+.contractor-bulk-bar-count {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #e2e8f0;
+  white-space: nowrap;
+  padding-right: 4px;
+}
+
+.contractor-bulk-bar-count strong {
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+}
+
+.contractor-bulk-bar-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.contractor-map-bulk-bar #btnContractorBoxSelect.active {
+  background: #2563eb;
+  color: #ffffff;
+  border-color: #2563eb;
+}
+
+.map-box-select-active {
+  cursor: crosshair !important;
+}
+
+.contractor-legend-section {
+  margin-top: 8px;
+}
+
+.contractor-legend-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-primary);
+  margin: 4px 0 6px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.contractor-legend-toggle input {
+  margin: 0;
+  accent-color: var(--pluz-blue);
+  cursor: pointer;
+}
+
+.legend-contr-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  border: 1.5px solid rgba(15, 23, 42, 0.25);
+}
+
+.legend-contr-sla {
+  background: #f97316;
+}
+
+.legend-contr-green {
+  background: #22c55e;
+}
+
+.legend-contr-blue {
+  background: #2563eb;
+}
+
+.legend-contr-purple {
+  background: #9333ea;
+}
+
+.legend-contr-gray {
+  background: #64748b;
+}
+
+.contractor-bulk-ticket-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 120px;
+  overflow-y: auto;
+  margin-bottom: 10px;
+  padding: 8px;
+  background: var(--surface-canvas);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+}
+
+.contractor-bulk-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--pluz-blue-subtle);
+  color: var(--pluz-blue);
+  border: 1px solid rgba(60, 90, 159, 0.28);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.contractor-bulk-chip__remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(60, 90, 159, 0.14);
+  color: var(--pluz-blue);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.contractor-bulk-chip__remove:hover {
+  background: rgba(220, 38, 38, 0.16);
+  color: #dc2626;
+}
+
+#contractorMapBulkModalOverlay .contractor-sup-modal-dialog {
+  max-width: 560px;
+  width: 100%;
+}
+
+.contratista-workload-section {
+  max-width: min(1560px, 100%);
+  width: 100%;
+  margin: 0 auto var(--space-3);
+  padding: 12px 14px;
+  background: var(--surface-card);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  box-sizing: border-box;
+}
+
+.contratista-workload-header {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--ink-primary);
+  margin-bottom: 10px;
+  letter-spacing: -0.01em;
+}
+
+.contratista-workload-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+}
+
+.contratista-workload-card,
+.contr-workload-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  background: var(--surface-canvas);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  color: var(--ink-primary);
+  transition: border-color var(--duration-fast) var(--ease-out), background-color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-out);
+}
+
+.contratista-workload-card:hover,
+.contr-workload-card:hover {
+  border-color: var(--pluz-blue);
+  background: var(--surface-card);
+  box-shadow: var(--shadow-sm);
+  transform: translateY(-1px);
+}
+
+.contratista-workload-card.is-active,
+.contratista-workload-card.active,
+.contr-workload-card.is-active,
+.contr-workload-card.active {
+  border-color: var(--pluz-blue);
+  background: var(--pluz-blue-subtle);
+  box-shadow: 0 0 0 2px rgba(60, 90, 159, 0.22);
+}
+
+.contr-workload-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.contr-workload-tech {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.contr-workload-total {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--pluz-dark);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.contr-workload-meta {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.contr-workload-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.contr-wl-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid transparent;
+}
+
+.contr-wl-pendiente {
+  background: rgba(34, 197, 94, 0.14);
+  color: #15803d;
+  border-color: rgba(34, 197, 94, 0.3);
+}
+
+.contr-wl-encurso {
+  background: rgba(37, 99, 235, 0.12);
+  color: #1d4ed8;
+  border-color: rgba(37, 99, 235, 0.28);
+}
+
+.contr-wl-alerta {
+  background: rgba(147, 51, 234, 0.12);
+  color: #7e22ce;
+  border-color: rgba(147, 51, 234, 0.28);
+}
+
+.contr-wl-cerrado {
+  background: rgba(100, 116, 139, 0.14);
+  color: #475569;
+  border-color: rgba(100, 116, 139, 0.28);
+}
+
+#contractorMapBulkModalOverlay .sup-jc-dropdown {
+  top: auto;
+  bottom: calc(100% + 6px);
+  max-height: 240px;
+  z-index: 60;
+  box-shadow: 0 -10px 26px rgba(15, 23, 42, 0.18);
+}
+
+/* --- FASE 2 CONTRATISTA: VALIDACIÓN CIERRE, CERRAR OMS, CONFLICTO JC Y CARGA MASIVA EXCEL --- */
+.contractor-req-star {
+  color: #dc2626;
+  font-weight: 800;
+  margin-left: 3px;
+}
+
+#btnCloseOmsContractor.ops-btn-danger {
+  background: #dc2626;
+  color: #ffffff;
+  border-color: #dc2626;
+}
+
+#btnCloseOmsContractor.ops-btn-danger:hover:not(:disabled) {
+  background: #b91c1c;
+  border-color: #b91c1c;
+}
+
+.oms-popup__contractor-jc {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 6px 0 8px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: rgba(37, 99, 235, 0.08);
+  border: 1px solid rgba(37, 99, 235, 0.22);
+  font-size: 11.5px;
+  color: #1e3a8a;
+}
+
+.oms-popup__contractor-jc-name {
+  font-weight: 800;
+  color: #1e40af;
+}
+
+.oms-popup__contractor-jc.is-unassigned {
+  background: var(--surface-subtle, #f8fafc);
+  border-color: var(--border-default, #e2e8f0);
+  color: var(--ink-muted, #64748b);
+}
+
+.oms-popup__contractor-jc.is-unassigned .oms-popup__contractor-jc-name {
+  font-weight: 600;
+  color: var(--ink-muted, #64748b);
+}
+
+#contractorBulkConflictOverlay {
+  z-index: 10120;
+}
+
+.contractor-conflict-dialog {
+  max-width: 540px;
+}
+
+.contractor-conflict-summary {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-primary);
+  font-weight: 600;
+}
+
+.contractor-conflict-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 8px;
+  background: var(--surface-canvas);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+}
+
+.contractor-conflict-item,
+.contractor-conflict-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px 10px;
+  background: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xs);
+  font-size: 12px;
+}
+
+.contractor-conflict-ticket {
+  font-family: var(--font-mono);
+  font-weight: 800;
+  color: var(--pluz-blue);
+}
+
+.contractor-conflict-jc {
+  font-weight: 700;
+  color: var(--ink-primary);
+  flex: 1;
+  min-width: 140px;
+}
+
+.contractor-conflict-estado {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-default);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.contractor-conflict-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.contractor-conflict-primary-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.contractor-excel-bulk-dialog {
+  max-width: 640px;
+}
+
+.contractor-excel-preview-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 210px;
+  overflow-y: auto;
+  margin-top: 8px;
+}
+
+.contractor-excel-preview-row,
+.excel-bulk-preview-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 9px;
+  background: var(--surface-card);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xs);
+  font-size: 12px;
+}
+
+.excel-bulk-preview-ticket {
+  font-family: var(--font-mono);
+  font-weight: 800;
+  color: var(--pluz-blue);
+}
+
+.excel-bulk-preview-jc {
+  font-weight: 700;
+  color: var(--ink-primary);
+  flex: 1;
+  min-width: 130px;
+}
+
+.excel-bulk-preview-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.excel-bulk-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  border: 1px solid transparent;
+}
+
+.excel-bulk-badge-operalog {
+  background: rgba(34, 197, 94, 0.14);
+  color: #15803d;
+  border-color: rgba(34, 197, 94, 0.3);
+}
+
+.excel-bulk-badge-conflict {
+  background: rgba(245, 158, 11, 0.16);
+  color: #b45309;
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+.excel-bulk-badge-no-oms {
+  background: rgba(100, 116, 139, 0.14);
+  color: #475569;
+  border-color: rgba(100, 116, 139, 0.28);
+}
+
+.bulk-alert-box {
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: var(--space-3);
+  border: 1px solid var(--border-default);
+  background: var(--surface-subtle);
+  color: var(--ink-primary);
+}
+
+.bulk-alert-error {
+  background: var(--plazo-overdue-subtle);
+  color: #991b1b;
+  border-color: rgba(230, 57, 70, 0.4);
+}
+
+.bulk-alert-success {
+  background: var(--plazo-ok-subtle);
+  color: #2f6b25;
+  border-color: rgba(108, 171, 94, 0.45);
+}
+
+.bulk-alert-warning {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: #fcd34d;
+}
+
+.td-btn-contractor-bulk {
+  background: #0f766e;
+  color: #ffffff;
+  border-color: #0f766e;
+}
+
+.td-btn-contractor-bulk:hover {
+  background: #115e59;
+  border-color: #115e59;
+}
+
+@media (max-width: 640px) {
+  .contractor-map-bulk-bar {
+    bottom: 12px;
+    border-radius: var(--radius-md);
+    padding: 8px 10px;
+    width: calc(100vw - 20px);
+  }
+}
+
 
 /* @import "40-drawers-charts.css"; */
 /* ==========================================================================
@@ -8752,6 +9388,598 @@ tr.row-sup-overdue {
   #supervisorModalOverlay.supervisor-slide-drawer .tech-detail-dialog.sup-modal-wide-dialog {
     transform: none;
     transition: opacity 120ms ease;
+  }
+}
+
+/* ==========================================================================
+   GRÁFICOS OPERATIVOS — PESTAÑA CONTRATISTA (Impeccable Operate + Emil Motion)
+   ========================================================================== */
+.contratista-charts-section {
+  margin: 0 0 var(--space-4);
+}
+
+.contratista-charts-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.contratista-charts-toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.contratista-charts-heading {
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink-primary);
+  letter-spacing: -0.015em;
+}
+
+.contratista-active-filter-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.contr-active-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  background: var(--pluz-blue-subtle);
+  border: 1px solid rgba(60, 90, 159, 0.35);
+  color: var(--pluz-blue);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 120ms var(--ease-out), background-color 150ms ease;
+}
+
+.contr-active-filter-chip:active {
+  transform: scale(0.97);
+}
+
+.contratista-charts-grid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.contratista-charts-grid.is-collapsed,
+.contratista-charts-grid[hidden] {
+  display: none !important;
+}
+
+.contr-charts-row {
+  display: grid;
+  gap: var(--space-3);
+  align-items: stretch;
+}
+
+.contr-charts-row--primary {
+  grid-template-columns: minmax(0, 1.38fr) minmax(0, 1fr);
+}
+
+.contr-charts-row--secondary {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.contr-chart-card {
+  background: var(--surface-card);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: 0 1px 2px rgba(17, 28, 56, 0.04);
+}
+
+.contr-chart-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.contr-chart-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.contr-chart-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink-primary);
+  letter-spacing: -0.015em;
+}
+
+.contr-chart-subtitle {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-muted);
+}
+
+.contr-mini-legend {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.contr-mini-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.contr-legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.contr-chart-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.contr-chart-empty {
+  padding: 26px 14px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-muted);
+  background: var(--surface-subtle);
+  border: 1px dashed var(--border-default);
+  border-radius: var(--radius-sm);
+}
+
+/* 1. Carga por Técnico (Barras horizontales apiladas) */
+.contr-workload-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.contr-workload-row {
+  display: grid;
+  grid-template-columns: minmax(110px, 150px) 1fr 34px;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  transition: opacity 150ms ease, background-color 150ms ease, border-color 150ms ease;
+}
+
+.contr-workload-row.is-active {
+  background: var(--pluz-blue-subtle);
+  border-color: rgba(60, 90, 159, 0.35);
+}
+
+.contr-workload-label {
+  display: flex;
+  align-items: center;
+  background: transparent;
+  border: 0;
+  padding: 2px 0;
+  text-align: left;
+  cursor: pointer;
+  color: var(--ink-primary);
+  font-size: 11.5px;
+  font-weight: 600;
+  overflow: hidden;
+  transition: transform 120ms var(--ease-out), color 150ms ease;
+}
+
+.contr-workload-label:active {
+  transform: scale(0.98);
+}
+
+.contr-workload-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.contr-stacked-track {
+  height: 12px;
+  background: var(--surface-subtle);
+  border-radius: 4px;
+  overflow: hidden;
+  display: flex;
+  gap: 1px;
+}
+
+.contr-bar-seg {
+  height: 100%;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  min-width: 4px;
+  transition: opacity 150ms ease, transform 120ms var(--ease-out);
+}
+
+.contr-bar-seg:active {
+  transform: scaleY(0.92);
+}
+
+.contr-bar-seg.is-active {
+  outline: 2px solid var(--pluz-dark);
+  outline-offset: -2px;
+}
+
+.contr-workload-row .contr-workload-total,
+.contr-plazo-total,
+.contr-legend-count,
+.contr-legend-pct {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-primary);
+  text-align: right;
+}
+
+.contr-workload-row .contr-workload-total {
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+  min-width: auto;
+  height: auto;
+  display: block;
+}
+
+.contr-chart-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 2px;
+}
+
+.contr-chart-toggle-more {
+  background: transparent;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--pluz-blue);
+  cursor: pointer;
+  transition: transform 120ms var(--ease-out), background-color 150ms ease;
+}
+
+.contr-chart-toggle-more:active {
+  transform: scale(0.97);
+}
+
+/* 2. Avance del Turno (Donut SVG) */
+.contr-coverage-body {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+}
+
+.contr-donut-wrap {
+  width: 112px;
+  height: 112px;
+  margin: 0 auto;
+}
+
+.contr-donut-svg {
+  width: 112px;
+  height: 112px;
+  display: block;
+}
+
+.contr-donut-track {
+  fill: none;
+  stroke: var(--surface-subtle);
+  stroke-width: 18;
+}
+
+.contr-donut-seg {
+  fill: none;
+  stroke-width: 18;
+  cursor: pointer;
+  transition: opacity 150ms ease, stroke-width 150ms var(--ease-out);
+}
+
+.contr-donut-seg.is-active {
+  stroke-width: 21;
+}
+
+.contr-donut-pct {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 800;
+  fill: var(--ink-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.contr-donut-sub {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  fill: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.contr-donut-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.contr-legend-row {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) 32px 38px;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  transition: opacity 150ms ease, background-color 150ms ease, border-color 150ms ease, transform 120ms var(--ease-out);
+}
+
+.contr-legend-row:active {
+  transform: scale(0.98);
+}
+
+.contr-legend-row.is-active {
+  background: var(--pluz-blue-subtle);
+  border-color: rgba(60, 90, 159, 0.35);
+}
+
+.contr-legend-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.contr-legend-pct {
+  color: var(--ink-muted);
+  font-weight: 600;
+}
+
+/* 3. Urgencia de Plazo vs Estado */
+.contr-plazo-alert-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: var(--radius-full);
+  background: var(--plazo-overdue-subtle);
+  border: 1px solid rgba(230, 57, 70, 0.3);
+  color: #b91c1c;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.contr-plazo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.contr-plazo-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 148px) 1fr 34px;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-canvas);
+  cursor: pointer;
+  transition: opacity 150ms ease, background-color 150ms ease, border-color 150ms ease, transform 120ms var(--ease-out);
+}
+
+.contr-plazo-row:active {
+  transform: scale(0.98);
+}
+
+.contr-plazo-row.is-active {
+  background: var(--pluz-blue-subtle);
+  border-color: rgba(60, 90, 159, 0.45);
+}
+
+.contr-plazo-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.contr-plazo-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.contr-plazo-dot--overdue { background: var(--plazo-overdue); }
+.contr-plazo-dot--warning { background: var(--plazo-warning); }
+.contr-plazo-dot--within  { background: var(--plazo-ok); }
+
+.contr-plazo-name {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+/* 4. Ritmo de Cierres por Hora (SVG) */
+.contr-hourly-wrap {
+  width: 100%;
+  overflow-x: auto;
+  display: flex;
+  justify-content: center;
+}
+
+.contr-hourly-svg {
+  width: 100%;
+  max-width: 420px;
+  height: 136px;
+  max-height: 140px;
+  display: block;
+}
+
+.contr-hourly-bar {
+  fill: var(--pluz-blue);
+  opacity: 0.85;
+  transition: opacity 150ms ease;
+}
+
+.contr-hourly-bar-group.is-peak .contr-hourly-bar {
+  fill: var(--pluz-green);
+  opacity: 1;
+}
+
+.contr-hourly-bar-group.is-current .contr-hourly-bar {
+  stroke: var(--pluz-dark);
+  stroke-width: 1.5;
+}
+
+.contr-hourly-val {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  fill: var(--ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.contr-hourly-val.is-peak {
+  fill: #15803d;
+}
+
+.contr-hourly-axis {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  fill: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.contr-hourly-axis.is-current {
+  fill: var(--pluz-blue);
+  font-weight: 800;
+}
+
+/* Efecto Spotlight en hover (solo dispositivos con cursor fino) */
+@media (hover: hover) and (pointer: fine) {
+  .contr-workload-list:hover .contr-workload-row:not(:hover) {
+    opacity: 0.55;
+  }
+  .contr-workload-row:hover {
+    background: var(--surface-subtle);
+  }
+  .contr-donut-legend:hover .contr-legend-row:not(:hover) {
+    opacity: 0.55;
+  }
+  .contr-legend-row:hover {
+    background: var(--surface-subtle);
+  }
+  .contr-plazo-list:hover .contr-plazo-row:not(:hover) {
+    opacity: 0.58;
+  }
+  .contr-plazo-row:hover {
+    border-color: var(--border-strong);
+  }
+  .contr-hourly-svg:hover .contr-hourly-bar-group:not(:hover) {
+    opacity: 0.48;
+  }
+}
+
+/* Tooltip instantáneo de gráficos Contratista */
+#contractorChartTooltip {
+  position: fixed;
+  z-index: 100020;
+  pointer-events: none;
+  background: var(--pluz-dark);
+  color: #f8fafc;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  box-shadow: 0 8px 20px rgba(17, 28, 56, 0.24);
+  max-width: 260px;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 125ms var(--ease-out), transform 125ms var(--ease-out);
+}
+
+#contractorChartTooltip.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+#contractorChartTooltip.is-instant {
+  transition: none;
+}
+
+@media (max-width: 980px) {
+  .contr-charts-row--primary,
+  .contr-charts-row--secondary {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .contr-coverage-body {
+    grid-template-columns: 1fr;
+  }
+  .contr-workload-row,
+  .contr-plazo-row {
+    grid-template-columns: minmax(90px, 118px) 1fr 28px;
+    gap: 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .contr-active-filter-chip,
+  .contr-workload-row,
+  .contr-workload-label,
+  .contr-bar-seg,
+  .contr-chart-toggle-more,
+  .contr-donut-seg,
+  .contr-legend-row,
+  .contr-plazo-row,
+  .contr-hourly-bar,
+  #contractorChartTooltip {
+    transition: none;
   }
 }
 

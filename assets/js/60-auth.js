@@ -397,6 +397,14 @@ function updateUserBadge() {
         tabContratista.hidden = !showContrTab;
         tabContratista.style.display = showContrTab ? '' : 'none';
     }
+    if (typeof window !== 'undefined') {
+        if (window.ContractorExcelBulkManager && typeof window.ContractorExcelBulkManager.syncExcelBulkButtonsVisibility === 'function') {
+            window.ContractorExcelBulkManager.syncExcelBulkButtonsVisibility();
+        }
+        if (window.ContractorMapBulkManager && typeof window.ContractorMapBulkManager.syncContractorMapToolbarVisibility === 'function') {
+            window.ContractorMapBulkManager.syncContractorMapToolbarVisibility();
+        }
+    }
     const tabSeguimientoDia = document.getElementById('tabSeguimientoDia');
     if (tabSeguimientoDia) tabSeguimientoDia.style.display = '';
     const btnSubnavCallsFromSeg = document.getElementById('btnSubnavCallsFromSeg');
@@ -536,6 +544,14 @@ async function loadData() {
                 if (tabContratista) {
                     tabContratista.hidden = !CONTRACTOR_SUPERVISION_ACTIVE;
                     tabContratista.style.display = CONTRACTOR_SUPERVISION_ACTIVE ? '' : 'none';
+                }
+            }
+            if (typeof window !== 'undefined') {
+                if (window.ContractorExcelBulkManager && typeof window.ContractorExcelBulkManager.syncExcelBulkButtonsVisibility === 'function') {
+                    window.ContractorExcelBulkManager.syncExcelBulkButtonsVisibility();
+                }
+                if (window.ContractorMapBulkManager && typeof window.ContractorMapBulkManager.syncContractorMapToolbarVisibility === 'function') {
+                    window.ContractorMapBulkManager.syncContractorMapToolbarVisibility();
                 }
             }
             GOOGLE_SHEET_CREACION_ODM_URL = (isAdmin && cfg.sheets_url_creacion_odm) ? cfg.sheets_url_creacion_odm : "";

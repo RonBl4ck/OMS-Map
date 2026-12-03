@@ -66,6 +66,25 @@ var CONTRACTOR_HEADERS = [
 
 var CONTRACTOR_CLOSED_HEADERS = CONTRACTOR_HEADERS.concat(["Fecha_Migracion"]);
 
+var CERRAR_OMS_SPREADSHEET_ID = "1hR3RHiGCnW9sstyz0VFRK41Nez2BIvqxxWwTyYQJjtU";
+var CERRAR_OMS_SHEET_NAME = "CIERRE_OMS";
+var CERRAR_OMS_HEADERS = [
+  "Fecha_Registro",
+  "Ticket",
+  "ODM",
+  "Empresa",
+  "Estado",
+  "Tecnico",
+  "Codigo",
+  "Hora_Inicio",
+  "Hora_Restauracion",
+  "Descargo",
+  "SED",
+  "Suministro",
+  "Intervalo",
+  "Usuario"
+];
+
 function doPost(e) {
   var lock = LockService.getScriptLock();
   var locked = lock.tryLock(15000);
@@ -108,6 +127,27 @@ function doPost(e) {
         : [data.entry || data];
       var contractorSingleResult = upsertContractorEntries(ss, contractorEntries);
       return jsonResponse(contractorSingleResult);
+    }
+
+    if (data.action === "close_oms_contractor") {
+      var closeEntry = data.entry || data;
+      var syncRes = upsertContractorEntries(ss, [closeEntry]);
+      if (syncRes && syncRes.success === false) {
+        return jsonResponse(syncRes);
+      }
+      var closeRes = upsertCerrarOmsEntry(closeEntry);
+      if (!closeRes || closeRes.success === false) {
+        return jsonResponse(closeRes || { success: false, message: "No se pudo registrar el cierre OMS." });
+      }
+      return jsonResponse({
+        success: true,
+        closedOms: true,
+        targetSpreadsheetId: closeRes.targetSpreadsheetId,
+        sheetName: CERRAR_OMS_SHEET_NAME,
+        action: closeRes.action,
+        ticket: closeRes.ticket,
+        message: "Ticket " + closeRes.ticket + " guardado en SEGUIMIENTO_CONTRATISTA y enviado a CIERRE_OMS."
+      });
     }
 
     // --------------------------------------------------------------------------
@@ -1086,6 +1126,147 @@ function upsertContractorEntries(ss, rawEntries) {
       lock.releaseLock();
     }
   }
+}
+
+function upsertCerrarOmsEntry(rawEntry) {
+  var entry = rawEntry || {};
+  var cleanTicket = cleanSupField(entry.ticket !== undefined ? entry.ticket : entry.Ticket);
+  if (!cleanTicket) {
+    return {
+      success: false,
+      message: "Ticket requerido para cerrar OMS."
+    };
+  }
+
+  var propId = "";
+  try {
+    if (typeof PropertiesService !== "undefined" && PropertiesService.getScriptProperties) {
+      var props = PropertiesService.getScriptProperties();
+      if (props && typeof props.getProperty === "function") {
+        propId = String(props.getProperty("CERRAR_OMS_SPREADSHEET_ID") || "").trim();
+      }
+    }
+  } catch (propErr) {
+    Logger.log("upsertCerrarOmsEntry: error leyendo ScriptProperties: " + propErr);
+  }
+
+  var targetId = propId || String(CERRAR_OMS_SPREADSHEET_ID || "").trim();
+  var targetSs = SpreadsheetApp.openById(targetId);
+
+  var sheet = targetSs.getSheetByName(CERRAR_OMS_SHEET_NAME)
+    || targetSs.getSheetByName(CERRAR_OMS_SHEET_NAME.toLowerCase());
+  if (!sheet && typeof targetSs.getSheets === "function") {
+    var allSheets = targetSs.getSheets();
+    var targetUpper = CERRAR_OMS_SHEET_NAME.toUpperCase();
+    for (var s = 0; s < allSheets.length; s++) {
+      if (String(allSheets[s].getName() || "").trim().toUpperCase() === targetUpper) {
+        sheet = allSheets[s];
+        break;
+      }
+    }
+  }
+  if (!sheet) {
+    sheet = targetSs.insertSheet(CERRAR_OMS_SHEET_NAME);
+  }
+
+  var headerRow = ensureContractorHeaders(sheet, CERRAR_OMS_HEADERS);
+  var numCols = headerRow.length;
+  var colMap = {};
+  for (var c = 0; c < headerRow.length; c++) {
+    var k = normalizeSupHeaderKey(headerRow[c]);
+    if (k && !colMap.hasOwnProperty(k)) {
+      colMap[k] = c;
+    }
+  }
+
+  var ticketCol = colMap.ticket !== undefined ? colMap.ticket : 1;
+  var lastRow = sheet.getLastRow();
+  var allValues = lastRow > 1
+    ? sheet.getRange(2, 1, lastRow - 1, numCols).getValues()
+    : [];
+
+  var tKey = cleanTicket.toUpperCase();
+  var existingIdx = -1;
+  for (var r = 0; r < allValues.length; r++) {
+    var existingTicket = cleanSupField(allValues[r][ticketCol]).toUpperCase();
+    if (existingTicket === tKey) {
+      existingIdx = r;
+      break;
+    }
+  }
+
+  var fechaReg = cleanSupField(entry.fecha || entry.fechaRegistro || entry.Fecha_Registro || entry.fechaActualizacion || entry.Fecha_Actualizacion)
+    || Utilities.formatDate(new Date(), "GMT-5", "yyyy-MM-dd HH:mm:ss");
+  var odm = cleanSupField(entry.odm !== undefined ? entry.odm : entry.ODM);
+  var empresa = cleanSupField(
+    entry.empresa !== undefined ? entry.empresa
+      : (entry.Empresa !== undefined ? entry.Empresa
+        : (entry.contratista !== undefined ? entry.contratista : entry.Contratista))
+  ).toUpperCase();
+  var estado = cleanSupField(entry.estado !== undefined ? entry.estado : entry.Estado).toUpperCase();
+  var tecnico = cleanSupField(entry.tecnico !== undefined ? entry.tecnico : entry.Tecnico);
+  var codigo = cleanSupField(entry.codigo !== undefined ? entry.codigo : entry.Codigo);
+  var horaInicio = cleanSupField(
+    entry.horaInicio !== undefined ? entry.horaInicio
+      : (entry.Hora_Inicio !== undefined ? entry.Hora_Inicio
+        : (entry.fechaInicio !== undefined ? entry.fechaInicio : entry.fecha_inicio))
+  );
+  var horaRest = cleanSupField(
+    entry.horaRestauracion !== undefined ? entry.horaRestauracion
+      : (entry.hora_restauracion !== undefined ? entry.hora_restauracion : entry.Hora_Restauracion)
+  );
+  var descargo = cleanSupField(entry.descargo !== undefined ? entry.descargo : entry.Descargo);
+  var sed = cleanSupField(entry.sed !== undefined ? entry.sed : entry.SED).toUpperCase();
+  var suministro = cleanSupField(entry.suministro !== undefined ? entry.suministro : entry.Suministro);
+  var intervalo = cleanSupField(entry.intervalo !== undefined ? entry.intervalo : entry.Intervalo);
+  var usuario = cleanSupField(entry.usuario !== undefined ? entry.usuario : entry.Usuario) || "CONTRATISTA";
+
+  var existingRow = existingIdx >= 0 ? allValues[existingIdx] : null;
+  var outRow = [];
+  for (var oc = 0; oc < numCols; oc++) {
+    outRow.push(existingRow ? existingRow[oc] : "");
+  }
+
+  function setCol(key, val, preserveIfEmpty) {
+    if (!colMap.hasOwnProperty(key)) return;
+    var idx = colMap[key];
+    if (preserveIfEmpty && !val && existingRow) {
+      outRow[idx] = existingRow[idx];
+    } else {
+      outRow[idx] = val;
+    }
+  }
+
+  setCol("fecha_registro", fechaReg, false);
+  setCol("ticket", cleanTicket, false);
+  setCol("odm", odm, true);
+  setCol("empresa", empresa, true);
+  setCol("estado", estado, true);
+  setCol("tecnico", tecnico, true);
+  setCol("codigo", codigo, true);
+  setCol("hora_inicio", horaInicio, true);
+  setCol("hora_restauracion", horaRest, true);
+  setCol("descargo", descargo, true);
+  setCol("sed", sed, true);
+  setCol("suministro", suministro, true);
+  setCol("intervalo", intervalo, true);
+  setCol("usuario", usuario, true);
+
+  var action = "inserted";
+  if (existingIdx >= 0) {
+    sheet.getRange(existingIdx + 2, 1, 1, numCols).setValues([outRow]);
+    action = "updated";
+  } else {
+    sheet.getRange(lastRow + 1, 1, 1, numCols).setValues([outRow]);
+  }
+
+  return {
+    success: true,
+    targetSpreadsheetId: targetId,
+    sheetName: CERRAR_OMS_SHEET_NAME,
+    action: action,
+    ticket: cleanTicket
+  };
 }
 
 /**

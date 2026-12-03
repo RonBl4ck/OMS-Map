@@ -4405,3 +4405,585 @@ tr.row-sup-overdue {
   gap: 8px;
   margin-left: auto;
 }
+
+/* ==========================================================================
+   SELECCIÓN MASIVA EN MAPA, LEYENDA CONTRATISTA Y CARGA POR TÉCNICO
+   ========================================================================== */
+
+.btn-contractor-bulk-toggle {
+  background: var(--surface-card);
+  color: var(--pluz-blue);
+  border: 1px solid rgba(60, 90, 159, 0.35);
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background-color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
+}
+
+.btn-contractor-bulk-toggle:hover {
+  background: var(--pluz-blue-subtle);
+  border-color: var(--pluz-blue);
+}
+
+.btn-contractor-bulk-toggle.active {
+  background: var(--pluz-blue);
+  color: #ffffff;
+  border-color: var(--pluz-blue);
+  box-shadow: 0 0 0 3px rgba(60, 90, 159, 0.22);
+}
+
+.contractor-map-bulk-bar {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 8px 14px;
+  background: rgba(15, 23, 42, 0.94);
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 999px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.32);
+  backdrop-filter: blur(8px);
+  max-width: calc(100vw - 24px);
+}
+
+.contractor-bulk-bar-count {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #e2e8f0;
+  white-space: nowrap;
+  padding-right: 4px;
+}
+
+.contractor-bulk-bar-count strong {
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+}
+
+.contractor-bulk-bar-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.contractor-map-bulk-bar #btnContractorBoxSelect.active {
+  background: #2563eb;
+  color: #ffffff;
+  border-color: #2563eb;
+}
+
+.map-box-select-active {
+  cursor: crosshair !important;
+}
+
+.contractor-legend-section {
+  margin-top: 8px;
+}
+
+.contractor-legend-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-primary);
+  margin: 4px 0 6px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.contractor-legend-toggle input {
+  margin: 0;
+  accent-color: var(--pluz-blue);
+  cursor: pointer;
+}
+
+.legend-contr-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  border: 1.5px solid rgba(15, 23, 42, 0.25);
+}
+
+.legend-contr-sla {
+  background: #f97316;
+}
+
+.legend-contr-green {
+  background: #22c55e;
+}
+
+.legend-contr-blue {
+  background: #2563eb;
+}
+
+.legend-contr-purple {
+  background: #9333ea;
+}
+
+.legend-contr-gray {
+  background: #64748b;
+}
+
+.contractor-bulk-ticket-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 120px;
+  overflow-y: auto;
+  margin-bottom: 10px;
+  padding: 8px;
+  background: var(--surface-canvas);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+}
+
+.contractor-bulk-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--pluz-blue-subtle);
+  color: var(--pluz-blue);
+  border: 1px solid rgba(60, 90, 159, 0.28);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.contractor-bulk-chip__remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(60, 90, 159, 0.14);
+  color: var(--pluz-blue);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.contractor-bulk-chip__remove:hover {
+  background: rgba(220, 38, 38, 0.16);
+  color: #dc2626;
+}
+
+#contractorMapBulkModalOverlay .contractor-sup-modal-dialog {
+  max-width: 560px;
+  width: 100%;
+}
+
+.contratista-workload-section {
+  max-width: min(1560px, 100%);
+  width: 100%;
+  margin: 0 auto var(--space-3);
+  padding: 12px 14px;
+  background: var(--surface-card);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  box-sizing: border-box;
+}
+
+.contratista-workload-header {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--ink-primary);
+  margin-bottom: 10px;
+  letter-spacing: -0.01em;
+}
+
+.contratista-workload-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+}
+
+.contratista-workload-card,
+.contr-workload-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  background: var(--surface-canvas);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  color: var(--ink-primary);
+  transition: border-color var(--duration-fast) var(--ease-out), background-color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-out);
+}
+
+.contratista-workload-card:hover,
+.contr-workload-card:hover {
+  border-color: var(--pluz-blue);
+  background: var(--surface-card);
+  box-shadow: var(--shadow-sm);
+  transform: translateY(-1px);
+}
+
+.contratista-workload-card.is-active,
+.contratista-workload-card.active,
+.contr-workload-card.is-active,
+.contr-workload-card.active {
+  border-color: var(--pluz-blue);
+  background: var(--pluz-blue-subtle);
+  box-shadow: 0 0 0 2px rgba(60, 90, 159, 0.22);
+}
+
+.contr-workload-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.contr-workload-tech {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.contr-workload-total {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--pluz-dark);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.contr-workload-meta {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.contr-workload-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.contr-wl-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid transparent;
+}
+
+.contr-wl-pendiente {
+  background: rgba(34, 197, 94, 0.14);
+  color: #15803d;
+  border-color: rgba(34, 197, 94, 0.3);
+}
+
+.contr-wl-encurso {
+  background: rgba(37, 99, 235, 0.12);
+  color: #1d4ed8;
+  border-color: rgba(37, 99, 235, 0.28);
+}
+
+.contr-wl-alerta {
+  background: rgba(147, 51, 234, 0.12);
+  color: #7e22ce;
+  border-color: rgba(147, 51, 234, 0.28);
+}
+
+.contr-wl-cerrado {
+  background: rgba(100, 116, 139, 0.14);
+  color: #475569;
+  border-color: rgba(100, 116, 139, 0.28);
+}
+
+#contractorMapBulkModalOverlay .sup-jc-dropdown {
+  top: auto;
+  bottom: calc(100% + 6px);
+  max-height: 240px;
+  z-index: 60;
+  box-shadow: 0 -10px 26px rgba(15, 23, 42, 0.18);
+}
+
+/* --- FASE 2 CONTRATISTA: VALIDACIÓN CIERRE, CERRAR OMS, CONFLICTO JC Y CARGA MASIVA EXCEL --- */
+.contractor-req-star {
+  color: #dc2626;
+  font-weight: 800;
+  margin-left: 3px;
+}
+
+#btnCloseOmsContractor.ops-btn-danger {
+  background: #dc2626;
+  color: #ffffff;
+  border-color: #dc2626;
+}
+
+#btnCloseOmsContractor.ops-btn-danger:hover:not(:disabled) {
+  background: #b91c1c;
+  border-color: #b91c1c;
+}
+
+.oms-popup__contractor-jc {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 6px 0 8px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: rgba(37, 99, 235, 0.08);
+  border: 1px solid rgba(37, 99, 235, 0.22);
+  font-size: 11.5px;
+  color: #1e3a8a;
+}
+
+.oms-popup__contractor-jc-name {
+  font-weight: 800;
+  color: #1e40af;
+}
+
+.oms-popup__contractor-jc.is-unassigned {
+  background: var(--surface-subtle, #f8fafc);
+  border-color: var(--border-default, #e2e8f0);
+  color: var(--ink-muted, #64748b);
+}
+
+.oms-popup__contractor-jc.is-unassigned .oms-popup__contractor-jc-name {
+  font-weight: 600;
+  color: var(--ink-muted, #64748b);
+}
+
+#contractorBulkConflictOverlay {
+  z-index: 10120;
+}
+
+.contractor-conflict-dialog {
+  max-width: 540px;
+}
+
+.contractor-conflict-summary {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-primary);
+  font-weight: 600;
+}
+
+.contractor-conflict-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 8px;
+  background: var(--surface-canvas);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+}
+
+.contractor-conflict-item,
+.contractor-conflict-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px 10px;
+  background: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xs);
+  font-size: 12px;
+}
+
+.contractor-conflict-ticket {
+  font-family: var(--font-mono);
+  font-weight: 800;
+  color: var(--pluz-blue);
+}
+
+.contractor-conflict-jc {
+  font-weight: 700;
+  color: var(--ink-primary);
+  flex: 1;
+  min-width: 140px;
+}
+
+.contractor-conflict-estado {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-default);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.contractor-conflict-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.contractor-conflict-primary-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.contractor-excel-bulk-dialog {
+  max-width: 640px;
+}
+
+.contractor-excel-preview-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 210px;
+  overflow-y: auto;
+  margin-top: 8px;
+}
+
+.contractor-excel-preview-row,
+.excel-bulk-preview-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 9px;
+  background: var(--surface-card);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xs);
+  font-size: 12px;
+}
+
+.excel-bulk-preview-ticket {
+  font-family: var(--font-mono);
+  font-weight: 800;
+  color: var(--pluz-blue);
+}
+
+.excel-bulk-preview-jc {
+  font-weight: 700;
+  color: var(--ink-primary);
+  flex: 1;
+  min-width: 130px;
+}
+
+.excel-bulk-preview-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.excel-bulk-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  border: 1px solid transparent;
+}
+
+.excel-bulk-badge-operalog {
+  background: rgba(34, 197, 94, 0.14);
+  color: #15803d;
+  border-color: rgba(34, 197, 94, 0.3);
+}
+
+.excel-bulk-badge-conflict {
+  background: rgba(245, 158, 11, 0.16);
+  color: #b45309;
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+.excel-bulk-badge-no-oms {
+  background: rgba(100, 116, 139, 0.14);
+  color: #475569;
+  border-color: rgba(100, 116, 139, 0.28);
+}
+
+.bulk-alert-box {
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: var(--space-3);
+  border: 1px solid var(--border-default);
+  background: var(--surface-subtle);
+  color: var(--ink-primary);
+}
+
+.bulk-alert-error {
+  background: var(--plazo-overdue-subtle);
+  color: #991b1b;
+  border-color: rgba(230, 57, 70, 0.4);
+}
+
+.bulk-alert-success {
+  background: var(--plazo-ok-subtle);
+  color: #2f6b25;
+  border-color: rgba(108, 171, 94, 0.45);
+}
+
+.bulk-alert-warning {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: #fcd34d;
+}
+
+.td-btn-contractor-bulk {
+  background: #0f766e;
+  color: #ffffff;
+  border-color: #0f766e;
+}
+
+.td-btn-contractor-bulk:hover {
+  background: #115e59;
+  border-color: #115e59;
+}
+
+@media (max-width: 640px) {
+  .contractor-map-bulk-bar {
+    bottom: 12px;
+    border-radius: var(--radius-md);
+    padding: 8px 10px;
+    width: calc(100vw - 20px);
+  }
+}

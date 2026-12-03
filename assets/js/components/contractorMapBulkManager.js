@@ -1,0 +1,1243 @@
+/**
+ * Contractor Map Bulk Manager - Selección y asignación masiva en Mapa OMS para Contratistas
+ * Permite seleccionar múltiples tickets en el mapa (clic individual, recuadro o Shift+Arrastrar),
+ * actualizar la leyenda de estado contratista y guardar asignaciones masivas vía ContractorSupervisionService.
+ * UMD / Browser friendly.
+ */
+(function (root, factory) {
+    const api = factory(root);
+    if (typeof module === 'object' && module.exports) {
+        module.exports = api;
+        module.exports.default = api;
+    }
+    if (root) {
+        root.ContractorMapBulkManager = api;
+        if (typeof window !== 'undefined' && window !== root) {
+            window.ContractorMapBulkManager = api;
+        }
+    }
+}(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this), function (root) {
+    'use strict';
+
+    const DISPATCH_ONLY_STATES = new Set([
+        'PENDIENTE',
+        'EN CAMINO',
+        'EN EJECUCION',
+        'IMPEDIDO',
+        'DERIVADO'
+    ]);
+
+    let bulkSelectMode = false;
+    let boxSelectMode = false;
+    const selectedTickets = new Set();
+    const selectedDisplayMap = new Map();
+
+    let _domEventsInitialized = false;
+    let _boundMapInstance = null;
+    let _boxDragActive = false;
+    let _boxDragFromShift = false;
+    let _boxStartLatLng = null;
+    let _boxRect = null;
+    let _cachedTurns = [];
+
+    function cleanVal(raw) {
+        if (raw === null || raw === undefined || raw === '') return '';
+        const s = String(raw).trim();
+        return (/^n\/?a$/i.test(s) || s === '--' || s === 'null' || s === 'undefined') ? '' : s;
+    }
+
+    function normalizeKey(ticket) {
+        return String(ticket || '').trim().toLowerCase();
+    }
+
+    function normalizeNameForMatch(name) {
+        return String(name || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .toUpperCase();
+    }
+
+    function escapeHtmlSafe(val) {
+        if (typeof root !== 'undefined' && typeof root.escapeHtml === 'function') {
+            return root.escapeHtml(val);
+        }
+        if (typeof window !== 'undefined' && typeof window.escapeHtml === 'function') {
+            return window.escapeHtml(val);
+        }
+        return String(val || '').replace(/[&<>"']/g, (c) => ({
+            '&': '&amp;',
+            '<': '&lt;',
+            '>': '&gt;',
+            '"': '&quot;',
+            "'": '&#039;'
+        }[c]));
+    }
+
+    function getContractorService() {
+        if (typeof window !== 'undefined' && window.ContractorSupervisionService) {
+            return window.ContractorSupervisionService;
+        }
+        if (root && root.ContractorSupervisionService) {
+            return root.ContractorSupervisionService;
+        }
+        return null;
+    }
+
+    function getMarkerMap() {
+        if (typeof window !== 'undefined' && window.markerMap instanceof Map) {
+            return window.markerMap;
+        }
+        if (root && root.markerMap instanceof Map) {
+            return root.markerMap;
+        }
+        return null;
+    }
+
+    function getMarkersGroup() {
+        if (typeof window !== 'undefined' && window.markersGroup) {
+            return window.markersGroup;
+        }
+        if (root && root.markersGroup) {
+            return root.markersGroup;
+        }
+        return null;
+    }
+
+    function getLeafletMap() {
+        if (typeof window !== 'undefined' && window.leafletMap) {
+            return window.leafletMap;
+        }
+        if (root && root.leafletMap) {
+            return root.leafletMap;
+        }
+        return null;
+    }
+
+    function getTdOmsRecords() {
+        if (typeof window !== 'undefined' && Array.isArray(window.tdOmsRecords)) {
+            return window.tdOmsRecords;
+        }
+        if (root && Array.isArray(root.tdOmsRecords)) {
+            return root.tdOmsRecords;
+        }
+        return [];
+    }
+
+    function getOperaLogService() {
+        if (typeof window !== 'undefined' && window.OperaLogService) {
+            return window.OperaLogService;
+        }
+        if (root && root.OperaLogService) {
+            return root.OperaLogService;
+        }
+        return null;
+    }
+
+    function notifyUser(message, type) {
+        if (typeof window !== 'undefined' && typeof window.showAppNotification === 'function') {
+            window.showAppNotification(message, type || 'info');
+        } else if (root && typeof root.showAppNotification === 'function') {
+            root.showAppNotification(message, type || 'info');
+        }
+    }
+
+    function refreshMarkers(tickets) {
+        if (typeof window !== 'undefined') {
+            if (window.MarkersManager && typeof window.MarkersManager.refreshContractorMarkers === 'function') {
+                window.MarkersManager.refreshContractorMarkers(tickets);
+                return;
+            }
+            if (typeof window.refreshContractorMarkers === 'function') {
+                window.refreshContractorMarkers(tickets);
+                return;
+            }
+        }
+        if (root) {
+            if (root.MarkersManager && typeof root.MarkersManager.refreshContractorMarkers === 'function') {
+                root.MarkersManager.refreshContractorMarkers(tickets);
+                return;
+            }
+            if (typeof root.refreshContractorMarkers === 'function') {
+                root.refreshContractorMarkers(tickets);
+            }
+        }
+    }
+
+    function canEdit() {
+        const svc = getContractorService();
+        return Boolean(svc && typeof svc.canEditContractorSupervision === 'function' && svc.canEditContractorSupervision());
+    }
+
+    function extractTurnsArray(res) {
+        if (Array.isArray(res)) return res;
+        if (res && Array.isArray(res.rows)) return res.rows;
+        return [];
+    }
+
+    function getTurnJcName(turn) {
+        if (!turn || typeof turn !== 'object') return '';
+        return cleanVal(turn.nombres || turn.jc || turn.JC || turn.nombre || turn.Nombre || turn.jefeCuadrilla).toUpperCase();
+    }
+
+    function resolveDisplayTicket(key) {
+        const k = normalizeKey(key);
+        if (!k) return '';
+        if (selectedDisplayMap.has(k)) return selectedDisplayMap.get(k);
+        const mm = getMarkerMap();
+        if (mm && mm.has(k)) {
+            const entry = mm.get(k);
+            if (entry && entry.loc && entry.loc.ticket) return String(entry.loc.ticket).trim();
+        }
+        return String(key || '').trim();
+    }
+
+    function updateBulkBarUi() {
+        if (typeof document === 'undefined') return;
+        const bar = document.getElementById('contractorMapBulkBar');
+        const countEl = document.getElementById('contractorBulkCount');
+        const btnOpen = document.getElementById('btnOpenContractorBulkModal');
+        const btnClear = document.getElementById('btnContractorClearSelection');
+        const btnToggle = document.getElementById('btnToggleContractorBulkMap');
+        const btnBox = document.getElementById('btnContractorBoxSelect');
+
+        if (bar) {
+            bar.style.display = bulkSelectMode ? 'flex' : 'none';
+            if (bar.classList) bar.classList.toggle('is-active', bulkSelectMode);
+        }
+        if (countEl) {
+            countEl.textContent = String(selectedTickets.size);
+        }
+        if (btnOpen) {
+            btnOpen.disabled = selectedTickets.size === 0;
+        }
+        if (btnClear) {
+            btnClear.disabled = selectedTickets.size === 0;
+        }
+        if (btnToggle) {
+            if (btnToggle.classList) btnToggle.classList.toggle('active', bulkSelectMode);
+            btnToggle.setAttribute('aria-pressed', String(bulkSelectMode));
+        }
+        if (btnBox) {
+            if (btnBox.classList) btnBox.classList.toggle('active', boxSelectMode);
+            btnBox.setAttribute('aria-pressed', String(boxSelectMode));
+        }
+    }
+
+    function clearBoxDragVisual() {
+        const map = getLeafletMap();
+        if (_boxRect && map && typeof map.removeLayer === 'function') {
+            try { map.removeLayer(_boxRect); } catch (_) {}
+        }
+        _boxRect = null;
+        _boxDragActive = false;
+        _boxStartLatLng = null;
+        if (_boxDragFromShift) {
+            _boxDragFromShift = false;
+            if (!boxSelectMode && map && map.dragging && typeof map.dragging.enable === 'function') {
+                map.dragging.enable();
+            }
+        }
+    }
+
+    function bindMapBoxSelectEvents() {
+        const map = getLeafletMap();
+        if (!map || typeof map.on !== 'function' || _boundMapInstance === map) return;
+        _boundMapInstance = map;
+
+        const finishBoxSelection = () => {
+            if (!_boxDragActive) return;
+            const rect = _boxRect;
+            const wasFromShift = _boxDragFromShift;
+            let bounds = null;
+            if (rect && typeof rect.getBounds === 'function') {
+                bounds = rect.getBounds();
+            }
+            clearBoxDragVisual();
+            if (bounds) {
+                selectMarkersInBounds(bounds);
+            }
+            if (!wasFromShift && boxSelectMode) {
+                toggleBoxSelectMode(false);
+            }
+        };
+
+        map.on('mousedown', (e) => {
+            if (!bulkSelectMode) return;
+            const isShiftDrag = Boolean(e && e.originalEvent && e.originalEvent.shiftKey);
+            if (!boxSelectMode && !isShiftDrag) return;
+            if (!e || !e.latlng) return;
+
+            if (isShiftDrag && !boxSelectMode) {
+                _boxDragFromShift = true;
+                if (map.dragging && typeof map.dragging.disable === 'function') {
+                    map.dragging.disable();
+                }
+            }
+
+            _boxDragActive = true;
+            _boxStartLatLng = e.latlng;
+
+            if (_boxRect && typeof map.removeLayer === 'function') {
+                try { map.removeLayer(_boxRect); } catch (_) {}
+            }
+
+            if (typeof L !== 'undefined' && typeof L.rectangle === 'function') {
+                _boxRect = L.rectangle([_boxStartLatLng, _boxStartLatLng], {
+                    color: '#2563eb',
+                    weight: 2,
+                    dashArray: '5, 5',
+                    fillColor: '#3b82f6',
+                    fillOpacity: 0.16,
+                    interactive: false
+                }).addTo(map);
+            }
+        });
+
+        map.on('mousemove', (e) => {
+            if (!_boxDragActive || !_boxStartLatLng || !e || !e.latlng) return;
+            if (_boxRect && typeof _boxRect.setBounds === 'function' && typeof L !== 'undefined' && typeof L.latLngBounds === 'function') {
+                _boxRect.setBounds(L.latLngBounds(_boxStartLatLng, e.latlng));
+            }
+        });
+
+        map.on('mouseup', finishBoxSelection);
+
+        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+            window.addEventListener('mouseup', finishBoxSelection);
+        }
+    }
+
+    function isBulkSelectMode() {
+        return bulkSelectMode;
+    }
+
+    function toggleBulkSelectMode(force) {
+        const nextState = (typeof force === 'boolean') ? force : !bulkSelectMode;
+        if (nextState && !canEdit()) {
+            bulkSelectMode = false;
+            updateBulkBarUi();
+            return false;
+        }
+
+        if (!nextState) {
+            if (boxSelectMode) {
+                toggleBoxSelectMode(false);
+            } else {
+                clearBoxDragVisual();
+            }
+            bulkSelectMode = false;
+            clearSelection();
+            updateBulkBarUi();
+            return false;
+        }
+
+        bulkSelectMode = true;
+        bindMapBoxSelectEvents();
+        updateBulkBarUi();
+        return true;
+    }
+
+    function isBoxSelectMode() {
+        return boxSelectMode;
+    }
+
+    function toggleBoxSelectMode(force) {
+        const nextState = (typeof force === 'boolean') ? force : !boxSelectMode;
+        if (nextState && !canEdit()) {
+            boxSelectMode = false;
+            updateBulkBarUi();
+            return false;
+        }
+        if (nextState && !bulkSelectMode) {
+            bulkSelectMode = true;
+        }
+
+        boxSelectMode = nextState;
+        const map = getLeafletMap();
+        if (map) {
+            bindMapBoxSelectEvents();
+            const container = typeof map.getContainer === 'function' ? map.getContainer() : null;
+            if (container && container.classList) {
+                container.classList.toggle('map-box-select-active', boxSelectMode);
+            }
+            if (map.dragging) {
+                if (boxSelectMode && typeof map.dragging.disable === 'function') {
+                    map.dragging.disable();
+                } else if (!boxSelectMode && typeof map.dragging.enable === 'function') {
+                    map.dragging.enable();
+                }
+            }
+        }
+        if (!boxSelectMode) {
+            clearBoxDragVisual();
+        }
+        updateBulkBarUi();
+        return boxSelectMode;
+    }
+
+    function isTicketSelected(ticket) {
+        const key = normalizeKey(ticket);
+        if (!key) return false;
+        return selectedTickets.has(key);
+    }
+
+    function isTicketClosedLocked(ticket) {
+        const svc = getContractorService();
+        if (!svc) return false;
+        if (typeof svc.isTicketClosedForContractor === 'function') {
+            return Boolean(svc.isTicketClosedForContractor(ticket));
+        }
+        if (typeof svc.getContractorDataForTicket === 'function' && typeof svc.isClosureState === 'function') {
+            const data = svc.getContractorDataForTicket(ticket);
+            return Boolean(data && data.latest && svc.isClosureState(data.latest.estado));
+        }
+        return false;
+    }
+
+    function toggleTicketSelection(ticket) {
+        const key = normalizeKey(ticket);
+        if (!key) return false;
+        const display = String(ticket || '').trim();
+        if (isTicketClosedLocked(display)) {
+            if (selectedTickets.has(key)) {
+                selectedTickets.delete(key);
+                selectedDisplayMap.delete(key);
+                updateBulkBarUi();
+                refreshMarkers([display]);
+            }
+            notifyUser(`🔒 El ticket #${display} ya está cerrado (EJECUTADO / C. CAMPO) y no se puede editar.`, 'warning');
+            return false;
+        }
+        let selectedNow = false;
+        if (selectedTickets.has(key)) {
+            selectedTickets.delete(key);
+            selectedDisplayMap.delete(key);
+            selectedNow = false;
+        } else {
+            selectedTickets.add(key);
+            selectedDisplayMap.set(key, display);
+            selectedNow = true;
+        }
+        updateBulkBarUi();
+        refreshMarkers([display]);
+        return selectedNow;
+    }
+
+    function clearSelection() {
+        const previous = Array.from(selectedTickets).map((k) => resolveDisplayTicket(k));
+        selectedTickets.clear();
+        selectedDisplayMap.clear();
+        updateBulkBarUi();
+        if (previous.length > 0) {
+            refreshMarkers(previous);
+        }
+        return previous.length;
+    }
+
+    function getSelectedTickets() {
+        return Array.from(selectedTickets).map((k) => resolveDisplayTicket(k));
+    }
+
+    function boundsContainsPoint(bounds, lat, lon) {
+        if (!bounds || typeof bounds !== 'object') return false;
+        if (typeof bounds.contains === 'function') {
+            try {
+                return Boolean(bounds.contains([lat, lon]));
+            } catch (_) {
+                return false;
+            }
+        }
+        const south = Number(bounds.south);
+        const north = Number(bounds.north);
+        const west = Number(bounds.west);
+        const east = Number(bounds.east);
+        if (!Number.isFinite(south) || !Number.isFinite(north) || !Number.isFinite(west) || !Number.isFinite(east)) {
+            return false;
+        }
+        return lat >= south && lat <= north && lon >= west && lon <= east;
+    }
+
+    function selectMarkersInBounds(bounds, markerMapRef, markersGroupRef) {
+        const mm = markerMapRef || getMarkerMap();
+        const mg = (arguments.length >= 3) ? markersGroupRef : getMarkersGroup();
+        if (!mm || typeof mm.forEach !== 'function' || !bounds) return 0;
+
+        const matchedTickets = [];
+        mm.forEach((entry, key) => {
+            if (!entry || !entry.loc) return;
+            if (mg && typeof mg.hasLayer === 'function') {
+                if (!entry.marker || !mg.hasLayer(entry.marker)) return;
+            }
+            const lat = Number(entry.loc.lat);
+            const lon = Number(entry.loc.lon);
+            if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+            if (!boundsContainsPoint(bounds, lat, lon)) return;
+
+            const displayTicket = String(entry.loc.ticket || key || '').trim();
+            const normKey = normalizeKey(displayTicket);
+            if (!normKey) return;
+            if (isTicketClosedLocked(displayTicket)) return;
+            selectedTickets.add(normKey);
+            selectedDisplayMap.set(normKey, displayTicket);
+            matchedTickets.push(displayTicket);
+        });
+
+        if (matchedTickets.length > 0) {
+            updateBulkBarUi();
+            refreshMarkers(matchedTickets);
+        }
+        return matchedTickets.length;
+    }
+
+    function findMatchingTurn(tecnico, turnsList) {
+        const target = normalizeNameForMatch(tecnico);
+        if (!target || !Array.isArray(turnsList) || turnsList.length === 0) return null;
+        return turnsList.find((turn) => {
+            const jcName = getTurnJcName(turn);
+            return jcName && normalizeNameForMatch(jcName) === target;
+        }) || null;
+    }
+
+    function pickField(obj, keys) {
+        if (!obj || typeof obj !== 'object') return '';
+        for (let i = 0; i < keys.length; i++) {
+            const v = cleanVal(obj[keys[i]]);
+            if (v) return v;
+        }
+        return '';
+    }
+
+    function buildBatchEntriesFromSelection(options) {
+        const opts = options && typeof options === 'object' ? options : {};
+        let rawKeys;
+        if (Array.isArray(opts.selectedKeys)) {
+            rawKeys = opts.selectedKeys;
+        } else if (opts.selectedKeys instanceof Set) {
+            rawKeys = Array.from(opts.selectedKeys);
+        } else {
+            rawKeys = Array.from(selectedTickets);
+        }
+
+        const estadoVal = cleanVal(opts.estado).toUpperCase();
+        const tecnicoVal = cleanVal(opts.tecnico).toUpperCase();
+        const mm = opts.markerMapRef || getMarkerMap();
+        const tdRecords = Array.isArray(opts.tdOmsRecordsRef) ? opts.tdOmsRecordsRef : getTdOmsRecords();
+        const turnsList = Array.isArray(opts.turns) ? opts.turns : _cachedTurns;
+
+        const tdByKey = new Map();
+        if (Array.isArray(tdRecords)) {
+            for (let i = 0; i < tdRecords.length; i++) {
+                const rec = tdRecords[i];
+                if (!rec || typeof rec !== 'object') continue;
+                const recKey = normalizeKey(rec.ticket || rec.Ticket || rec.TICKET);
+                if (recKey && !tdByKey.has(recKey)) {
+                    tdByKey.set(recKey, rec);
+                }
+            }
+        }
+
+        let tecnicoTelefono = '';
+        let tecnicoInfo = '';
+        if (tecnicoVal) {
+            const matchedTurn = findMatchingTurn(tecnicoVal, turnsList);
+            if (matchedTurn) {
+                const rawPhone = cleanVal(matchedTurn.celular || matchedTurn.Celular || matchedTurn.telefono || matchedTurn.Telefono);
+                const operaSvc = getOperaLogService();
+                if (rawPhone && operaSvc && typeof operaSvc.formatPhoneForCopy === 'function') {
+                    const formatted = operaSvc.formatPhoneForCopy(rawPhone);
+                    tecnicoTelefono = (formatted && formatted.display) ? formatted.display : rawPhone;
+                } else {
+                    tecnicoTelefono = rawPhone;
+                }
+                const frente = cleanVal(matchedTurn.frente || matchedTurn.Frente).toUpperCase();
+                const skill = cleanVal(matchedTurn.skill || matchedTurn.Skill).toUpperCase();
+                tecnicoInfo = [frente, skill].filter(Boolean).join(' · ');
+            }
+        }
+
+        const seen = new Set();
+        const entries = [];
+
+        for (let i = 0; i < rawKeys.length; i++) {
+            const rawKey = rawKeys[i];
+            const k = normalizeKey(rawKey);
+            if (!k || seen.has(k)) continue;
+            seen.add(k);
+
+            const mmEntry = (mm && typeof mm.get === 'function') ? mm.get(k) : null;
+            const loc = (mmEntry && mmEntry.loc) ? mmEntry.loc : null;
+            const tdRec = tdByKey.get(k) || null;
+
+            const ticketVal = cleanVal(
+                (loc && loc.ticket) ||
+                (tdRec && (tdRec.ticket || tdRec.Ticket)) ||
+                selectedDisplayMap.get(k) ||
+                rawKey
+            );
+            if (!ticketVal) continue;
+
+            const odm = pickField(loc, ['odm', 'ODM']) || pickField(tdRec, ['odm', 'ODM']);
+            const sed = pickField(loc, ['sed', 'SED', 'Sed']) || pickField(tdRec, ['sed', 'SED', 'Sed']);
+            const suministro = pickField(loc, ['suministro', 'Suministro', 'SUMINISTRO']) || pickField(tdRec, ['suministro', 'Suministro', 'SUMINISTRO']);
+            const intervalo = pickField(loc, ['intervalo', 'Intervalo', 'INTERVALO']) || pickField(tdRec, ['intervalo', 'Intervalo', 'INTERVALO']);
+
+            entries.push({
+                ticket: ticketVal,
+                odm,
+                sed,
+                suministro,
+                intervalo,
+                estado: estadoVal,
+                tecnico: tecnicoVal,
+                tecnicoTelefono,
+                tecnicoInfo
+            });
+        }
+
+        return entries;
+    }
+
+    function isClosureStateBlocked(estadoVal) {
+        const norm = cleanVal(estadoVal).toUpperCase().replace(/\s+/g, ' ');
+        if (norm === 'C. CAMPO' || norm === 'C.CAMPO' || norm === 'EJECUTADO') {
+            return true;
+        }
+        const svc = getContractorService();
+        if (svc && typeof svc.isClosureState === 'function' && svc.isClosureState(norm)) {
+            return true;
+        }
+        return false;
+    }
+
+    function detectAlreadyAssignedConflicts(ticketKeys, targetTecnico, contractorRecordsMapRef) {
+        let keysList = [];
+        if (Array.isArray(ticketKeys)) {
+            keysList = ticketKeys;
+        } else if (ticketKeys instanceof Set) {
+            keysList = Array.from(ticketKeys);
+        }
+        if (keysList.length === 0) return [];
+
+        const targetNorm = normalizeNameForMatch(targetTecnico);
+        const svc = getContractorService();
+        const useMapRef = Boolean(contractorRecordsMapRef && typeof contractorRecordsMapRef.get === 'function');
+        const seen = new Set();
+        const conflicts = [];
+
+        for (let i = 0; i < keysList.length; i++) {
+            const rawTicket = keysList[i];
+            const normKey = normalizeKey(rawTicket);
+            if (!normKey || seen.has(normKey)) continue;
+            seen.add(normKey);
+
+            const displayTicket = resolveDisplayTicket(rawTicket) || String(rawTicket || '').trim();
+            let latest = null;
+
+            if (useMapRef) {
+                const rec = contractorRecordsMapRef.get(normKey)
+                    || contractorRecordsMapRef.get(displayTicket)
+                    || contractorRecordsMapRef.get(String(rawTicket || '').trim())
+                    || null;
+                latest = rec ? (rec.latest || rec) : null;
+            } else if (svc && typeof svc.getContractorDataForTicket === 'function') {
+                const data = svc.getContractorDataForTicket(displayTicket);
+                latest = data && data.latest ? data.latest : null;
+            }
+
+            if (latest && cleanVal(latest.tecnico)) {
+                const currentJc = cleanVal(latest.tecnico);
+                if (!targetNorm || normalizeNameForMatch(currentJc) !== targetNorm) {
+                    conflicts.push({
+                        ticket: displayTicket,
+                        key: normKey,
+                        currentTecnico: currentJc,
+                        currentEstado: cleanVal(latest.estado) || 'PENDIENTE'
+                    });
+                }
+            }
+        }
+
+        return conflicts;
+    }
+
+    function showReassignConflictModal({ conflicts, targetTecnico, onSkipAssigned, onReassignAll, onCancel } = {}) {
+        if (typeof document === 'undefined') return false;
+        const overlay = document.getElementById('contractorBulkConflictOverlay');
+        if (!overlay) return false;
+
+        const summaryEl = document.getElementById('contractorBulkConflictSummary');
+        const listEl = document.getElementById('contractorBulkConflictList');
+        const btnSkip = document.getElementById('btnConflictSkipAssigned');
+        const btnReassign = document.getElementById('btnConflictReassignAll');
+        const btnCancel = document.getElementById('btnConflictCancel');
+
+        const safeConflicts = Array.isArray(conflicts) ? conflicts : [];
+        const targetLabel = cleanVal(targetTecnico).toUpperCase();
+
+        if (summaryEl) {
+            summaryEl.textContent = targetLabel
+                ? `${safeConflicts.length} ticket(s) ya tienen un Técnico (JC) asignado diferente a ${targetLabel}. ¿Qué deseas hacer?`
+                : `${safeConflicts.length} ticket(s) ya tienen un Técnico (JC) asignado. ¿Qué deseas hacer?`;
+        }
+
+        if (listEl) {
+            listEl.innerHTML = safeConflicts.map((c) => {
+                const safeTicket = escapeHtmlSafe(c.ticket);
+                const safeJc = escapeHtmlSafe(c.currentTecnico);
+                const safeEst = escapeHtmlSafe(c.currentEstado || 'PENDIENTE');
+                return `<div class="contractor-conflict-row"><span class="contractor-conflict-ticket">#${safeTicket}</span><span class="contractor-conflict-jc">👷 ${safeJc}</span><span class="contractor-conflict-estado">${safeEst}</span></div>`;
+            }).join('');
+        }
+
+        const hideModal = () => {
+            overlay.style.display = 'none';
+            overlay.onclick = null;
+            if (btnSkip) btnSkip.onclick = null;
+            if (btnReassign) btnReassign.onclick = null;
+            if (btnCancel) btnCancel.onclick = null;
+        };
+
+        if (btnSkip) {
+            btnSkip.onclick = () => {
+                hideModal();
+                if (typeof onSkipAssigned === 'function') onSkipAssigned();
+            };
+        }
+        if (btnReassign) {
+            btnReassign.onclick = () => {
+                hideModal();
+                if (typeof onReassignAll === 'function') onReassignAll();
+            };
+        }
+        if (btnCancel) {
+            btnCancel.onclick = () => {
+                hideModal();
+                if (typeof onCancel === 'function') onCancel();
+            };
+        }
+        overlay.onclick = (e) => {
+            if (e.target === overlay) {
+                hideModal();
+                if (typeof onCancel === 'function') onCancel();
+            }
+        };
+
+        overlay.style.display = 'flex';
+        return true;
+    }
+
+    function updateModalEstadoChips(estadoVal) {
+        if (typeof document === 'undefined') return;
+        const container = document.getElementById('contractorBulkEstadoChips');
+        if (!container) return;
+        const norm = cleanVal(estadoVal).toUpperCase();
+        container.querySelectorAll('[data-val]').forEach((btn) => {
+            const val = cleanVal(btn.getAttribute('data-val')).toUpperCase();
+            if (btn.classList) btn.classList.toggle('active', Boolean(norm) && val === norm);
+        });
+    }
+
+    function renderModalTicketChips() {
+        if (typeof document === 'undefined') return;
+        const countEl = document.getElementById('contractorBulkModalCount');
+        const chipsEl = document.getElementById('contractorBulkTicketChips');
+        const tickets = getSelectedTickets();
+
+        if (countEl) {
+            countEl.textContent = String(tickets.length);
+        }
+        if (chipsEl) {
+            chipsEl.innerHTML = tickets.map((t) => {
+                const safe = escapeHtmlSafe(t);
+                return `<span class="contractor-bulk-chip" data-ticket="${safe}"><span>#${safe}</span><button type="button" class="contractor-bulk-chip__remove" data-remove-ticket="${safe}" title="Quitar ticket" aria-label="Quitar ticket ${safe}">×</button></span>`;
+            }).join('');
+        }
+    }
+
+    function hideBulkJcDropdown() {
+        if (typeof document === 'undefined') return;
+        const dd = document.getElementById('contractorBulkJcDropdown');
+        if (dd) {
+            dd.hidden = true;
+            dd.style.display = 'none';
+        }
+    }
+
+    function renderBulkJcDropdown(query) {
+        if (typeof document === 'undefined') return;
+        const dd = document.getElementById('contractorBulkJcDropdown');
+        if (!dd) return;
+        const svc = getContractorService();
+        const candidates = (svc && typeof svc.getJcCandidates === 'function') ? svc.getJcCandidates(query || '') : [];
+        if (!Array.isArray(candidates) || candidates.length === 0) {
+            dd.innerHTML = '<div class="sup-jc-empty">Sin coincidencias en OperaLog. Puedes escribir el JC manualmente.</div>';
+            dd.hidden = false;
+            dd.style.display = 'block';
+            return;
+        }
+
+        const assignedCompany = (typeof sessionStorage !== 'undefined')
+            ? cleanVal(sessionStorage.getItem('oms_assigned_contractor')).toUpperCase()
+            : '';
+        const groupLabel = assignedCompany && assignedCompany !== '*'
+            ? `En turno — ${escapeHtmlSafe(assignedCompany)}`
+            : 'En turno BT';
+        const formatPhone = (rawPhone) => {
+            if (typeof OperaLogService !== 'undefined' && typeof OperaLogService.formatPhoneForCopy === 'function') {
+                return OperaLogService.formatPhoneForCopy(rawPhone).display;
+            }
+            return cleanVal(rawPhone);
+        };
+
+        dd.innerHTML = `<div class="sup-jc-group-title">${groupLabel} (${candidates.length})</div>` + candidates.map((item) => {
+            const jc = getTurnJcName(item);
+            const frente = cleanVal(item.frente);
+            const skill = cleanVal(item.skill);
+            const phoneDisplay = formatPhone(item.celular);
+            return `
+                <button type="button" class="sup-jc-option" role="option" data-jc="${escapeHtmlSafe(jc)}">
+                    <div class="sup-jc-option-top">
+                        <span class="sup-jc-option-name">${escapeHtmlSafe(jc)}</span>
+                    </div>
+                    <div class="sup-jc-option-meta">
+                        ${frente ? `<span class="sup-jc-badge sup-jc-badge-frente">${escapeHtmlSafe(frente)}</span>` : ''}
+                        ${skill ? `<span class="sup-jc-badge sup-jc-badge-skill">${escapeHtmlSafe(skill)}</span>` : ''}
+                        ${phoneDisplay ? `<span class="sup-jc-phone-val">📞 ${escapeHtmlSafe(phoneDisplay)}</span>` : ''}
+                    </div>
+                </button>
+            `;
+        }).join('');
+        dd.hidden = false;
+        dd.style.display = 'block';
+    }
+
+    function openBulkAssignModal() {
+        if (selectedTickets.size === 0) {
+            notifyUser('⚠️ Selecciona al menos un ticket en el mapa para asignar en lote.', 'warning');
+            return false;
+        }
+        if (typeof document === 'undefined') return false;
+
+        const overlay = document.getElementById('contractorMapBulkModalOverlay');
+        const inEstado = document.getElementById('contractorBulkInputEstado');
+        const inTecnico = document.getElementById('contractorBulkInputTecnico');
+        const feedback = document.getElementById('contractorBulkFeedback');
+
+        renderModalTicketChips();
+
+        if (inEstado) {
+            inEstado.value = 'PENDIENTE';
+        }
+        updateModalEstadoChips('PENDIENTE');
+
+        if (inTecnico) {
+            inTecnico.value = '';
+        }
+        if (feedback) {
+            feedback.textContent = '';
+            feedback.style.display = 'none';
+        }
+        hideBulkJcDropdown();
+
+        const svc = getContractorService();
+        if (svc && typeof svc.loadContractorOperaLogTurns === 'function') {
+            Promise.resolve(svc.loadContractorOperaLogTurns(false))
+                .then((res) => {
+                    const rows = extractTurnsArray(res);
+                    if (rows.length > 0) _cachedTurns = rows;
+                })
+                .catch(() => {});
+        }
+
+        if (overlay) {
+            overlay.style.display = 'flex';
+        }
+        return true;
+    }
+
+    function closeBulkAssignModal() {
+        hideBulkJcDropdown();
+        if (typeof document !== 'undefined') {
+            const overlay = document.getElementById('contractorMapBulkModalOverlay');
+            if (overlay) overlay.style.display = 'none';
+        }
+    }
+
+    function refreshContractorLegendCounts(markerMapRef, markersGroupRef) {
+        const counts = {
+            sinTomar: 0,
+            pendiente: 0,
+            encurso: 0,
+            alerta: 0,
+            cerrado: 0
+        };
+
+        const mm = markerMapRef || getMarkerMap();
+        const mg = (arguments.length >= 2) ? markersGroupRef : getMarkersGroup();
+        const svc = getContractorService();
+
+        if (mm && typeof mm.forEach === 'function') {
+            mm.forEach((entry, key) => {
+                if (!entry) return;
+                if (mg && typeof mg.hasLayer === 'function') {
+                    if (!entry.marker || !mg.hasLayer(entry.marker)) return;
+                }
+                const ticket = (entry.loc && entry.loc.ticket) ? entry.loc.ticket : key;
+                const data = (svc && typeof svc.getContractorDataForTicket === 'function')
+                    ? svc.getContractorDataForTicket(ticket)
+                    : null;
+                const estado = data && data.latest ? data.latest.estado : '';
+                const category = (svc && typeof svc.getContractorMapStatusCategory === 'function')
+                    ? svc.getContractorMapStatusCategory(estado)
+                    : '';
+
+                if (category === 'pendiente' || category === 'encurso' || category === 'alerta' || category === 'cerrado') {
+                    counts[category]++;
+                } else {
+                    counts.sinTomar++;
+                }
+            });
+        }
+
+        if (typeof document !== 'undefined') {
+            const mapIds = [
+                ['contrLegendSinTomar', counts.sinTomar],
+                ['contrLegendPendiente', counts.pendiente],
+                ['contrLegendEnCurso', counts.encurso],
+                ['contrLegendAlerta', counts.alerta],
+                ['contrLegendCerrado', counts.cerrado]
+            ];
+            mapIds.forEach(([id, value]) => {
+                const el = document.getElementById(id);
+                if (el) el.textContent = String(value);
+            });
+        }
+
+        return counts;
+    }
+
+    function syncContractorMapToolbarVisibility() {
+        const editable = canEdit();
+        if (typeof document !== 'undefined') {
+            const btnToggle = document.getElementById('btnToggleContractorBulkMap');
+            const legendSection = document.getElementById('contractorMapLegendSection');
+            const chkColor = document.getElementById('chkContractorColorMode');
+            const estadoContrFilter = document.getElementById('mapMultiEstadoContratista');
+
+            if (btnToggle) {
+                btnToggle.style.display = editable ? '' : 'none';
+            }
+            if (legendSection) {
+                legendSection.style.display = editable ? '' : 'none';
+            }
+            if (estadoContrFilter) {
+                estadoContrFilter.style.display = editable ? '' : 'none';
+            }
+            if (chkColor) {
+                const svc = getContractorService();
+                chkColor.checked = Boolean(
+                    svc &&
+                    typeof svc.isContractorMapColorModeEnabled === 'function' &&
+                    svc.isContractorMapColorModeEnabled()
+                );
+            }
+        }
+        if (!editable && bulkSelectMode) {
+            toggleBulkSelectMode(false);
+        }
+        return editable;
+    }
+
+    function initContractorMapBulkEvents() {
+        if (_domEventsInitialized || typeof document === 'undefined') return;
+        _domEventsInitialized = true;
+
+        const btnToggle = document.getElementById('btnToggleContractorBulkMap');
+        const chkColor = document.getElementById('chkContractorColorMode');
+        const btnBox = document.getElementById('btnContractorBoxSelect');
+        const btnClear = document.getElementById('btnContractorClearSelection');
+        const btnOpenModal = document.getElementById('btnOpenContractorBulkModal');
+        const btnCloseMode = document.getElementById('btnCloseContractorBulkMode');
+
+        const overlay = document.getElementById('contractorMapBulkModalOverlay');
+        const btnCloseModal = document.getElementById('btnCloseContractorBulkModal');
+        const ticketChips = document.getElementById('contractorBulkTicketChips');
+        const estadoChips = document.getElementById('contractorBulkEstadoChips');
+        const inEstado = document.getElementById('contractorBulkInputEstado');
+        const inTecnico = document.getElementById('contractorBulkInputTecnico');
+        const btnRefreshJc = document.getElementById('btnRefreshContractorBulkJc');
+        const ddJc = document.getElementById('contractorBulkJcDropdown');
+        const form = document.getElementById('contractorBulkForm');
+        const btnSave = document.getElementById('btnSaveContractorBulk');
+        const feedback = document.getElementById('contractorBulkFeedback');
+
+        if (btnToggle) {
+            btnToggle.addEventListener('click', () => toggleBulkSelectMode());
+        }
+        if (chkColor) {
+            chkColor.addEventListener('change', () => {
+                const svc = getContractorService();
+                if (svc && typeof svc.setContractorMapColorModeEnabled === 'function') {
+                    svc.setContractorMapColorModeEnabled(Boolean(chkColor.checked));
+                }
+            });
+        }
+        if (btnBox) {
+            btnBox.addEventListener('click', () => toggleBoxSelectMode());
+        }
+        if (btnClear) {
+            btnClear.addEventListener('click', () => clearSelection());
+        }
+        if (btnOpenModal) {
+            btnOpenModal.addEventListener('click', () => openBulkAssignModal());
+        }
+        if (btnCloseMode) {
+            btnCloseMode.addEventListener('click', () => toggleBulkSelectMode(false));
+        }
+        if (btnCloseModal) {
+            btnCloseModal.addEventListener('click', () => closeBulkAssignModal());
+        }
+        if (overlay) {
+            overlay.addEventListener('click', (e) => {
+                if (e.target === overlay) closeBulkAssignModal();
+            });
+        }
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key !== 'Escape') return;
+            const conflictOverlay = document.getElementById('contractorBulkConflictOverlay');
+            if (conflictOverlay && conflictOverlay.style.display && conflictOverlay.style.display !== 'none') {
+                const btnCancel = document.getElementById('btnConflictCancel');
+                if (btnCancel && typeof btnCancel.click === 'function') {
+                    btnCancel.click();
+                } else {
+                    conflictOverlay.style.display = 'none';
+                }
+                return;
+            }
+            if (overlay && overlay.style.display && overlay.style.display !== 'none') {
+                closeBulkAssignModal();
+            } else if (boxSelectMode) {
+                toggleBoxSelectMode(false);
+            } else if (bulkSelectMode) {
+                toggleBulkSelectMode(false);
+            }
+        });
+
+        if (ticketChips) {
+            ticketChips.addEventListener('click', (e) => {
+                const removeBtn = e.target && e.target.closest ? e.target.closest('[data-remove-ticket]') : null;
+                if (!removeBtn) return;
+                const ticket = removeBtn.getAttribute('data-remove-ticket');
+                if (!ticket) return;
+                toggleTicketSelection(ticket);
+                if (selectedTickets.size === 0) {
+                    closeBulkAssignModal();
+                } else {
+                    renderModalTicketChips();
+                }
+            });
+        }
+
+        if (estadoChips && inEstado) {
+            estadoChips.addEventListener('click', (e) => {
+                const chipBtn = e.target && e.target.closest ? e.target.closest('[data-val]') : null;
+                if (!chipBtn) return;
+                const val = cleanVal(chipBtn.getAttribute('data-val')).toUpperCase();
+                inEstado.value = val;
+                updateModalEstadoChips(val);
+            });
+            inEstado.addEventListener('input', () => {
+                updateModalEstadoChips(inEstado.value);
+            });
+        }
+
+        if (inTecnico && ddJc) {
+            inTecnico.addEventListener('focus', () => {
+                const svc = getContractorService();
+                const current = (svc && typeof svc.getJcCandidates === 'function') ? svc.getJcCandidates(inTecnico.value) : [];
+                if (current.length > 0) {
+                    renderBulkJcDropdown(inTecnico.value);
+                } else if (svc && typeof svc.loadContractorOperaLogTurns === 'function') {
+                    Promise.resolve(svc.loadContractorOperaLogTurns(false)).then((res) => {
+                        const rows = extractTurnsArray(res);
+                        if (rows.length > 0) _cachedTurns = rows;
+                        if (document.activeElement === inTecnico) {
+                            renderBulkJcDropdown(inTecnico.value);
+                        }
+                    }).catch(() => {});
+                }
+            });
+            inTecnico.addEventListener('input', () => {
+                renderBulkJcDropdown(inTecnico.value);
+            });
+            ddJc.addEventListener('mousedown', (e) => {
+                const opt = e.target && e.target.closest ? e.target.closest('.sup-jc-option') : null;
+                if (!opt) return;
+                e.preventDefault();
+                inTecnico.value = opt.getAttribute('data-jc') || '';
+                hideBulkJcDropdown();
+            });
+            document.addEventListener('click', (e) => {
+                if (!inTecnico.contains(e.target) && !ddJc.contains(e.target)) {
+                    hideBulkJcDropdown();
+                }
+            });
+        }
+
+        if (btnRefreshJc) {
+            btnRefreshJc.addEventListener('click', async () => {
+                const svc = getContractorService();
+                if (!svc || typeof svc.loadContractorOperaLogTurns !== 'function') return;
+                btnRefreshJc.disabled = true;
+                const origText = btnRefreshJc.textContent;
+                btnRefreshJc.textContent = '⏳';
+                try {
+                    const res = await svc.loadContractorOperaLogTurns(true);
+                    const rows = extractTurnsArray(res);
+                    if (rows.length > 0) _cachedTurns = rows;
+                    if (inTecnico) renderBulkJcDropdown(inTecnico.value);
+                } finally {
+                    btnRefreshJc.disabled = false;
+                    btnRefreshJc.textContent = origText;
+                }
+            });
+        }
+
+        if (form) {
+            form.addEventListener('submit', (e) => {
+                e.preventDefault();
+                const svc = getContractorService();
+                if (!svc || typeof svc.saveContractorBatchLog !== 'function') {
+                    if (feedback) {
+                        feedback.style.color = '#dc2626';
+                        feedback.textContent = '⚠️ Servicio de supervisión contratista no disponible.';
+                        feedback.style.display = 'block';
+                    }
+                    return;
+                }
+
+                const estadoVal = cleanVal(inEstado ? inEstado.value : '').toUpperCase();
+                const tecnicoVal = cleanVal(inTecnico ? inTecnico.value : '').toUpperCase();
+
+                if (selectedTickets.size === 0 || !estadoVal) {
+                    if (feedback) {
+                        feedback.style.color = '#dc2626';
+                        feedback.textContent = '⚠️ Debes tener al menos un ticket seleccionado y un estado válido.';
+                        feedback.style.display = 'block';
+                    }
+                    return;
+                }
+
+                if (isClosureStateBlocked(estadoVal)) {
+                    if (feedback) {
+                        feedback.style.color = '#dc2626';
+                        feedback.textContent = 'Los estados C. CAMPO y EJECUTADO requieren código, hora de restauración y descargo individual; regístralos desde el pop-up o la tabla.';
+                        feedback.style.display = 'block';
+                    }
+                    return;
+                }
+
+                const turnsForLookup = _cachedTurns.length > 0
+                    ? _cachedTurns
+                    : (typeof svc.getJcCandidates === 'function' ? svc.getJcCandidates('') : []);
+
+                const selectedKeysArr = Array.from(selectedTickets);
+                const entries = buildBatchEntriesFromSelection({
+                    selectedKeys: selectedKeysArr,
+                    estado: estadoVal,
+                    tecnico: tecnicoVal,
+                    turns: turnsForLookup
+                });
+
+                if (entries.length === 0) {
+                    if (feedback) {
+                        feedback.style.color = '#dc2626';
+                        feedback.textContent = '⚠️ No se encontraron tickets válidos para actualizar.';
+                        feedback.style.display = 'block';
+                    }
+                    return;
+                }
+
+                const executeBatchSave = (entriesToSave) => {
+                    if (btnSave) btnSave.disabled = true;
+
+                    const savePromise = Promise.resolve(svc.saveContractorBatchLog(entriesToSave));
+                    const count = entriesToSave.length;
+
+                    clearSelection();
+                    closeBulkAssignModal();
+                    notifyUser(`✅ ${count} ticket(s) actualizados a ${estadoVal} (sincronizando con Sheets...)`, 'success');
+
+                    if (btnSave) btnSave.disabled = false;
+
+                    savePromise.then((result) => {
+                        if (!result || !result.success) {
+                            notifyUser(`⚠️ No se pudo sincronizar el lote con Google Sheets: ${(result && result.message) || 'error'}`, 'warning');
+                        }
+                    }).catch((err) => {
+                        notifyUser(`⚠️ Error de red al sincronizar lote: ${(err && err.message) || 'desconocido'}`, 'warning');
+                    });
+                };
+
+                const conflicts = detectAlreadyAssignedConflicts(selectedKeysArr, tecnicoVal);
+                if (conflicts.length > 0) {
+                    const conflictKeys = new Set(conflicts.map((c) => c.key));
+                    const shown = showReassignConflictModal({
+                        conflicts,
+                        targetTecnico: tecnicoVal,
+                        onSkipAssigned: () => {
+                            const remaining = entries.filter((entry) => !conflictKeys.has(normalizeKey(entry.ticket)));
+                            if (remaining.length === 0) {
+                                notifyUser('Todos los tickets seleccionados ya tenían JC asignado. No se realizaron cambios.', 'info');
+                                return;
+                            }
+                            executeBatchSave(remaining);
+                        },
+                        onReassignAll: () => {
+                            executeBatchSave(entries);
+                        },
+                        onCancel: () => {}
+                    });
+                    if (shown) return;
+                }
+
+                executeBatchSave(entries);
+            });
+        }
+
+        syncContractorMapToolbarVisibility();
+        updateBulkBarUi();
+    }
+
+    if (typeof document !== 'undefined') {
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', () => initContractorMapBulkEvents());
+        } else {
+            initContractorMapBulkEvents();
+        }
+    }
+
+    return {
+        DISPATCH_ONLY_STATES,
+        isBulkSelectMode,
+        toggleBulkSelectMode,
+        isBoxSelectMode,
+        toggleBoxSelectMode,
+        isTicketSelected,
+        toggleTicketSelection,
+        clearSelection,
+        getSelectedTickets,
+        selectMarkersInBounds,
+        buildBatchEntriesFromSelection,
+        detectAlreadyAssignedConflicts,
+        showReassignConflictModal,
+        openBulkAssignModal,
+        closeBulkAssignModal,
+        refreshContractorLegendCounts,
+        syncContractorMapToolbarVisibility,
+        initContractorMapBulkEvents
+    };
+}));

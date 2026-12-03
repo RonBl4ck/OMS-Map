@@ -98,6 +98,148 @@ function extractToken(req) {
     return token;
 }
 
+function sanitize(val) {
+    if (val === undefined || val === null || val === '') return '';
+    const s = String(val).trim();
+    return (/^n\/?a$/i.test(s) || s === '--' || s === 'null' || s === 'undefined') ? '' : s;
+}
+
+function isClosureState(estado) {
+    const normalized = String(estado || '').trim().toUpperCase();
+    return normalized === 'C. CAMPO' || normalized === 'C.CAMPO' || normalized === 'EJECUTADO';
+}
+
+function parseComparableTimestamp(raw) {
+    const str = String(raw || '').trim();
+    if (!str) return NaN;
+
+    const dmyMatch = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+    if (dmyMatch) {
+        const dd = Number(dmyMatch[1]);
+        const mm = Number(dmyMatch[2]);
+        const yyyy = Number(dmyMatch[3]);
+        const hh = dmyMatch[4] !== undefined ? Number(dmyMatch[4]) : 0;
+        const min = dmyMatch[5] !== undefined ? Number(dmyMatch[5]) : 0;
+        const ss = dmyMatch[6] !== undefined ? Number(dmyMatch[6]) : 0;
+        const ts = Date.UTC(yyyy, mm - 1, dd, hh, min, ss);
+        const check = new Date(ts);
+        if (check.getUTCFullYear() === yyyy && check.getUTCMonth() === mm - 1 && check.getUTCDate() === dd) {
+            return ts;
+        }
+        return NaN;
+    }
+
+    const ymdMatch = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+    if (ymdMatch) {
+        const yyyy = Number(ymdMatch[1]);
+        const mm = Number(ymdMatch[2]);
+        const dd = Number(ymdMatch[3]);
+        const hh = ymdMatch[4] !== undefined ? Number(ymdMatch[4]) : 0;
+        const min = ymdMatch[5] !== undefined ? Number(ymdMatch[5]) : 0;
+        const ss = ymdMatch[6] !== undefined ? Number(ymdMatch[6]) : 0;
+        const ts = Date.UTC(yyyy, mm - 1, dd, hh, min, ss);
+        const check = new Date(ts);
+        if (check.getUTCFullYear() === yyyy && check.getUTCMonth() === mm - 1 && check.getUTCDate() === dd) {
+            return ts;
+        }
+        return NaN;
+    }
+
+    const parsed = Date.parse(str);
+    return Number.isNaN(parsed) ? NaN : parsed;
+}
+
+function validateClosureAndDates(entry, options) {
+    const opts = (options && typeof options === 'object') ? options : {};
+    const requireClosureFields = opts.requireClosureFields === true;
+    if (!entry || typeof entry !== 'object') {
+        return { valid: false, message: 'Registro inválido.' };
+    }
+    if (requireClosureFields && isClosureState(entry.estado)) {
+        if (!entry.tecnico || !entry.codigo || !entry.horaRestauracion || !entry.descargo) {
+            return {
+                valid: false,
+                message: 'Para Cerrar OMS (C. CAMPO o EJECUTADO) son obligatorios: Técnico (JC), Código, Hora de Restauración y Descargo.'
+            };
+        }
+    }
+    if (entry.horaRestauracion && entry.horaInicio) {
+        const tsRest = parseComparableTimestamp(entry.horaRestauracion);
+        const tsInicio = parseComparableTimestamp(entry.horaInicio);
+        if (!Number.isNaN(tsRest) && !Number.isNaN(tsInicio) && tsRest < tsInicio) {
+            return {
+                valid: false,
+                message: 'La hora de restauración no puede ser menor a la hora de inicio del ticket.'
+            };
+        }
+    }
+    return { valid: true };
+}
+
+function buildSanitizedEntry(raw, tokenContractorUpper, tokenUser, fechaStr) {
+    const src = (raw && typeof raw === 'object') ? raw : {};
+    const cleanTicket = sanitize(src.ticket);
+    const cleanEstado = sanitize(src.estado);
+    if (!cleanTicket || !cleanEstado) return null;
+
+    return {
+        fecha: fechaStr || getPeruDateTimeString(),
+        ticket: cleanTicket,
+        odm: sanitize(src.odm),
+        empresa: tokenContractorUpper,
+        estado: cleanEstado.toUpperCase(),
+        tecnico: sanitize(src.tecnico).toUpperCase(),
+        tecnicoTelefono: sanitize(src.tecnicoTelefono),
+        tecnicoInfo: sanitize(src.tecnicoInfo),
+        codigo: sanitize(src.codigo),
+        horaInicio: sanitize(src.horaInicio || src.fechaInicio || src.fecha_inicio),
+        horaRestauracion: sanitize(src.horaRestauracion),
+        descargo: sanitize(src.descargo),
+        sed: sanitize(src.sed),
+        suministro: sanitize(src.suministro),
+        intervalo: sanitize(src.intervalo),
+        usuario: tokenUser || tokenContractorUpper
+    };
+}
+
+function resolveWebhookUrl(scriptUrl, localCfg) {
+    let webhookUrl = process.env.GOOGLE_SCRIPT_CONTRACTOR_URL ||
+                     process.env.GOOGLE_SCRIPT_SUPERVISOR_URL ||
+                     process.env.GOOGLE_SCRIPT_USERS_URL ||
+                     scriptUrl || '';
+
+    if (!webhookUrl && localCfg) {
+        webhookUrl = localCfg.google_script_contractor_url ||
+                     localCfg.google_script_supervisor_url ||
+                     localCfg.google_script_url ||
+                     localCfg.sheets_webhook_url || '';
+    }
+
+    if (!webhookUrl) {
+        webhookUrl = DEFAULT_WEBHOOK_URL;
+    }
+
+    return webhookUrl;
+}
+
+function appendLocalBackup(entriesToAppend) {
+    if (process.env.VERCEL === '1' || !Array.isArray(entriesToAppend) || entriesToAppend.length === 0) return;
+    try {
+        const backupPath = path.join(process.cwd(), 'data_contractor_logs.json');
+        let logs = [];
+        if (fs.existsSync(backupPath)) {
+            try {
+                logs = JSON.parse(fs.readFileSync(backupPath, 'utf-8'));
+                if (!Array.isArray(logs)) logs = [];
+            } catch (_) {
+                logs = [];
+            }
+        }
+        logs.push(...entriesToAppend);
+        fs.writeFileSync(backupPath, JSON.stringify(logs, null, 2), 'utf-8');
+    } catch (_) {}
+}
+
 module.exports = async (req, res) => {
     res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Access-Control-Allow-Origin', '*');
@@ -149,95 +291,120 @@ module.exports = async (req, res) => {
                 body = {};
             }
         }
-        const {
-            ticket,
-            odm,
-            estado,
-            tecnico,
-            tecnicoTelefono,
-            tecnicoInfo,
-            codigo,
-            horaRestauracion,
-            descargo,
-            sed,
-            suministro,
-            intervalo,
-            scriptUrl
-        } = body || {};
+        const parsedBody = (body && typeof body === 'object') ? body : {};
+        const webhookUrl = resolveWebhookUrl(parsedBody.scriptUrl, localCfg);
 
-        const sanitize = (val) => {
-            if (val === undefined || val === null || val === '') return '';
-            const s = String(val).trim();
-            return (/^n\/?a$/i.test(s) || s === '--' || s === 'null' || s === 'undefined') ? '' : s;
-        };
+        // 2b. Ruta batch cuando body.entries es un arreglo
+        if (Array.isArray(parsedBody.entries)) {
+            const fechaStr = getPeruDateTimeString();
+            const sanitizedEntries = parsedBody.entries
+                .map((raw) => buildSanitizedEntry(raw, tokenContractorUpper, tokenUser, fechaStr))
+                .filter(Boolean);
 
-        const cleanTicket = sanitize(ticket);
-        const cleanOdm = sanitize(odm);
-        const cleanEstado = sanitize(estado);
-        const cleanTecnico = sanitize(tecnico);
-        const cleanTecnicoTelefono = sanitize(tecnicoTelefono);
-        const cleanTecnicoInfo = sanitize(tecnicoInfo);
-        const cleanCodigo = sanitize(codigo);
-        const cleanHoraRestauracion = sanitize(horaRestauracion);
-        const cleanDescargo = sanitize(descargo);
-        const cleanSed = sanitize(sed);
-        const cleanSuministro = sanitize(suministro);
-        const cleanIntervalo = sanitize(intervalo);
+            if (parsedBody.entries.length === 0 || sanitizedEntries.length === 0) {
+                return sendJson(res, 400, {
+                    success: false,
+                    message: 'Debes enviar al menos un registro válido con ticket y estado.'
+                });
+            }
 
-        if (!cleanTicket || !cleanEstado) {
+            for (const item of sanitizedEntries) {
+                const validation = validateClosureAndDates(item);
+                if (!validation.valid) {
+                    return sendJson(res, 400, {
+                        success: false,
+                        message: validation.message
+                    });
+                }
+            }
+
+            let syncedToSheets = false;
+            let syncMsg = '';
+
+            if (webhookUrl && webhookUrl.startsWith('http')) {
+                try {
+                    const gasResp = await fetch(webhookUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            action: 'upsert_contractor_batch',
+                            entries: sanitizedEntries
+                        }),
+                        redirect: 'follow'
+                    });
+
+                    if (gasResp && gasResp.ok) {
+                        let gasData = null;
+                        try {
+                            const rawText = typeof gasResp.text === 'function' ? await gasResp.text() : '';
+                            if (rawText) gasData = JSON.parse(rawText);
+                        } catch (_) {}
+
+                        if (!gasData || gasData.success !== false) {
+                            syncedToSheets = true;
+                            syncMsg = (gasData && gasData.message)
+                                ? gasData.message
+                                : `${sanitizedEntries.length} registro(s) sincronizados con Google Sheets.`;
+                        } else {
+                            syncMsg = gasData.message || 'Google Sheets rechazó la actualización masiva (guardado localmente).';
+                        }
+                    } else {
+                        syncMsg = 'No se pudo conectar con Google Sheets (guardado localmente).';
+                    }
+                } catch (err) {
+                    console.error('Error enviando lote de contratista a Google Apps Script:', err);
+                    syncMsg = 'No se pudo conectar con Google Sheets (guardado localmente).';
+                }
+            }
+
+            appendLocalBackup(sanitizedEntries);
+
+            return sendJson(res, 200, {
+                success: true,
+                syncedToSheets,
+                count: sanitizedEntries.length,
+                entries: sanitizedEntries,
+                message: syncMsg || `${sanitizedEntries.length} registro(s) registrados exitosamente.`
+            });
+        }
+
+        // 3. Ruta individual (backward compatible) forzando empresa y usuario desde el token
+        const entry = buildSanitizedEntry(parsedBody, tokenContractorUpper, tokenUser, getPeruDateTimeString());
+        if (!entry) {
             return sendJson(res, 400, {
                 success: false,
                 message: 'Los campos ticket y estado son obligatorios.'
             });
         }
 
-        // 3. Construcción del registro forzando empresa y usuario desde el token (nunca desde el cliente)
-        const entry = {
-            fecha: getPeruDateTimeString(),
-            ticket: cleanTicket,
-            odm: cleanOdm,
-            empresa: tokenContractorUpper,
-            estado: cleanEstado.toUpperCase(),
-            tecnico: cleanTecnico.toUpperCase(),
-            tecnicoTelefono: cleanTecnicoTelefono,
-            tecnicoInfo: cleanTecnicoInfo,
-            codigo: cleanCodigo,
-            horaRestauracion: cleanHoraRestauracion,
-            descargo: cleanDescargo,
-            sed: cleanSed,
-            suministro: cleanSuministro,
-            intervalo: cleanIntervalo,
-            usuario: tokenUser || tokenContractorUpper
-        };
-
-        // 4. Resolver webhook URL
-        let webhookUrl = process.env.GOOGLE_SCRIPT_CONTRACTOR_URL ||
-                         process.env.GOOGLE_SCRIPT_SUPERVISOR_URL ||
-                         process.env.GOOGLE_SCRIPT_USERS_URL ||
-                         scriptUrl || '';
-
-        if (!webhookUrl && localCfg) {
-            webhookUrl = localCfg.google_script_contractor_url ||
-                         localCfg.google_script_supervisor_url ||
-                         localCfg.google_script_url ||
-                         localCfg.sheets_webhook_url || '';
+        const isCloseOms = parsedBody.closeOms === true;
+        if (isCloseOms && !isClosureState(entry.estado)) {
+            return sendJson(res, 400, {
+                success: false,
+                message: 'Solo se puede usar Cerrar OMS con estado C. CAMPO o EJECUTADO.'
+            });
         }
 
-        if (!webhookUrl) {
-            webhookUrl = DEFAULT_WEBHOOK_URL;
+        const validation = validateClosureAndDates(entry, { requireClosureFields: isCloseOms });
+        if (!validation.valid) {
+            return sendJson(res, 400, {
+                success: false,
+                message: validation.message
+            });
         }
 
         let syncedToSheets = false;
         let syncMsg = '';
 
-        // 5. Envío a Google Apps Script
+        // 4. Envío a Google Apps Script
         if (webhookUrl && webhookUrl.startsWith('http')) {
             try {
+                const gasAction = isCloseOms ? 'close_oms_contractor' : 'upsert_contractor_status';
                 const gasResp = await fetch(webhookUrl, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
-                        action: 'upsert_contractor_status',
+                        action: gasAction,
                         entry
                     }),
                     redirect: 'follow'
@@ -254,7 +421,7 @@ module.exports = async (req, res) => {
                         syncedToSheets = true;
                         syncMsg = (gasData && gasData.message)
                             ? gasData.message
-                            : `Estado de ticket ${cleanTicket} sincronizado con Google Sheets.`;
+                            : `Estado de ticket ${entry.ticket} sincronizado con Google Sheets.`;
                     } else {
                         syncMsg = gasData.message || 'Google Sheets rechazó la actualización (guardado localmente).';
                     }
@@ -267,30 +434,19 @@ module.exports = async (req, res) => {
             }
         }
 
-        // 6. Respaldo local (solo fuera de Vercel)
-        if (process.env.VERCEL !== '1') {
-            try {
-                const backupPath = path.join(process.cwd(), 'data_contractor_logs.json');
-                let logs = [];
-                if (fs.existsSync(backupPath)) {
-                    try {
-                        logs = JSON.parse(fs.readFileSync(backupPath, 'utf-8'));
-                        if (!Array.isArray(logs)) logs = [];
-                    } catch (_) {
-                        logs = [];
-                    }
-                }
-                logs.push(entry);
-                fs.writeFileSync(backupPath, JSON.stringify(logs, null, 2), 'utf-8');
-            } catch (_) {}
-        }
+        // 5. Respaldo local (solo fuera de Vercel)
+        appendLocalBackup([entry]);
 
-        return sendJson(res, 200, {
+        const responsePayload = {
             success: true,
             syncedToSheets,
-            message: syncMsg || `Estado de ticket ${cleanTicket} registrado exitosamente.`,
+            message: syncMsg || `Estado de ticket ${entry.ticket} registrado exitosamente.`,
             entry
-        });
+        };
+        if (isCloseOms) {
+            responsePayload.closedOms = syncedToSheets;
+        }
+        return sendJson(res, 200, responsePayload);
     } catch (error) {
         console.error('Error en update-contractor-status:', error);
         return sendJson(res, 500, { success: false, message: 'Error interno del servidor: ' + error.message });

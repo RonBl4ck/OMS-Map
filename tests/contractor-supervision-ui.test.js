@@ -237,3 +237,154 @@ test('5. Contract checks on index.html, 20-dashboard.js, dashboardManager.js, mo
         'build-bundle.js must include contractorSupervisionService.js in JS_MODULES'
     );
 });
+
+test('6. isClosureState identifies C. CAMPO, C.CAMPO, and EJECUTADO only', () => {
+    assert.equal(svc.isClosureState('C. CAMPO'), true);
+    assert.equal(svc.isClosureState('C.CAMPO'), true);
+    assert.equal(svc.isClosureState('c.  campo'), true);
+    assert.equal(svc.isClosureState('EJECUTADO'), true);
+    assert.equal(svc.isClosureState('ejecutado'), true);
+
+    assert.equal(svc.isClosureState('PENDIENTE'), false);
+    assert.equal(svc.isClosureState('EN CAMINO'), false);
+    assert.equal(svc.isClosureState('EN EJECUCION'), false);
+    assert.equal(svc.isClosureState('IMPEDIDO'), false);
+    assert.equal(svc.isClosureState(''), false);
+    assert.equal(svc.isClosureState(null), false);
+});
+
+test('7. parseComparableDateTime and validateContractorClosureFields enforce required fields and restoration >= start time', () => {
+    // parseComparableDateTime formats
+    const tsSpace = svc.parseComparableDateTime('2026-12-03 14:30:00');
+    const tsIsoLocal = svc.parseComparableDateTime('2026-12-03T14:30');
+    const tsDmy = svc.parseComparableDateTime('03/12/2026 14:30:00');
+    assert.ok(Number.isFinite(tsSpace));
+    assert.equal(tsSpace, tsIsoLocal);
+    assert.equal(tsSpace, tsDmy);
+    assert.ok(Number.isFinite(svc.parseComparableDateTime('2026-12-03T14:30:00Z')));
+    assert.ok(Number.isNaN(svc.parseComparableDateTime('')));
+    assert.ok(Number.isNaN(svc.parseComparableDateTime('invalid-date')));
+
+    // Non-closure state PENDIENTE allows empty fields
+    assert.deepEqual(
+        svc.validateContractorClosureFields({
+            estado: 'PENDIENTE',
+            tecnico: '',
+            codigo: '',
+            horaRestauracion: '',
+            descargo: '',
+            horaInicio: '03/12/2026 10:00:00'
+        }),
+        { valid: true }
+    );
+
+    // Closure state C. CAMPO missing all fields
+    const resMissingCampo = svc.validateContractorClosureFields({
+        estado: 'C. CAMPO',
+        tecnico: '',
+        codigo: '',
+        horaRestauracion: '',
+        descargo: '',
+        horaInicio: '03/12/2026 10:00:00'
+    });
+    assert.equal(resMissingCampo.valid, false);
+    assert.equal(resMissingCampo.missing.length, 4);
+    assert.match(resMissingCampo.message, /Para Cerrar OMS \(C\. CAMPO o EJECUTADO\) debes completar:/);
+
+    // Closure state EJECUTADO missing descargo and codigo
+    const resMissingEjec = svc.validateContractorClosureFields({
+        estado: 'EJECUTADO',
+        tecnico: 'JUAN PEREZ',
+        codigo: '',
+        horaRestauracion: '2026-12-03 12:00',
+        descargo: '',
+        horaInicio: '03/12/2026 10:00:00'
+    });
+    assert.equal(resMissingEjec.valid, false);
+    assert.deepEqual(resMissingEjec.missing, ['Código', 'Descargo']);
+
+    // horaRestauracion < horaInicio is rejected
+    const resEarlier = svc.validateContractorClosureFields({
+        estado: 'C. CAMPO',
+        tecnico: 'JUAN PEREZ',
+        codigo: 'FUS-10',
+        horaRestauracion: '2026-12-03 09:45',
+        descargo: 'Normalizado',
+        horaInicio: '03/12/2026 10:00:00'
+    });
+    assert.equal(resEarlier.valid, false);
+    assert.match(resEarlier.message, /no puede ser menor a la hora de inicio del ticket \(03\/12\/2026 10:00:00\)/);
+
+    // Valid horaRestauracion >= horaInicio is accepted
+    const resValid = svc.validateContractorClosureFields({
+        estado: 'EJECUTADO',
+        tecnico: 'JUAN PEREZ',
+        codigo: 'FUS-10',
+        horaRestauracion: '2026-12-03 10:30',
+        descargo: 'Se repuso fusible y se normalizó circuito',
+        horaInicio: '03/12/2026 10:00:00'
+    });
+    assert.deepEqual(resValid, { valid: true });
+});
+
+test('8. getContractorStatusLabelForMap returns SIN ESTADO when untracked and uppercase estado when tracked', () => {
+    setupGlobals({ role: 'contractor', contractor: 'ALFACO', active: true });
+    assert.equal(svc.getContractorStatusLabelForMap('TK-UNKNOWN'), 'SIN ESTADO');
+
+    svc.addContractorLogOptimistic({
+        ticket: 'TK-MAP-1',
+        empresa: 'ALFACO',
+        estado: 'pendiente'
+    });
+    assert.equal(svc.getContractorStatusLabelForMap('TK-MAP-1'), 'PENDIENTE');
+});
+
+test('9. closeOmsContractorLog sends closeOms: true and horaInicio to /api/update-contractor-status', async () => {
+    setupGlobals({ role: 'contractor', contractor: 'ALFACO', active: true });
+    const prevFetch = globalThis.fetch;
+    let capturedUrl = '';
+    let capturedBody = null;
+
+    globalThis.fetch = async (url, opts) => {
+        capturedUrl = url;
+        capturedBody = JSON.parse(opts.body);
+        return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+                success: true,
+                entry: {
+                    ticket: 'TK-CLOSE-1',
+                    empresa: 'ALFACO',
+                    estado: 'C. CAMPO',
+                    tecnico: 'CARLOS PEREZ',
+                    codigo: 'FUS-01',
+                    horaRestauracion: '2026-12-03 15:10',
+                    descargo: 'Cierre en campo completo'
+                }
+            })
+        };
+    };
+
+    try {
+        const result = await svc.closeOmsContractorLog({
+            ticket: 'TK-CLOSE-1',
+            odm: 'ODM-123',
+            estado: 'C. CAMPO',
+            tecnico: 'CARLOS PEREZ',
+            codigo: 'FUS-01',
+            horaRestauracion: '2026-12-03 15:10',
+            descargo: 'Cierre en campo completo',
+            horaInicio: '03/12/2026 13:00:00'
+        });
+
+        assert.equal(result.success, true);
+        assert.equal(capturedUrl, '/api/update-contractor-status');
+        assert.equal(capturedBody.closeOms, true);
+        assert.equal(capturedBody.horaInicio, '03/12/2026 13:00:00');
+        assert.equal(capturedBody.ticket, 'TK-CLOSE-1');
+        assert.equal(svc.getContractorStatusLabelForMap('TK-CLOSE-1'), 'C. CAMPO');
+    } finally {
+        globalThis.fetch = prevFetch;
+    }
+});

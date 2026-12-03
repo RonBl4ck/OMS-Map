@@ -140,15 +140,101 @@
         };
     }
 
+    function isCurrentUserAdminSafe() {
+        if (typeof isCurrentUserAdmin === 'function') {
+            return Boolean(isCurrentUserAdmin());
+        }
+        if (typeof sessionStorage !== 'undefined') {
+            const role = sessionStorage.getItem('oms_user_role');
+            return role === 'admin' || role === '*';
+        }
+        return true;
+    }
+
+    function getContractorService() {
+        if (typeof ContractorSupervisionService !== 'undefined' && ContractorSupervisionService) {
+            return ContractorSupervisionService;
+        }
+        if (typeof window !== 'undefined' && window.ContractorSupervisionService) {
+            return window.ContractorSupervisionService;
+        }
+        if (root && root.ContractorSupervisionService) {
+            return root.ContractorSupervisionService;
+        }
+        return null;
+    }
+
+    function canEditContractorSafe() {
+        const svc = getContractorService();
+        return Boolean(svc && typeof svc.canEditContractorSupervision === 'function' && svc.canEditContractorSupervision());
+    }
+
+    function resolveContractorContext(ticket) {
+        const svc = getContractorService();
+        const data = (svc && typeof svc.getContractorDataForTicket === 'function')
+            ? svc.getContractorDataForTicket(ticket)
+            : null;
+
+        if (!data || !data.latest) {
+            return {
+                hasData: false,
+                estado: '',
+                tecnico: '',
+                tecnicoTelefono: '',
+                descargo: '',
+                codigo: '',
+                fecha: '',
+                countHist: 0,
+                category: ''
+            };
+        }
+
+        const latest = data.latest;
+        const history = Array.isArray(data.history) ? data.history : [latest];
+        const estado = cleanSupText(latest.estado || latest.Estado) || 'PENDIENTE';
+        const tecnico = cleanSupText(latest.tecnico || latest.Tecnico || latest.jc || latest.JC);
+        const tecnicoTelefono = cleanSupText(latest.tecnicoTelefono || latest.telefonoTecnico);
+        const descargo = cleanSupText(latest.descargo || latest.Descargo);
+        const codigo = cleanSupText(latest.codigo || latest.Codigo);
+        const fecha = cleanSupText(latest.fecha || latest.Fecha || latest.fechaActualizacion);
+        const category = (svc && typeof svc.getContractorMapStatusCategory === 'function')
+            ? svc.getContractorMapStatusCategory(estado)
+            : '';
+
+        return {
+            hasData: true,
+            estado,
+            tecnico,
+            tecnicoTelefono,
+            descargo,
+            codigo,
+            fecha,
+            countHist: history.length || 1,
+            category
+        };
+    }
+
+    function isTicketBulkSelectedSafe(ticket) {
+        const mgr = (typeof window !== 'undefined' && window.ContractorMapBulkManager)
+            ? window.ContractorMapBulkManager
+            : (root && root.ContractorMapBulkManager ? root.ContractorMapBulkManager : null);
+        return Boolean(mgr && typeof mgr.isTicketSelected === 'function' && mgr.isTicketSelected(ticket));
+    }
+
     /**
-     * Construye el texto en formato ficha completa para WhatsApp (exclusivo perfil PLUZ)
+     * Construye el texto en formato ficha completa para WhatsApp (perfil PLUZ o contratista habilitado)
      */
-    function buildIncidentWhatsappSummary(loc, supDataOverride) {
+    function buildIncidentWhatsappSummary(loc, supDataOverride, options = {}) {
         if (!loc) return '';
         const clean = (v, fallback = 'N/A') => {
             const s = cleanSupText(v);
             return s || fallback;
         };
+
+        const isAdmin = isCurrentUserAdminSafe();
+        const isContractorView = (options && typeof options.isContractorView === 'boolean')
+            ? options.isContractorView
+            : (!isAdmin && canEditContractorSafe());
 
         const ticket = clean(loc.ticket, 'S/N');
         const estado = clean(loc.estado, 'PENDIENTE').toUpperCase();
@@ -167,11 +253,14 @@
         const distrito = clean(loc.distrito, '');
         const direccionCompleta = [direccion, distrito].filter(Boolean).join(' - ') || 'N/A';
 
-        const sup = resolveSupervisorContext(loc.ticket, supDataOverride);
-        const impInfo = loc.es_suministro_importante
-            ? { titular: loc.suministro_importante_titular || 'CLIENTE IMPORTANTE' }
-            : (typeof getSuministroImportante === 'function' ? getSuministroImportante(loc.suministro) : null);
-        const isSedCrit = Boolean(loc.es_top_critica || loc.es_sed_critica || loc.sed_reincidente);
+        const sup = isContractorView ? null : resolveSupervisorContext(loc.ticket, supDataOverride);
+        const contrCtx = isContractorView ? resolveContractorContext(loc.ticket) : null;
+        const impInfo = isContractorView
+            ? null
+            : (loc.es_suministro_importante
+                ? { titular: loc.suministro_importante_titular || 'CLIENTE IMPORTANTE' }
+                : (typeof getSuministroImportante === 'function' ? getSuministroImportante(loc.suministro) : null));
+        const isSedCrit = !isContractorView && Boolean(loc.es_top_critica || loc.es_sed_critica || loc.sed_reincidente);
         const isSuministroReinc = Boolean(loc.suministro_reincidente || (loc.suministro_count >= 2));
 
         const lines = [];
@@ -207,15 +296,24 @@
         lines.push(`• *Inicio:* ${fechaInicio}`);
         lines.push(`• *Dirección:* ${direccionCompleta}`);
 
-        if (sup.hasData) {
-            const estadosPluz = [sup.opEst, sup.critEst].filter(Boolean).join(' / ');
-            if (estadosPluz) lines.push(`• *Supervisión PLUZ:* ${estadosPluz}`);
-            if (sup.opDet) lines.push(`• *Detalle PLUZ:* ${sup.opDet}`);
-            if (sup.critDet) lines.push(`• *Detalle Crítico:* ${sup.critDet}`);
-            if (sup.finEstimado) lines.push(`• *Fin Estimado:* ${sup.finEstimado}`);
-        }
+        if (isContractorView) {
+            if (contrCtx && contrCtx.hasData) {
+                lines.push(`• *Estado Contratista:* ${contrCtx.estado}`);
+                if (contrCtx.tecnico) {
+                    lines.push(`• *Técnico (JC):* ${contrCtx.tecnico}`);
+                }
+            }
+        } else {
+            if (sup && sup.hasData) {
+                const estadosPluz = [sup.opEst, sup.critEst].filter(Boolean).join(' / ');
+                if (estadosPluz) lines.push(`• *Supervisión PLUZ:* ${estadosPluz}`);
+                if (sup.opDet) lines.push(`• *Detalle PLUZ:* ${sup.opDet}`);
+                if (sup.critDet) lines.push(`• *Detalle Crítico:* ${sup.critDet}`);
+                if (sup.finEstimado) lines.push(`• *Fin Estimado:* ${sup.finEstimado}`);
+            }
 
-        lines.push(`• *Jefe de cuadrilla:*${sup.jefeCuadrilla ? ` ${sup.jefeCuadrilla}` : ''}`);
+            lines.push(`• *Jefe de cuadrilla:*${sup && sup.jefeCuadrilla ? ` ${sup.jefeCuadrilla}` : ''}`);
+        }
 
         const latNum = Number(loc.lat);
         const lonNum = Number(loc.lon);
@@ -274,18 +372,17 @@
     }
 
     /**
-     * Copia la ficha del ticket al portapapeles (solo perfil PLUZ) y da feedback visual en el botón
+     * Copia la ficha del ticket al portapapeles (perfil PLUZ o contratista habilitado) y da feedback visual en el botón
      */
     async function copyIncidentSummary(ticket, btnEl) {
-        const isAdmin = typeof isCurrentUserAdmin === 'function'
-            ? isCurrentUserAdmin()
-            : (typeof sessionStorage !== 'undefined' ? (sessionStorage.getItem('oms_user_role') === 'admin' || sessionStorage.getItem('oms_user_role') === '*') : true);
-        if (!isAdmin) return false;
+        const isAdmin = isCurrentUserAdminSafe();
+        const canContractorEdit = canEditContractorSafe();
+        if (!isAdmin && !canContractorEdit) return false;
 
         const loc = findIncidentByTicket(ticket);
         if (!loc) return false;
 
-        const text = buildIncidentWhatsappSummary(loc);
+        const text = buildIncidentWhatsappSummary(loc, undefined, { isContractorView: !isAdmin });
         if (!text) return false;
 
         let copied = false;
@@ -326,9 +423,8 @@
         if (!loc) return '';
         const escapeHtml = getEscapeHtml();
 
-        const isAdmin = typeof isCurrentUserAdmin === 'function' 
-            ? isCurrentUserAdmin() 
-            : (typeof sessionStorage !== 'undefined' ? (sessionStorage.getItem('oms_user_role') === 'admin' || sessionStorage.getItem('oms_user_role') === '*') : true);
+        const isAdmin = isCurrentUserAdminSafe();
+        const canContractorEdit = !isAdmin && canEditContractorSafe();
 
         const stateClass = (typeof getOmsStatusClass === 'function') 
             ? getOmsStatusClass(loc.estado) 
@@ -464,6 +560,51 @@
             }
         }
 
+        let contractorCardHtml = '';
+        if (canContractorEdit) {
+            const contrCtx = resolveContractorContext(loc.ticket);
+            if (contrCtx.hasData) {
+                const badgeClass = (typeof getSupervisorBadgeClass === 'function')
+                    ? getSupervisorBadgeClass(contrCtx.estado)
+                    : 'sup-status-generic';
+                const jcLineHtml = contrCtx.tecnico
+                    ? `<div class="oms-popup__sup-line oms-popup__contractor-jc"><b>👷 JC Asignado:</b> <span class="oms-popup__contractor-jc-name">${escapeHtml(contrCtx.tecnico)}</span>${contrCtx.tecnicoTelefono ? ` <span class="oms-popup__contractor-jc-phone">· 📞 ${escapeHtml(contrCtx.tecnicoTelefono)}</span>` : ''}</div>`
+                    : `<div class="oms-popup__sup-line oms-popup__contractor-jc is-unassigned"><b>👷 JC Asignado:</b> <span>Sin asignar</span></div>`;
+
+                const contrSvc = getContractorService();
+                const isClosedContr = Boolean(
+                    contrSvc && typeof contrSvc.isTicketClosedForContractor === 'function'
+                        ? contrSvc.isTicketClosedForContractor(loc.ticket)
+                        : false
+                );
+                const contrActionLabel = isClosedContr
+                    ? `🔒 Cerrado · Ver (${contrCtx.countHist})`
+                    : `Historial (${contrCtx.countHist}) / ✏️ Actualizar`;
+
+                contractorCardHtml = `
+                    <div class="oms-popup__card oms-popup__card--contractor">
+                        <div class="oms-popup__card-head">
+                            <span class="oms-popup__card-title oms-popup__card-title--contractor">👷 Seguimiento Contratista</span>
+                            <span class="sup-status-badge ${badgeClass}">${escapeHtml(contrCtx.estado)}</span>
+                        </div>
+                        ${jcLineHtml}
+                        ${contrCtx.descargo ? `<div class="oms-popup__sup-line oms-popup__sup-line--op" title="${escapeHtml(contrCtx.descargo)}"><b>Descargo:</b> "${escapeHtml(contrCtx.descargo)}"</div>` : ''}
+                        <div class="oms-popup__card-foot">
+                            <span class="oms-popup__sup-date">🕒 ${escapeHtml(contrCtx.fecha)}</span>
+                            <button type="button" class="oms-popup__link-btn" onclick="openContractorSupModal('${escapeHtml(loc.ticket)}')">${contrActionLabel}</button>
+                        </div>
+                    </div>
+                `;
+            } else {
+                contractorCardHtml = `
+                    <div class="oms-popup__card oms-popup__card--contractor-empty">
+                        <span class="oms-popup__sup-empty-label">👷 Sin seguimiento registrado</span>
+                        <button type="button" class="oms-popup__btn oms-popup__btn--primary oms-popup__btn--compact" onclick="openContractorSupModal('${escapeHtml(loc.ticket)}')">✏️ Registrar Estado</button>
+                    </div>
+                `;
+            }
+        }
+
         const sla = loc.sla || { statusClass: '', elapsed: '0', maxHours: '0', label: 'Sin plazo' };
         const sumBadgeHtml = isSuministroReinc
             ? `<span class="oms-popup__badge oms-popup__badge--warning">(${escapeHtml(loc.suministro_ventana_dias || 7)}D: ${escapeHtml(loc.suministro_count || 2)} fallas ⚠️)</span>`
@@ -500,13 +641,14 @@
                     </div>
                     ${reincCardHtml}
                     ${supCardHtml}
+                    ${contractorCardHtml}
                 </div>
                 <div class="oms-popup__actions">
                     ${(isAdmin && (loc.es_sed_critica || loc.es_top_critica)) ? `
                     <button type="button" class="oms-popup__btn oms-popup__btn--critical" onclick="openCriticalSedPanel('${escapeHtml(loc.sed)}')">🔥 Ver Historial & Análisis</button>` : ''}
                     <a href="https://www.google.com/maps?q=${loc.lat},${loc.lon}" target="_blank" rel="noopener noreferrer" title="Ver Punto en Google Maps" class="oms-popup__btn oms-popup__btn--maps">📍 Google Maps</a>
                     <a href="https://www.google.com/maps/dir/?api=1&destination=${loc.lat},${loc.lon}" target="_blank" rel="noopener noreferrer" title="Trazar Ruta en Google Maps" class="oms-popup__btn oms-popup__btn--primary oms-popup__btn--icon" aria-label="Trazar ruta en Google Maps">🚗</a>
-                    ${isAdmin ? `
+                    ${(isAdmin || canContractorEdit) ? `
                     <button type="button" class="popup-copy-btn" onclick="copyIncidentSummary('${escapeHtml(loc.ticket)}', this)" title="Copiar ficha para WhatsApp" aria-label="Copiar ficha del ticket para WhatsApp">📋</button>` : ''}
                 </div>
             </div>
@@ -530,9 +672,8 @@
             ? getFaultIconHtml(loc.falla) 
             : '⚡';
 
-        const isAdmin = typeof isCurrentUserAdmin === 'function' 
-            ? isCurrentUserAdmin() 
-            : (typeof sessionStorage !== 'undefined' ? (sessionStorage.getItem('oms_user_role') === 'admin' || sessionStorage.getItem('oms_user_role') === '*') : true);
+        const isAdmin = isCurrentUserAdminSafe();
+        const canContractorEdit = !isAdmin && canEditContractorSafe();
 
         const isSuministroReinc = Boolean(loc.suministro_reincidente || (loc.suministro_count >= 2));
         const isSuministroImp = isAdmin && Boolean(loc.es_suministro_importante || (typeof isSuministroImportante === 'function' && isSuministroImportante(loc.suministro)));
@@ -548,8 +689,23 @@
             titleText += ` | ⚠️ S. REINCIDENTE (${sumCount} fallas en ${sumDias} días)`;
         }
 
+        let contractorPinClass = '';
+        let bulkSelectedClass = '';
+        if (canContractorEdit) {
+            const svc = getContractorService();
+            const colorMode = Boolean(svc && typeof svc.isContractorMapColorModeEnabled === 'function' && svc.isContractorMapColorModeEnabled());
+            const contrCtx = resolveContractorContext(loc.ticket);
+            if (colorMode && contrCtx.hasData && contrCtx.category) {
+                contractorPinClass = ` contr-pin-${contrCtx.category}`;
+                titleText += ` | 👷 ${escapeHtml(contrCtx.estado)}${contrCtx.tecnico ? ' - ' + escapeHtml(contrCtx.tecnico) : ''}`;
+            }
+            if (isTicketBulkSelectedSafe(loc.ticket)) {
+                bulkSelectedClass = ' is-bulk-selected';
+            }
+        }
+
         return `
-            <div class="marker-sla-badge ${sla.statusClass}${isExecution ? ' is-execution' : ''}${loc.es_top_critica ? ' is-sed-critica-pulse' : ''}${isSuministroReinc ? ' is-suministro-reincidente' : ''}${isSuministroImp ? ' is-suministro-importante' : ''}" title="${titleText}">
+            <div class="marker-sla-badge ${sla.statusClass}${isExecution ? ' is-execution' : ''}${loc.es_top_critica ? ' is-sed-critica-pulse' : ''}${isSuministroReinc ? ' is-suministro-reincidente' : ''}${isSuministroImp ? ' is-suministro-importante' : ''}${contractorPinClass}${bulkSelectedClass}" title="${titleText}">
                 ${isSuministroImp ? '<span class="marker-imp-badge" title="Suministro Importante">IMP</span>' : ''}
                 ${isSuministroReinc ? `<span class="marker-reinc-badge" title="Falla recurrente: ${escapeHtml(sumCount)} veces">x${escapeHtml(sumCount)}</span>` : ''}
                 ${isExecution ? '<span class="marker-vehicle-backdrop" aria-hidden="true">🚚</span>' : ''}
@@ -601,6 +757,7 @@
         renderSedPopup,
         formatCoordsDms,
         resolveSupervisorContext,
+        resolveContractorContext,
         buildIncidentWhatsappSummary,
         copyIncidentSummary,
         escapeHtml: getEscapeHtml()

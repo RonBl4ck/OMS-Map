@@ -29,7 +29,7 @@
     let _operaLogCachedAt = 0;
     let _operaLogInFlight = null;
     let _currentContractorModalTicket = null;
-    let _currentContractorModalOmsMeta = { odm: '', sed: '', suministro: '', intervalo: '' };
+    let _currentContractorModalOmsMeta = { odm: '', sed: '', suministro: '', intervalo: '', horaInicio: '' };
     let _modalEventsInitialized = false;
 
     function cleanVal(raw) {
@@ -188,6 +188,7 @@
             sed: cleanVal(raw.sed || raw.SED),
             suministro: cleanVal(raw.suministro || raw.Suministro || raw.SUMINISTRO),
             intervalo: cleanVal(raw.intervalo || raw.Intervalo || raw.INTERVALO),
+            closedOms: Boolean(raw.closedOms || raw.closeOms),
             usuario: cleanVal(raw.usuario || raw.Usuario || raw.u) || 'CONTRATISTA'
         };
     }
@@ -286,7 +287,174 @@
             try { window.renderContratistaView(); } catch (_) {}
         }
 
+        refreshMapContractorVisuals();
+
         return mapRef;
+    }
+
+    const MAP_COLOR_MODE_STORAGE_KEY = 'oms_contractor_map_color_mode';
+
+    function getContractorMapStatusCategory(estado) {
+        const norm = String(estado || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .toUpperCase();
+        if (!norm) return '';
+        if (norm === 'PENDIENTE') return 'pendiente';
+        if (norm === 'EN CAMINO' || norm === 'EN EJECUCION') return 'encurso';
+        if (norm === 'IMPEDIDO' || norm === 'DERIVADO') return 'alerta';
+        if (norm === 'C. CAMPO' || norm === 'C.CAMPO' || norm === 'EJECUTADO') return 'cerrado';
+        return '';
+    }
+
+    function isClosureState(estado) {
+        const norm = String(estado || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .toUpperCase();
+        return norm === 'C. CAMPO' || norm === 'C.CAMPO' || norm === 'EJECUTADO';
+    }
+
+    function parseComparableDateTime(raw) {
+        const s = cleanVal(raw);
+        if (!s) return NaN;
+
+        // ISO string con zona horaria explícita (Z o ±HH:MM / ±HHMM)
+        if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/i.test(s)) {
+            const parsed = Date.parse(s);
+            return Number.isFinite(parsed) ? parsed : NaN;
+        }
+
+        // YYYY-MM-DD HH:mm(:ss) o YYYY-MM-DDTHH:mm(:ss)
+        let m = s.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})[T\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+        if (m) {
+            const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+            const h = Number(m[4]), mi = Number(m[5]), se = Number(m[6] || 0);
+            if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || se > 59) return NaN;
+            const dt = new Date(y, mo - 1, d, h, mi, se);
+            if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return NaN;
+            return dt.getTime();
+        }
+
+        // DD/MM/YYYY HH:mm(:ss) o DD-MM-YYYY HH:mm(:ss)
+        m = s.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})[T\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+        if (m) {
+            const d = Number(m[1]), mo = Number(m[2]), y = Number(m[3]);
+            const h = Number(m[4]), mi = Number(m[5]), se = Number(m[6] || 0);
+            if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || se > 59) return NaN;
+            const dt = new Date(y, mo - 1, d, h, mi, se);
+            if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return NaN;
+            return dt.getTime();
+        }
+
+        const fallback = Date.parse(s);
+        return Number.isFinite(fallback) ? fallback : NaN;
+    }
+
+    function validateContractorClosureFields(fields = {}, options = {}) {
+        const { estado, tecnico, codigo, horaRestauracion, descargo, horaInicio } = fields || {};
+        const requireAllFields = !options || options.requireAllFields !== false;
+        if (requireAllFields && isClosureState(estado)) {
+            const missing = [];
+            if (!cleanVal(tecnico)) missing.push('Técnico (JC)');
+            if (!cleanVal(codigo)) missing.push('Código');
+            if (!cleanVal(horaRestauracion)) missing.push('Hora de Restauración');
+            if (!cleanVal(descargo)) missing.push('Descargo');
+            if (missing.length > 0) {
+                return {
+                    valid: false,
+                    missing,
+                    message: `Para Cerrar OMS (C. CAMPO o EJECUTADO) debes completar: ${missing.join(', ')}.`
+                };
+            }
+        }
+
+        const tsRest = parseComparableDateTime(horaRestauracion);
+        const tsInicio = parseComparableDateTime(horaInicio);
+        if (Number.isFinite(tsRest) && Number.isFinite(tsInicio) && tsRest < tsInicio) {
+            return {
+                valid: false,
+                invalidField: 'horaRestauracion',
+                message: `La hora de restauración no puede ser menor a la hora de inicio del ticket (${cleanVal(horaInicio)}).`
+            };
+        }
+
+        return { valid: true };
+    }
+
+    function getContractorStatusLabelForMap(ticket) {
+        const data = getContractorDataForTicket(ticket);
+        const estado = data && data.latest ? cleanVal(data.latest.estado).toUpperCase() : '';
+        return estado || 'SIN ESTADO';
+    }
+
+    function isContractorMapColorModeEnabled() {
+        if (!canEditContractorSupervision()) return false;
+        const storage = getStorage();
+        if (!storage) return true;
+        try {
+            const raw = storage.getItem(MAP_COLOR_MODE_STORAGE_KEY);
+            if (raw === null || raw === undefined || raw === '') return true;
+            return raw === '1';
+        } catch (_) {
+            return true;
+        }
+    }
+
+    function setContractorMapColorModeEnabled(enabled) {
+        const normalized = Boolean(enabled);
+        const storage = getStorage();
+        if (storage) {
+            try {
+                storage.setItem(MAP_COLOR_MODE_STORAGE_KEY, normalized ? '1' : '0');
+            } catch (_) {}
+        }
+        refreshMapContractorVisuals();
+        return normalized;
+    }
+
+    function refreshMapContractorVisuals(tickets) {
+        if (typeof window === 'undefined') return;
+        try {
+            if (window.MarkersManager && typeof window.MarkersManager.refreshContractorMarkers === 'function') {
+                window.MarkersManager.refreshContractorMarkers(tickets);
+            } else if (window.markerMap instanceof Map && window.MapPopups) {
+                const targetKeys = Array.isArray(tickets) && tickets.length > 0
+                    ? tickets.map(t => String(t || '').trim().toLowerCase()).filter(Boolean)
+                    : Array.from(window.markerMap.keys());
+                const getIconFn = (window.MarkersManager && typeof window.MarkersManager.getMarkerIcon === 'function')
+                    ? window.MarkersManager.getMarkerIcon
+                    : (typeof window.getMarkerIcon === 'function' ? window.getMarkerIcon : null);
+
+                targetKeys.forEach((key) => {
+                    const item = window.markerMap.get(key);
+                    if (!item || !item.marker || !item.loc) return;
+                    const { marker, loc } = item;
+                    if (typeof marker.setIcon === 'function') {
+                        if (getIconFn) {
+                            marker.setIcon(getIconFn(loc));
+                        } else if (typeof window.L !== 'undefined' && typeof window.L.divIcon === 'function' && typeof window.MapPopups.renderIncidentIcon === 'function') {
+                            marker.setIcon(window.L.divIcon({
+                                className: 'custom-pin-icon',
+                                html: window.MapPopups.renderIncidentIcon(loc),
+                                iconSize: [28, 28],
+                                iconAnchor: [14, 14]
+                            }));
+                        }
+                    }
+                    if (typeof marker.setPopupContent === 'function' && typeof window.MapPopups.renderIncidentPopup === 'function') {
+                        marker.setPopupContent(window.MapPopups.renderIncidentPopup(loc));
+                    }
+                });
+            }
+            if (window.ContractorMapBulkManager && typeof window.ContractorMapBulkManager.refreshContractorLegendCounts === 'function') {
+                window.ContractorMapBulkManager.refreshContractorLegendCounts();
+            }
+        } catch (_) {}
     }
 
     const OPTIMISTIC_STORAGE_KEY = 'oms_contractor_optimistic_v1';
@@ -528,6 +696,7 @@
 
         addContractorLogOptimistic(optimisticEntry);
         triggerContractorUiRefresh();
+        refreshMapContractorVisuals(optimisticEntry.ticket ? [optimisticEntry.ticket] : undefined);
 
         const resp = await fetchFn('/api/update-contractor-status', {
             method: 'POST',
@@ -550,9 +719,120 @@
         if (result.entry) {
             addContractorLogOptimistic(result.entry);
             triggerContractorUiRefresh();
+            refreshMapContractorVisuals(result.entry.ticket ? [result.entry.ticket] : undefined);
         }
 
         return result;
+    }
+
+    async function closeOmsContractorLog(payload) {
+        const finalPayload = Object.assign({}, payload || {}, { closeOms: true });
+        return saveContractorLog(finalPayload);
+    }
+
+    async function saveContractorBatchLog(rawEntries) {
+        if (!canEditContractorSupervision()) {
+            return {
+                success: false,
+                syncedToSheets: false,
+                count: 0,
+                entries: [],
+                message: 'No autorizado para registrar supervisión de contratista.'
+            };
+        }
+        if (!Array.isArray(rawEntries) || rawEntries.length === 0) {
+            return {
+                success: false,
+                syncedToSheets: false,
+                count: 0,
+                entries: [],
+                message: 'Debes enviar al menos un registro válido con ticket y estado.'
+            };
+        }
+
+        const payloadEntries = rawEntries
+            .filter((item) => item && typeof item === 'object' && cleanVal(item.ticket) && cleanVal(item.estado))
+            .map((item) => Object.assign({}, item, {
+                ticket: cleanVal(item.ticket),
+                estado: cleanVal(item.estado).toUpperCase()
+            }));
+
+        if (payloadEntries.length === 0) {
+            return {
+                success: false,
+                syncedToSheets: false,
+                count: 0,
+                entries: [],
+                message: 'Debes enviar al menos un registro válido con ticket y estado.'
+            };
+        }
+
+        const storage = getStorage();
+        const token = storage ? (storage.getItem('oms_auth_token') || '') : '';
+        const assignedContractor = storage ? cleanVal(storage.getItem('oms_assigned_contractor')).toUpperCase() : '';
+        const userId = storage ? cleanVal(storage.getItem('oms_user_id')) : '';
+        const fetchFn = (typeof fetch === 'function') ? fetch : (typeof window !== 'undefined' ? window.fetch : null);
+        if (typeof fetchFn !== 'function') {
+            throw new Error('fetch no disponible');
+        }
+
+        const ticketList = [];
+        payloadEntries.forEach((item) => {
+            const optimisticEntry = Object.assign({
+                empresa: assignedContractor,
+                usuario: userId || assignedContractor || 'CONTRATISTA'
+            }, item);
+            addContractorLogOptimistic(optimisticEntry);
+            ticketList.push(item.ticket);
+        });
+
+        const refreshBatchUi = () => {
+            triggerContractorUiRefresh();
+            if (typeof window !== 'undefined' && typeof window.applyDashboardFilters === 'function') {
+                try { window.applyDashboardFilters(); } catch (_) {}
+            } else if (root && typeof root.applyDashboardFilters === 'function') {
+                try { root.applyDashboardFilters(); } catch (_) {}
+            }
+            refreshMapContractorVisuals(ticketList);
+        };
+
+        refreshBatchUi();
+
+        const resp = await fetchFn('/api/update-contractor-status', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${token}`
+            },
+            body: JSON.stringify({ entries: payloadEntries })
+        });
+
+        const result = await resp.json().catch(() => ({}));
+        if (!resp.ok || !result.success) {
+            return {
+                success: false,
+                syncedToSheets: false,
+                status: resp.status,
+                count: 0,
+                entries: [],
+                message: (result && result.message) || 'Error al guardar actualización masiva del contratista.'
+            };
+        }
+
+        if (Array.isArray(result.entries) && result.entries.length > 0) {
+            result.entries.forEach((serverEntry) => addContractorLogOptimistic(serverEntry));
+            refreshBatchUi();
+        }
+
+        return {
+            success: true,
+            syncedToSheets: Boolean(result.syncedToSheets),
+            count: typeof result.count === 'number'
+                ? result.count
+                : (Array.isArray(result.entries) ? result.entries.length : payloadEntries.length),
+            entries: Array.isArray(result.entries) ? result.entries : payloadEntries,
+            message: result.message || `${payloadEntries.length} registro(s) actualizados exitosamente.`
+        };
     }
 
     function renderContractorTableCellHtml(record) {
@@ -572,6 +852,7 @@
 
         const latest = data.latest;
         const estado = latest.estado || 'PENDIENTE';
+        const isClosed = isTicketClosedForContractor(ticket);
         const badgeClass = getBadgeClassSafe(estado);
         const countHist = Array.isArray(data.history) ? data.history.length : 1;
         const tecnico = cleanVal(latest.tecnico);
@@ -579,13 +860,20 @@
         const horaRest = cleanVal(latest.horaRestauracion);
         const descargo = cleanVal(latest.descargo);
         const descargoSnippet = descargo ? escapeHtmlSafe(descargo.length > 42 ? descargo.slice(0, 39) + '...' : descargo) : '';
+        const actionBtnTitle = isClosed
+            ? `Ticket cerrado (${estado}) - Solo lectura`
+            : `Historial (${countHist}) - Clic para actualizar`;
+        const actionBtnAria = isClosed
+            ? 'Ver seguimiento cerrado del contratista (solo lectura)'
+            : 'Actualizar supervisión contratista';
+        const actionBtnIcon = isClosed ? '🔒' : '🔄';
 
         return `
             <td data-label="Sup. Contratista" class="td-cell-contractor-sup">
                 <div class="sup-cell-top">
                     <span class="sup-status-badge ${badgeClass}">${escapeHtmlSafe(estado)}</span>
-                    <button type="button" class="btn-sup-action" onclick="openContractorSupModal('${escTicket}')" title="Historial (${countHist}) - Clic para actualizar" aria-label="Actualizar supervisión contratista">
-                        🔄
+                    <button type="button" class="btn-sup-action${isClosed ? ' is-locked' : ''}" onclick="openContractorSupModal('${escTicket}')" title="${escapeHtmlSafe(actionBtnTitle)}" aria-label="${escapeHtmlSafe(actionBtnAria)}">
+                        ${actionBtnIcon}
                     </button>
                 </div>
                 ${tecnico ? `<div class="sup-cell-jc">JC: ${escapeHtmlSafe(tecnico)}</div>` : ''}
@@ -695,7 +983,54 @@
         const suministro = cleanVal(rec && (rec.suministro || rec.nro_suministro || rec.cliente)) || cleanVal(existingLatest && existingLatest.suministro);
         const intervalo = cleanVal(rec && rec.intervalo) || cleanVal(existingLatest && existingLatest.intervalo);
         const odm = cleanVal(rec && rec.odm) || cleanVal(existingLatest && existingLatest.odm);
-        return { odm, sed, suministro, intervalo };
+        const horaInicio = cleanVal(rec && (rec.fecha_inicio || rec['Fecha Inicio'] || rec.Fecha_Inicio || rec.horaInicio)) || cleanVal(existingLatest && existingLatest.horaInicio);
+        return { odm, sed, suministro, intervalo, horaInicio };
+    }
+
+    function syncClosureFieldsUiState(estadoVal) {
+        if (typeof document === 'undefined') return;
+        const isClose = isClosureState(estadoVal);
+        const reqIds = [
+            'contractorSupInputTecnico',
+            'contractorSupInputCodigo',
+            'contractorSupInputHoraRest',
+            'contractorSupInputDescargo'
+        ];
+        // No bloquear el submit nativo de "Guardar Supervisión"; la obligatoriedad se valida solo al presionar "Cerrar OMS"
+        reqIds.forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) el.required = false;
+        });
+        const overlay = document.getElementById('contractorSupModalOverlay');
+        if (overlay && typeof overlay.querySelectorAll === 'function') {
+            overlay.querySelectorAll('[data-closure-req]').forEach((span) => {
+                span.hidden = !isClose;
+            });
+        }
+        const btnCloseOms = document.getElementById('btnCloseOmsContractor');
+        if (btnCloseOms) {
+            btnCloseOms.style.display = isClose ? '' : 'none';
+        }
+    }
+
+    function focusFirstValidationError(validation) {
+        if (typeof document === 'undefined' || !validation) return;
+        const missingToId = {
+            'Técnico (JC)': 'contractorSupInputTecnico',
+            'Código': 'contractorSupInputCodigo',
+            'Hora de Restauración': 'contractorSupInputHoraRest',
+            'Descargo': 'contractorSupInputDescargo'
+        };
+        let targetId = '';
+        if (Array.isArray(validation.missing) && validation.missing.length > 0) {
+            targetId = missingToId[validation.missing[0]] || '';
+        } else if (validation.invalidField === 'horaRestauracion') {
+            targetId = 'contractorSupInputHoraRest';
+        }
+        if (targetId) {
+            const el = document.getElementById(targetId);
+            if (el && typeof el.focus === 'function') el.focus();
+        }
     }
 
     function updateContractorModalChips(selectedState) {
@@ -797,6 +1132,20 @@
         return s;
     }
 
+    function isTicketClosedForContractor(ticket) {
+        const data = getContractorDataForTicket(ticket);
+        if (!data || !data.latest) return false;
+        const latest = data.latest;
+        if (latest.closedOms === true) return true;
+        return Boolean(
+            isClosureState(latest.estado)
+            && cleanVal(latest.tecnico)
+            && cleanVal(latest.codigo)
+            && cleanVal(latest.horaRestauracion)
+            && cleanVal(latest.descargo)
+        );
+    }
+
     function openContractorSupModal(ticket) {
         if (!canEditContractorSupervision()) return;
         const cleanTicket = String(ticket || '').trim();
@@ -817,6 +1166,7 @@
         const pillSed = document.getElementById('contractorSupPillSed');
         const pillSum = document.getElementById('contractorSupPillSuministro');
         const pillInt = document.getElementById('contractorSupPillIntervalo');
+        const pillHoraInicio = document.getElementById('contractorSupPillHoraInicio');
         const inEstado = document.getElementById('contractorSupInputEstado');
         const inTecnico = document.getElementById('contractorSupInputTecnico');
         const inCodigo = document.getElementById('contractorSupInputCodigo');
@@ -830,11 +1180,21 @@
         if (pillSed) pillSed.textContent = _currentContractorModalOmsMeta.sed || '--';
         if (pillSum) pillSum.textContent = _currentContractorModalOmsMeta.suministro || '--';
         if (pillInt) pillInt.textContent = _currentContractorModalOmsMeta.intervalo || '--';
+        if (pillHoraInicio) pillHoraInicio.textContent = _currentContractorModalOmsMeta.horaInicio || '--';
 
-        if (inEstado) inEstado.value = (latest && latest.estado) ? latest.estado : 'PENDIENTE';
+        const initialEstado = (latest && latest.estado) ? latest.estado : 'PENDIENTE';
+        if (inEstado) inEstado.value = initialEstado;
         if (inTecnico) inTecnico.value = (latest && latest.tecnico) ? latest.tecnico : '';
         if (inCodigo) inCodigo.value = (latest && latest.codigo) ? latest.codigo : '';
-        if (inHoraRest) inHoraRest.value = (latest && latest.horaRestauracion) ? toDateTimeLocalInputValue(latest.horaRestauracion) : '';
+        if (inHoraRest) {
+            inHoraRest.value = (latest && latest.horaRestauracion) ? toDateTimeLocalInputValue(latest.horaRestauracion) : '';
+            const minHoraInicio = toDateTimeLocalInputValue(_currentContractorModalOmsMeta.horaInicio);
+            if (minHoraInicio) {
+                inHoraRest.setAttribute('min', minHoraInicio);
+            } else {
+                inHoraRest.removeAttribute('min');
+            }
+        }
         if (inDescargo) inDescargo.value = (latest && latest.descargo) ? latest.descargo : '';
 
         if (feedback) {
@@ -842,17 +1202,40 @@
             feedback.textContent = '';
         }
 
-        updateContractorModalChips(inEstado ? inEstado.value : 'PENDIENTE');
+        updateContractorModalChips(initialEstado);
+        syncClosureFieldsUiState(initialEstado);
         hideContractorJcDropdown();
 
+        const isLocked = isTicketClosedForContractor(cleanTicket);
+        const btnRefreshJc = document.getElementById('btnRefreshContractorOperaLogJc');
+        const btnSave = document.getElementById('btnSaveContractorSupLog');
+        const btnCloseOms = document.getElementById('btnCloseOmsContractor');
+        [inEstado, inTecnico, inCodigo, inHoraRest, inDescargo, btnRefreshJc].forEach((el) => {
+            if (el) el.disabled = isLocked;
+        });
+        document.querySelectorAll('#contractorSupEstadoChips .sup-chip-btn').forEach((chip) => {
+            chip.disabled = isLocked;
+        });
+        if (btnSave) btnSave.style.display = isLocked ? 'none' : '';
+        if (btnCloseOms && isLocked) btnCloseOms.style.display = 'none';
+        if (feedback && isLocked) {
+            feedback.style.color = '#475569';
+            feedback.textContent = `🔒 Ticket cerrado en estado ${latest.estado} (solo lectura, no se puede editar).`;
+            feedback.style.display = 'block';
+        }
+
         // Precargar turnos de OperaLog para el contratista
-        loadContractorOperaLogTurns(false).catch(() => {});
+        if (!isLocked) {
+            loadContractorOperaLogTurns(false).catch(() => {});
+        }
 
         if (overlay) {
             overlay.style.display = 'flex';
-            setTimeout(() => {
-                if (inTecnico) inTecnico.focus();
-            }, 80);
+            if (!isLocked) {
+                setTimeout(() => {
+                    if (inTecnico) inTecnico.focus();
+                }, 80);
+            }
         }
     }
 
@@ -902,9 +1285,15 @@
                 const val = String(btn.getAttribute('data-val') || '').trim().toUpperCase();
                 inEstado.value = val;
                 updateContractorModalChips(val);
+                syncClosureFieldsUiState(val);
             });
             inEstado.addEventListener('input', () => {
                 updateContractorModalChips(inEstado.value);
+                syncClosureFieldsUiState(inEstado.value);
+            });
+            inEstado.addEventListener('change', () => {
+                updateContractorModalChips(inEstado.value);
+                syncClosureFieldsUiState(inEstado.value);
             });
         }
 
@@ -954,33 +1343,96 @@
             });
         }
 
+        const buildAndValidateModalPayload = (options) => {
+            const forCloseOms = Boolean(options && options.forCloseOms);
+            const ticketVal = cleanVal(_currentContractorModalTicket);
+            const odmVal = cleanVal(_currentContractorModalOmsMeta.odm);
+            const estadoVal = cleanVal(inEstado ? inEstado.value : '').toUpperCase();
+            const tecnicoVal = cleanVal(inTecnico ? inTecnico.value : '').toUpperCase();
+            const codigoVal = cleanVal(document.getElementById('contractorSupInputCodigo')?.value);
+            const horaRestVal = fromDateTimeLocalInputValue(document.getElementById('contractorSupInputHoraRest')?.value);
+            const descargoVal = cleanVal(document.getElementById('contractorSupInputDescargo')?.value);
+
+            if (isTicketClosedForContractor(ticketVal)) {
+                if (feedback) {
+                    feedback.style.color = '#475569';
+                    feedback.textContent = '🔒 Este ticket ya está cerrado (EJECUTADO / C. CAMPO) y no se puede editar.';
+                    feedback.style.display = 'block';
+                }
+                return null;
+            }
+
+            if (!ticketVal || !estadoVal) {
+                if (feedback) {
+                    feedback.style.color = '#dc2626';
+                    feedback.textContent = '⚠️ Debes seleccionar un estado operativo válido.';
+                    feedback.style.display = 'block';
+                }
+                return null;
+            }
+
+            // Siempre incluir sed, suministro, intervalo y horaInicio desde OMS y refrescarlos en EJECUTADO / C. CAMPO
+            let meta = Object.assign({}, _currentContractorModalOmsMeta);
+            if (isClosureState(estadoVal) || !meta.sed || !meta.suministro || !meta.intervalo || !meta.horaInicio) {
+                const freshRec = findOmsRecordForTicket(ticketVal);
+                const existing = getContractorDataForTicket(ticketVal);
+                meta = extractOmsMeta(freshRec, existing ? existing.latest : null);
+            }
+
+            // Resolver teléfono e info (frente · skill) del técnico desde OperaLog si coincide
+            const matchedTurn = findTurnByJcName(tecnicoVal);
+            const existingDataForJc = getContractorDataForTicket(ticketVal);
+            const prevLatest = existingDataForJc ? existingDataForJc.latest : null;
+            let tecnicoTelVal = '';
+            let tecnicoInfoVal = '';
+            if (matchedTurn) {
+                const fmtTel = (typeof OperaLogService !== 'undefined' && typeof OperaLogService.formatPhoneForCopy === 'function')
+                    ? OperaLogService.formatPhoneForCopy(matchedTurn.celular).display
+                    : cleanVal(matchedTurn.celular);
+                tecnicoTelVal = fmtTel || cleanVal(matchedTurn.celular);
+                tecnicoInfoVal = [matchedTurn.frente, matchedTurn.skill].filter(Boolean).join(' · ');
+            } else if (prevLatest && cleanVal(prevLatest.tecnico).toUpperCase() === tecnicoVal) {
+                tecnicoTelVal = cleanVal(prevLatest.tecnicoTelefono);
+                tecnicoInfoVal = cleanVal(prevLatest.tecnicoInfo);
+            }
+
+            const payload = {
+                ticket: ticketVal,
+                odm: odmVal || meta.odm || '',
+                estado: estadoVal,
+                tecnico: tecnicoVal,
+                tecnicoTelefono: tecnicoTelVal,
+                tecnicoInfo: tecnicoInfoVal,
+                codigo: codigoVal,
+                horaRestauracion: horaRestVal,
+                descargo: descargoVal,
+                sed: meta.sed || '',
+                suministro: meta.suministro || '',
+                intervalo: meta.intervalo || '',
+                horaInicio: meta.horaInicio || ''
+            };
+
+            const validation = validateContractorClosureFields(payload, { requireAllFields: forCloseOms });
+            if (!validation.valid) {
+                if (feedback) {
+                    feedback.style.color = '#dc2626';
+                    feedback.textContent = `⚠️ ${validation.message}`;
+                    feedback.style.display = 'block';
+                }
+                focusFirstValidationError(validation);
+                return null;
+            }
+
+            return payload;
+        };
+
         if (form) {
             form.addEventListener('submit', async (e) => {
                 e.preventDefault();
-                const ticketVal = cleanVal(_currentContractorModalTicket);
-                const odmVal = cleanVal(_currentContractorModalOmsMeta.odm);
-                const estadoVal = cleanVal(inEstado ? inEstado.value : '').toUpperCase();
-                const tecnicoVal = cleanVal(inTecnico ? inTecnico.value : '').toUpperCase();
-                const codigoVal = cleanVal(document.getElementById('contractorSupInputCodigo')?.value);
-                const horaRestVal = fromDateTimeLocalInputValue(document.getElementById('contractorSupInputHoraRest')?.value);
-                const descargoVal = cleanVal(document.getElementById('contractorSupInputDescargo')?.value);
+                const payload = buildAndValidateModalPayload({ forCloseOms: false });
+                if (!payload) return;
 
-                if (!ticketVal || !estadoVal) {
-                    if (feedback) {
-                        feedback.style.color = '#dc2626';
-                        feedback.textContent = '⚠️ Debes seleccionar un estado operativo válido.';
-                        feedback.style.display = 'block';
-                    }
-                    return;
-                }
-
-                // Siempre incluir sed, suministro e intervalo desde OMS y refrescarlos en EJECUTADO / C. CAMPO
-                let meta = Object.assign({}, _currentContractorModalOmsMeta);
-                if (estadoVal === 'EJECUTADO' || estadoVal === 'C. CAMPO' || !meta.sed || !meta.suministro || !meta.intervalo) {
-                    const freshRec = findOmsRecordForTicket(ticketVal);
-                    const existing = getContractorDataForTicket(ticketVal);
-                    meta = extractOmsMeta(freshRec, existing ? existing.latest : null);
-                }
+                const ticketVal = payload.ticket;
 
                 if (btnSave) {
                     btnSave.disabled = true;
@@ -992,37 +1444,7 @@
                     feedback.style.display = 'block';
                 }
 
-                // Resolver teléfono e info (frente · skill) del técnico desde OperaLog si coincide
-                const matchedTurn = findTurnByJcName(tecnicoVal);
-                const existingDataForJc = getContractorDataForTicket(ticketVal);
-                const prevLatest = existingDataForJc ? existingDataForJc.latest : null;
-                let tecnicoTelVal = '';
-                let tecnicoInfoVal = '';
-                if (matchedTurn) {
-                    const fmtTel = (typeof OperaLogService !== 'undefined' && typeof OperaLogService.formatPhoneForCopy === 'function')
-                        ? OperaLogService.formatPhoneForCopy(matchedTurn.celular).display
-                        : cleanVal(matchedTurn.celular);
-                    tecnicoTelVal = fmtTel || cleanVal(matchedTurn.celular);
-                    tecnicoInfoVal = [matchedTurn.frente, matchedTurn.skill].filter(Boolean).join(' · ');
-                } else if (prevLatest && cleanVal(prevLatest.tecnico).toUpperCase() === tecnicoVal) {
-                    tecnicoTelVal = cleanVal(prevLatest.tecnicoTelefono);
-                    tecnicoInfoVal = cleanVal(prevLatest.tecnicoInfo);
-                }
-
-                const savePromise = saveContractorLog({
-                    ticket: ticketVal,
-                    odm: odmVal || meta.odm || '',
-                    estado: estadoVal,
-                    tecnico: tecnicoVal,
-                    tecnicoTelefono: tecnicoTelVal,
-                    tecnicoInfo: tecnicoInfoVal,
-                    codigo: codigoVal,
-                    horaRestauracion: horaRestVal,
-                    descargo: descargoVal,
-                    sed: meta.sed || '',
-                    suministro: meta.suministro || '',
-                    intervalo: meta.intervalo || ''
-                });
+                const savePromise = saveContractorLog(payload);
 
                 // Cerrar inmediatamente tras el guardado optimista (igual que Supervisión PLUZ)
                 if (typeof window !== 'undefined' && typeof window.showAppNotification === 'function') {
@@ -1047,6 +1469,45 @@
                 });
             });
         }
+
+        const btnCloseOms = document.getElementById('btnCloseOmsContractor');
+        if (btnCloseOms) {
+            btnCloseOms.addEventListener('click', async () => {
+                const payload = buildAndValidateModalPayload({ forCloseOms: true });
+                if (!payload) return;
+
+                const ticketVal = payload.ticket;
+                const origText = btnCloseOms.textContent;
+                btnCloseOms.disabled = true;
+                btnCloseOms.textContent = '⏳ Enviando...';
+                if (feedback) {
+                    feedback.style.color = '#0284c7';
+                    feedback.textContent = 'Enviando a Cerrar OMS...';
+                    feedback.style.display = 'block';
+                }
+
+                const closePromise = closeOmsContractorLog(payload);
+
+                if (typeof window !== 'undefined' && typeof window.showAppNotification === 'function') {
+                    window.showAppNotification(`🔒 Ticket #${ticketVal} enviado a Cerrar OMS (sincronizando con Sheets...)`, 'success');
+                }
+                closeContractorSupModal();
+                btnCloseOms.disabled = false;
+                btnCloseOms.textContent = origText || '🔒 Cerrar OMS';
+
+                closePromise.then((result) => {
+                    if (!result || !result.success) {
+                        if (typeof window !== 'undefined' && typeof window.showAppNotification === 'function') {
+                            window.showAppNotification(`⚠️ No se pudo enviar ticket #${ticketVal} a Cerrar OMS: ${(result && result.message) || 'error'}`, 'warning');
+                        }
+                    }
+                }).catch((err) => {
+                    if (typeof window !== 'undefined' && typeof window.showAppNotification === 'function') {
+                        window.showAppNotification(`⚠️ Error de red al enviar ticket #${ticketVal} a Cerrar OMS: ${err && err.message ? err.message : 'desconocido'}`, 'warning');
+                    }
+                });
+            });
+        }
     }
 
     if (typeof document !== 'undefined') {
@@ -1067,6 +1528,17 @@
         loadContractorOperaLogTurns,
         getJcCandidates,
         saveContractorLog,
+        closeOmsContractorLog,
+        saveContractorBatchLog,
+        isClosureState,
+        isTicketClosedForContractor,
+        parseComparableDateTime,
+        validateContractorClosureFields,
+        getContractorStatusLabelForMap,
+        getContractorMapStatusCategory,
+        isContractorMapColorModeEnabled,
+        setContractorMapColorModeEnabled,
+        refreshMapContractorVisuals,
         renderContractorTableCellHtml,
         renderPluzContractorIndicatorHtml,
         renderPluzModalContractorCardHtml,

@@ -16,7 +16,6 @@
         const tecnicosOverlay = document.getElementById('tecnicosModalOverlay');
         const tabContratista = document.getElementById('tabContratista');
         const contratistaOverlay = document.getElementById('contratistaOverlay');
-        const btnCloseContratista = document.getElementById('btnCloseContratista');
         const tabHistorialPluz = document.getElementById('tabHistorialPluz');
         const tabLlamadas = document.getElementById('tabLlamadas');
         const tabMapaEl = document.getElementById("tabMapa");
@@ -160,7 +159,6 @@
         if (btnCloseHistorialPluz) btnCloseHistorialPluz.addEventListener('click', showMapView);
         if (btnCloseSeguimientoDia) btnCloseSeguimientoDia.addEventListener('click', showMapView);
         if (btnCloseCreacionOrdenes) btnCloseCreacionOrdenes.addEventListener('click', showMapView);
-        if (btnCloseContratista) btnCloseContratista.addEventListener('click', showMapView);
 
         // Sub-navegación segmentada (Arquitectura B)
         document.getElementById('btnSubnavPlazos')?.addEventListener('click', showDashboardView);

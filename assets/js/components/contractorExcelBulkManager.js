@@ -1,0 +1,877 @@
+/**
+ * Contractor Excel Bulk Manager - Carga masiva desde Excel (Ticket + JC) para Contratistas
+ * Permite pegar filas copiadas de Excel (Ticket\tJC), cruzar contra OperaLog y registros OMS,
+ * detectar conflictos de reasignación y guardar en lote vía ContractorSupervisionService.
+ * UMD / Browser friendly.
+ */
+(function (root, factory) {
+    const api = factory(root);
+    if (typeof module === 'object' && module.exports) {
+        module.exports = api;
+        module.exports.default = api;
+    }
+    if (root) {
+        root.ContractorExcelBulkManager = api;
+        root.openContractorExcelBulkModal = api.openContractorExcelBulkModal;
+        root.closeContractorExcelBulkModal = api.closeContractorExcelBulkModal;
+        root.syncExcelBulkButtonsVisibility = api.syncExcelBulkButtonsVisibility;
+        root.initContractorExcelBulkEvents = api.initContractorExcelBulkEvents;
+        if (typeof window !== 'undefined' && window !== root) {
+            window.ContractorExcelBulkManager = api;
+            window.openContractorExcelBulkModal = api.openContractorExcelBulkModal;
+            window.closeContractorExcelBulkModal = api.closeContractorExcelBulkModal;
+            window.syncExcelBulkButtonsVisibility = api.syncExcelBulkButtonsVisibility;
+            window.initContractorExcelBulkEvents = api.initContractorExcelBulkEvents;
+        }
+    }
+}(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this), function (root) {
+    'use strict';
+
+    const DISPATCH_ONLY_STATES = Object.freeze([
+        'PENDIENTE',
+        'EN CAMINO',
+        'EN EJECUCION',
+        'IMPEDIDO',
+        'DERIVADO'
+    ]);
+
+    const HEADER_TOKEN_REGEX = /^(ticket|incidencia|aviso|nro|n°)$/i;
+
+    let _domEventsInitialized = false;
+    let _selectedEstado = 'PENDIENTE';
+    let _cachedTurns = [];
+    let _isSaving = false;
+
+    function cleanVal(raw) {
+        if (raw === null || raw === undefined || raw === '') return '';
+        const s = String(raw).trim();
+        return (/^n\/?a$/i.test(s) || s === '--' || s === 'null' || s === 'undefined') ? '' : s;
+    }
+
+    function stripQuotesAndNormalizeSpaces(raw) {
+        if (raw === null || raw === undefined) return '';
+        return String(raw)
+            .trim()
+            .replace(/^["']+|["']+$/g, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    function normalizeKey(ticket) {
+        return String(ticket || '').trim().toLowerCase();
+    }
+
+    function normalizeNameForMatch(name) {
+        return String(name || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .toUpperCase();
+    }
+
+    function escapeHtmlSafe(val) {
+        if (typeof root !== 'undefined' && typeof root.escapeHtml === 'function') {
+            return root.escapeHtml(val);
+        }
+        if (typeof window !== 'undefined' && typeof window.escapeHtml === 'function') {
+            return window.escapeHtml(val);
+        }
+        return String(val || '').replace(/[&<>"']/g, (c) => ({
+            '&': '&amp;',
+            '<': '&lt;',
+            '>': '&gt;',
+            '"': '&quot;',
+            "'": '&#039;'
+        }[c]));
+    }
+
+    function getContractorService() {
+        if (typeof window !== 'undefined' && window.ContractorSupervisionService) {
+            return window.ContractorSupervisionService;
+        }
+        if (root && root.ContractorSupervisionService) {
+            return root.ContractorSupervisionService;
+        }
+        return null;
+    }
+
+    function getMapBulkManager() {
+        if (typeof window !== 'undefined' && window.ContractorMapBulkManager) {
+            return window.ContractorMapBulkManager;
+        }
+        if (root && root.ContractorMapBulkManager) {
+            return root.ContractorMapBulkManager;
+        }
+        return null;
+    }
+
+    function getOperaLogService() {
+        if (typeof window !== 'undefined' && window.OperaLogService) {
+            return window.OperaLogService;
+        }
+        if (root && root.OperaLogService) {
+            return root.OperaLogService;
+        }
+        return null;
+    }
+
+    function getTdOmsRecords() {
+        if (typeof window !== 'undefined' && Array.isArray(window.tdOmsRecords)) {
+            return window.tdOmsRecords;
+        }
+        if (root && Array.isArray(root.tdOmsRecords)) {
+            return root.tdOmsRecords;
+        }
+        return [];
+    }
+
+    function getMapLocations() {
+        if (typeof window !== 'undefined') {
+            if (Array.isArray(window.mapLocations)) return window.mapLocations;
+            if (window.markerMap instanceof Map) return window.markerMap;
+        }
+        if (root) {
+            if (Array.isArray(root.mapLocations)) return root.mapLocations;
+            if (root.markerMap instanceof Map) return root.markerMap;
+        }
+        return [];
+    }
+
+    function notifyUser(message, type) {
+        if (typeof window !== 'undefined' && typeof window.showAppNotification === 'function') {
+            window.showAppNotification(message, type || 'info');
+        } else if (root && typeof root.showAppNotification === 'function') {
+            root.showAppNotification(message, type || 'info');
+        }
+    }
+
+    function canEdit() {
+        const svc = getContractorService();
+        if (svc && typeof svc.canEditContractorSupervision === 'function') {
+            return Boolean(svc.canEditContractorSupervision());
+        }
+        return false;
+    }
+
+    function extractTurnsArray(rawTurns) {
+        if (Array.isArray(rawTurns)) return rawTurns;
+        if (rawTurns && Array.isArray(rawTurns.rows)) return rawTurns.rows;
+        return [];
+    }
+
+    function getTurnJcName(turn) {
+        if (!turn || typeof turn !== 'object') return '';
+        return cleanVal(
+            turn.nombres ||
+            turn.Nombres ||
+            turn.jc ||
+            turn.JC ||
+            turn.nombre ||
+            turn.Nombre ||
+            turn.jefeCuadrilla
+        ).toUpperCase();
+    }
+
+    function formatTurnPhone(rawPhone) {
+        const cleaned = cleanVal(rawPhone);
+        if (!cleaned) return '';
+        const operaSvc = getOperaLogService();
+        if (operaSvc && typeof operaSvc.formatPhoneForCopy === 'function') {
+            const formatted = operaSvc.formatPhoneForCopy(cleaned);
+            if (formatted && formatted.display) return formatted.display;
+        }
+        return cleaned;
+    }
+
+    function pickField(obj, keys) {
+        if (!obj || typeof obj !== 'object') return '';
+        for (let i = 0; i < keys.length; i++) {
+            const v = cleanVal(obj[keys[i]]);
+            if (v) return v;
+        }
+        return '';
+    }
+
+    /**
+     * Parsea líneas pegadas desde Excel / texto plano en pares { ticket, jc }.
+     * Soporta tabulación (\t), punto y coma (;), pipe (|), 2+ espacios o espacio simple tras código de ticket.
+     * Ignora líneas vacías y encabezados, y deduplica por ticket en minúsculas (última ocurrencia gana).
+     */
+    function parseContractorExcelLines(rawText) {
+        if (typeof rawText !== 'string' || !rawText.trim()) return [];
+
+        const lines = rawText.split(/\r?\n/);
+        const dedupMap = new Map();
+
+        for (let i = 0; i < lines.length; i++) {
+            const rawLine = lines[i].trim();
+            if (!rawLine) continue;
+
+            let rawTicket = '';
+            let rawJc = '';
+
+            if (/[\t;|]/.test(rawLine)) {
+                const parts = rawLine.split(/[\t;|]+/);
+                rawTicket = parts[0] || '';
+                rawJc = parts.length > 1 ? parts[1] : '';
+            } else if (/\s{2,}/.test(rawLine)) {
+                const parts = rawLine.split(/\s{2,}/);
+                rawTicket = parts[0] || '';
+                rawJc = parts.length > 1 ? parts.slice(1).join(' ') : '';
+            } else {
+                const singleSpaceMatch = rawLine.match(/^(\S+)\s+(.+)$/);
+                if (singleSpaceMatch) {
+                    const candidateTicket = stripQuotesAndNormalizeSpaces(singleSpaceMatch[1]);
+                    const candidateRest = singleSpaceMatch[2];
+                    const cleanHeaderCandidate = candidateTicket.replace(/[:.]+$/, '');
+                    if (HEADER_TOKEN_REGEX.test(cleanHeaderCandidate) || /\d/.test(candidateTicket)) {
+                        rawTicket = candidateTicket;
+                        rawJc = candidateRest;
+                    } else {
+                        rawTicket = rawLine;
+                        rawJc = '';
+                    }
+                } else {
+                    rawTicket = rawLine;
+                    rawJc = '';
+                }
+            }
+
+            const ticket = stripQuotesAndNormalizeSpaces(rawTicket);
+            if (!ticket) continue;
+
+            const headerToken = ticket.replace(/[:.]+$/, '');
+            if (HEADER_TOKEN_REGEX.test(headerToken)) continue;
+
+            const jcClean = cleanVal(stripQuotesAndNormalizeSpaces(rawJc)).toUpperCase();
+            const key = normalizeKey(ticket);
+            if (!key) continue;
+
+            dedupMap.set(key, {
+                ticket,
+                jc: jcClean
+            });
+        }
+
+        return Array.from(dedupMap.values());
+    }
+
+    /**
+     * Cruza cada ítem { ticket, jc } contra los turnos de OperaLog.
+     * 1) Coincidencia exacta sin acentos.
+     * 2) Coincidencia donde todos los tokens del JC ingresado están contenidos en el nombre del turno.
+     */
+    function resolveExcelItemsWithOperaLog(items, turns) {
+        if (!Array.isArray(items) || items.length === 0) return [];
+        const turnsList = turns !== undefined ? extractTurnsArray(turns) : _cachedTurns;
+
+        const preparedTurns = turnsList
+            .map((turn) => {
+                const jcName = getTurnJcName(turn);
+                if (!jcName) return null;
+                const normName = normalizeNameForMatch(jcName);
+                const tokens = normName.split(' ').filter(Boolean);
+                return { turn, jcName, normName, tokens };
+            })
+            .filter(Boolean);
+
+        return items.map((item) => {
+            const ticket = cleanVal(item && item.ticket);
+            const jcInput = cleanVal(item && (item.jc !== undefined ? item.jc : item.jcInput)).toUpperCase();
+            const normInput = normalizeNameForMatch(jcInput);
+
+            let matched = null;
+            if (normInput && preparedTurns.length > 0) {
+                // 1. Exact normalized match
+                matched = preparedTurns.find((entry) => entry.normName === normInput) || null;
+
+                // 2. All-tokens-included match
+                if (!matched) {
+                    const inputTokens = normInput.split(' ').filter(Boolean);
+                    if (inputTokens.length > 0) {
+                        const candidates = preparedTurns.filter((entry) =>
+                            inputTokens.every((tok) => entry.tokens.includes(tok))
+                        );
+                        if (candidates.length > 0) {
+                            candidates.sort((a, b) => {
+                                const aStarts = a.normName.startsWith(normInput) ? 0 : 1;
+                                const bStarts = b.normName.startsWith(normInput) ? 0 : 1;
+                                if (aStarts !== bStarts) return aStarts - bStarts;
+                                return a.normName.length - b.normName.length;
+                            });
+                            matched = candidates[0];
+                        }
+                    }
+                }
+            }
+
+            if (matched) {
+                const rawPhone = matched.turn.celular || matched.turn.Celular || matched.turn.telefono || matched.turn.Telefono;
+                const tecnicoTelefono = formatTurnPhone(rawPhone);
+                const frente = cleanVal(matched.turn.frente || matched.turn.Frente).toUpperCase();
+                const skill = cleanVal(matched.turn.skill || matched.turn.Skill).toUpperCase();
+                const tecnicoInfo = [frente, skill].filter(Boolean).join(' · ');
+
+                return {
+                    ticket,
+                    jcInput,
+                    resolvedJc: matched.jcName,
+                    tecnicoTelefono,
+                    tecnicoInfo,
+                    matchedOperaLog: true
+                };
+            }
+
+            return {
+                ticket,
+                jcInput,
+                resolvedJc: jcInput,
+                tecnicoTelefono: '',
+                tecnicoInfo: '',
+                matchedOperaLog: false
+            };
+        });
+    }
+
+    function lookupContractorRecord(ticket, key, contractorRecordsMapRef) {
+        if (contractorRecordsMapRef) {
+            if (typeof contractorRecordsMapRef.get === 'function') {
+                return contractorRecordsMapRef.get(key) || contractorRecordsMapRef.get(ticket) || null;
+            }
+            if (typeof contractorRecordsMapRef === 'object') {
+                return contractorRecordsMapRef[key] || contractorRecordsMapRef[ticket] || null;
+            }
+        }
+        const svc = getContractorService();
+        if (svc && typeof svc.getContractorDataForTicket === 'function') {
+            return svc.getContractorDataForTicket(ticket);
+        }
+        return null;
+    }
+
+    /**
+     * Detecta tickets que ya tienen un técnico asignado distinto al nuevo JC (o cuando el nuevo JC está vacío).
+     */
+    function detectExcelAssignedConflicts(items, contractorRecordsMapRef) {
+        if (!Array.isArray(items) || items.length === 0) return [];
+        const conflicts = [];
+
+        for (let i = 0; i < items.length; i++) {
+            const item = items[i];
+            if (!item) continue;
+            const ticket = cleanVal(item.ticket);
+            const key = normalizeKey(ticket);
+            if (!key) continue;
+
+            const existing = lookupContractorRecord(ticket, key, contractorRecordsMapRef);
+            const latest = (existing && existing.latest) ? existing.latest : existing;
+            const currentTecnico = cleanVal(latest && latest.tecnico).toUpperCase();
+            if (!currentTecnico) continue;
+
+            const currentEstado = cleanVal(latest && latest.estado).toUpperCase();
+            const newTecnico = cleanVal(item.resolvedJc || item.jc || item.jcInput).toUpperCase();
+
+            if (!newTecnico || normalizeNameForMatch(currentTecnico) !== normalizeNameForMatch(newTecnico)) {
+                conflicts.push({
+                    ticket,
+                    key,
+                    currentTecnico,
+                    currentEstado,
+                    newTecnico
+                });
+            }
+        }
+
+        return conflicts;
+    }
+
+    function buildRecordIndex(source) {
+        const index = new Map();
+        if (!source) return index;
+
+        if (source instanceof Map) {
+            source.forEach((val, k) => {
+                if (!val) return;
+                const rec = (val && val.loc) ? val.loc : val;
+                const recKey = normalizeKey((rec && (rec.ticket || rec.Ticket || rec.TICKET)) || k);
+                if (recKey && !index.has(recKey)) {
+                    index.set(recKey, rec);
+                }
+            });
+            return index;
+        }
+
+        if (Array.isArray(source)) {
+            for (let i = 0; i < source.length; i++) {
+                const rec = source[i];
+                if (!rec || typeof rec !== 'object') continue;
+                const recKey = normalizeKey(rec.ticket || rec.Ticket || rec.TICKET);
+                if (recKey && !index.has(recKey)) {
+                    index.set(recKey, rec);
+                }
+            }
+        }
+
+        return index;
+    }
+
+    /**
+     * Construye el array de entradas para ContractorSupervisionService.saveContractorBatchLog.
+     * Rechaza estados fuera de DISPATCH_ONLY_STATES (nunca permite C. CAMPO ni EJECUTADO).
+     */
+    function buildExcelBatchEntries(options) {
+        const opts = options && typeof options === 'object' ? options : {};
+        const items = Array.isArray(opts.items) ? opts.items : [];
+        const estadoVal = cleanVal(opts.estado).toUpperCase();
+
+        if (!DISPATCH_ONLY_STATES.includes(estadoVal)) {
+            throw new Error(
+                `Estado "${estadoVal || '(vacío)'}" no permitido en carga masiva. Solo se permiten estados de despacho: ${DISPATCH_ONLY_STATES.join(', ')}.`
+            );
+        }
+
+        const tdIndex = buildRecordIndex(opts.tdOmsRecordsRef !== undefined ? opts.tdOmsRecordsRef : getTdOmsRecords());
+        const locIndex = buildRecordIndex(opts.mapLocationsRef !== undefined ? opts.mapLocationsRef : getMapLocations());
+
+        const entries = [];
+        for (let i = 0; i < items.length; i++) {
+            const item = items[i];
+            if (!item) continue;
+            const ticket = cleanVal(item.ticket);
+            const key = normalizeKey(ticket);
+            if (!key) continue;
+
+            const tdRec = tdIndex.get(key) || null;
+            const locRec = locIndex.get(key) || null;
+
+            const odm = pickField(tdRec, ['odm', 'ODM']) || pickField(locRec, ['odm', 'ODM']);
+            const sed = pickField(tdRec, ['sed', 'SED', 'Sed']) || pickField(locRec, ['sed', 'SED', 'Sed']);
+            const suministro = pickField(tdRec, ['suministro', 'Suministro', 'SUMINISTRO']) || pickField(locRec, ['suministro', 'Suministro', 'SUMINISTRO']);
+            const intervalo = pickField(tdRec, ['intervalo', 'Intervalo', 'INTERVALO']) || pickField(locRec, ['intervalo', 'Intervalo', 'INTERVALO']);
+
+            entries.push({
+                ticket,
+                odm,
+                sed,
+                suministro,
+                intervalo,
+                estado: estadoVal,
+                tecnico: cleanVal(item.resolvedJc || item.jc || item.jcInput).toUpperCase(),
+                tecnicoTelefono: cleanVal(item.tecnicoTelefono),
+                tecnicoInfo: cleanVal(item.tecnicoInfo),
+                codigo: '',
+                horaRestauracion: '',
+                descargo: ''
+            });
+        }
+
+        return entries;
+    }
+
+    // -------------------------------------------------------------------------
+    // UI / Modal Controller
+    // -------------------------------------------------------------------------
+
+    function setAlertMessage(message, type) {
+        if (typeof document === 'undefined') return;
+        const alertEl = document.getElementById('contractorExcelBulkAlert');
+        if (!alertEl) return;
+        if (!message) {
+            alertEl.textContent = '';
+            alertEl.style.display = 'none';
+            alertEl.className = 'bulk-alert-box';
+            return;
+        }
+        alertEl.textContent = message;
+        alertEl.style.display = 'block';
+        alertEl.className = `bulk-alert-box bulk-alert-${type || 'error'}`;
+    }
+
+    function updateEstadoChipsUi(estado) {
+        const normalized = cleanVal(estado).toUpperCase();
+        if (DISPATCH_ONLY_STATES.includes(normalized)) {
+            _selectedEstado = normalized;
+        }
+        if (typeof document === 'undefined') return;
+        const container = document.getElementById('contractorExcelEstadoChips');
+        if (!container) return;
+        const chips = container.querySelectorAll('[data-val], [data-estado]');
+        chips.forEach((chip) => {
+            const val = cleanVal(chip.getAttribute('data-val') || chip.getAttribute('data-estado')).toUpperCase();
+            const isActive = val === _selectedEstado;
+            chip.classList.toggle('active', isActive);
+            chip.setAttribute('aria-pressed', String(isActive));
+        });
+    }
+
+    function updateContractorExcelPreview() {
+        if (typeof document === 'undefined') {
+            return { parsed: [], resolved: [], conflicts: [], matchedCount: 0 };
+        }
+
+        const inputEl = document.getElementById('contractorExcelTicketsInput');
+        const detectionCountEl = document.getElementById('contractorExcelDetectionCount');
+        const matchedCountEl = document.getElementById('contractorExcelMatchedCount');
+        const previewContainer = document.getElementById('contractorExcelBulkPreviewContainer');
+        const previewSummary = document.getElementById('contractorExcelBulkPreviewSummary');
+        const previewList = document.getElementById('contractorExcelBulkPreviewList');
+
+        const rawText = inputEl ? inputEl.value : '';
+        const parsed = parseContractorExcelLines(rawText);
+        const resolved = resolveExcelItemsWithOperaLog(parsed, _cachedTurns);
+        const conflicts = detectExcelAssignedConflicts(resolved);
+        const conflictByKey = new Map(conflicts.map((c) => [c.key, c]));
+
+        const tdIndex = buildRecordIndex(getTdOmsRecords());
+        const locIndex = buildRecordIndex(getMapLocations());
+
+        let matchedCount = 0;
+        for (let i = 0; i < resolved.length; i++) {
+            const k = normalizeKey(resolved[i].ticket);
+            if (tdIndex.has(k) || locIndex.has(k)) {
+                matchedCount++;
+            }
+        }
+
+        if (detectionCountEl) {
+            detectionCountEl.textContent = String(resolved.length);
+        }
+        if (matchedCountEl) {
+            matchedCountEl.textContent = String(matchedCount);
+        }
+
+        if (previewContainer && previewList) {
+            if (resolved.length === 0) {
+                previewContainer.style.display = 'none';
+                previewList.innerHTML = '';
+                if (previewSummary) previewSummary.textContent = '';
+            } else {
+                previewContainer.style.display = 'block';
+                const operaMatchedCount = resolved.filter((r) => r.matchedOperaLog).length;
+                if (previewSummary) {
+                    const parts = [
+                        `${resolved.length} ticket(s)`,
+                        `${matchedCount} en OMS`,
+                        `${operaMatchedCount} JC en OperaLog`
+                    ];
+                    if (conflicts.length > 0) {
+                        parts.push(`⚠️ ${conflicts.length} ya asignado(s)`);
+                    }
+                    previewSummary.textContent = parts.join(' · ');
+                }
+
+                previewList.innerHTML = resolved.map((item) => {
+                    const key = normalizeKey(item.ticket);
+                    const conflict = conflictByKey.get(key);
+                    const isClosed = isTicketClosedLocked(item.ticket);
+                    const inOms = tdIndex.has(key) || locIndex.has(key);
+                    const jcDisplay = item.resolvedJc || 'Sin JC';
+
+                    const badges = [];
+                    if (isClosed) {
+                        badges.push('<span class="excel-bulk-badge excel-bulk-badge-conflict">🔒 Cerrado (no editable)</span>');
+                    }
+                    if (item.matchedOperaLog) {
+                        badges.push('<span class="excel-bulk-badge excel-bulk-badge-operalog">✅ OperaLog</span>');
+                    }
+                    if (!isClosed && conflict) {
+                        badges.push(`<span class="excel-bulk-badge excel-bulk-badge-conflict">⚠️ Ya asignado: ${escapeHtmlSafe(conflict.currentTecnico)}</span>`);
+                    }
+                    if (!inOms) {
+                        badges.push('<span class="excel-bulk-badge excel-bulk-badge-no-oms">Sin cruce OMS</span>');
+                    }
+
+                    return `
+                        <div class="excel-bulk-preview-row">
+                            <span class="excel-bulk-preview-ticket">${escapeHtmlSafe(item.ticket)}</span>
+                            <span class="excel-bulk-preview-jc">${escapeHtmlSafe(jcDisplay)}</span>
+                            <span class="excel-bulk-preview-badges">${badges.join(' ')}</span>
+                        </div>
+                    `;
+                }).join('');
+            }
+        }
+
+        return { parsed, resolved, conflicts, matchedCount };
+    }
+
+    function openContractorExcelBulkModal() {
+        if (!canEdit()) {
+            notifyUser('⚠️ No tienes permisos para registrar carga masiva de contratista.', 'warning');
+            return false;
+        }
+        if (typeof document === 'undefined') return false;
+
+        const overlay = document.getElementById('contractorExcelBulkModalOverlay');
+        const inputEl = document.getElementById('contractorExcelTicketsInput');
+        const btnSave = document.getElementById('btnSaveContractorExcelBulk');
+
+        _selectedEstado = 'PENDIENTE';
+        updateEstadoChipsUi(_selectedEstado);
+        setAlertMessage('');
+
+        if (inputEl) {
+            inputEl.value = '';
+        }
+        if (btnSave) {
+            btnSave.disabled = false;
+        }
+
+        updateContractorExcelPreview();
+
+        const svc = getContractorService();
+        if (svc && typeof svc.loadContractorOperaLogTurns === 'function') {
+            Promise.resolve(svc.loadContractorOperaLogTurns(false))
+                .then((res) => {
+                    const rows = extractTurnsArray(res);
+                    if (rows.length > 0) {
+                        _cachedTurns = rows;
+                        updateContractorExcelPreview();
+                    }
+                })
+                .catch(() => {});
+        }
+
+        if (overlay) {
+            overlay.style.display = 'flex';
+        }
+        if (inputEl && typeof inputEl.focus === 'function') {
+            setTimeout(() => inputEl.focus(), 30);
+        }
+        return true;
+    }
+
+    function closeContractorExcelBulkModal() {
+        if (typeof document === 'undefined') return;
+        const overlay = document.getElementById('contractorExcelBulkModalOverlay');
+        if (overlay) {
+            overlay.style.display = 'none';
+        }
+        setAlertMessage('');
+    }
+
+    async function executeBatchSave(itemsToSave, estadoVal) {
+        const svc = getContractorService();
+        if (!svc || typeof svc.saveContractorBatchLog !== 'function') {
+            setAlertMessage('Servicio de supervisión de contratista no disponible.', 'error');
+            return { success: false };
+        }
+
+        let entries;
+        try {
+            entries = buildExcelBatchEntries({
+                items: itemsToSave,
+                estado: estadoVal
+            });
+        } catch (err) {
+            setAlertMessage((err && err.message) || 'Estado no válido para carga masiva.', 'error');
+            return { success: false };
+        }
+
+        if (entries.length === 0) {
+            setAlertMessage('No hay tickets válidos para guardar.', 'error');
+            return { success: false };
+        }
+
+        const btnSave = typeof document !== 'undefined' ? document.getElementById('btnSaveContractorExcelBulk') : null;
+        const origLabel = btnSave ? btnSave.textContent : '';
+        _isSaving = true;
+        if (btnSave) {
+            btnSave.disabled = true;
+            btnSave.textContent = `Guardando (${entries.length})...`;
+        }
+        setAlertMessage('');
+
+        try {
+            const result = await svc.saveContractorBatchLog(entries);
+            if (!result || !result.success) {
+                setAlertMessage((result && result.message) || 'Error al guardar la carga masiva.', 'error');
+                return result || { success: false };
+            }
+
+            closeContractorExcelBulkModal();
+            const count = result.count || entries.length;
+            const syncMsg = result.syncedToSheets === false ? ' (guardado local, pendiente sincronización)' : '';
+            notifyUser(`✅ ${count} ticket(s) actualizados a ${estadoVal}${syncMsg}.`, 'success');
+            return result;
+        } catch (err) {
+            setAlertMessage((err && err.message) || 'Error inesperado al guardar la carga masiva.', 'error');
+            return { success: false };
+        } finally {
+            _isSaving = false;
+            if (btnSave) {
+                btnSave.disabled = false;
+                if (origLabel) btnSave.textContent = origLabel;
+            }
+        }
+    }
+
+    function isTicketClosedLocked(ticket) {
+        const svc = getContractorService();
+        if (!svc) return false;
+        if (typeof svc.isTicketClosedForContractor === 'function') {
+            return Boolean(svc.isTicketClosedForContractor(ticket));
+        }
+        if (typeof svc.getContractorDataForTicket === 'function' && typeof svc.isClosureState === 'function') {
+            const data = svc.getContractorDataForTicket(ticket);
+            return Boolean(data && data.latest && svc.isClosureState(data.latest.estado));
+        }
+        return false;
+    }
+
+    async function handleSaveContractorExcelBulk() {
+        if (_isSaving) return;
+        setAlertMessage('');
+
+        if (!DISPATCH_ONLY_STATES.includes(_selectedEstado)) {
+            setAlertMessage('Selecciona un estado de despacho válido (PENDIENTE, EN CAMINO, EN EJECUCION, IMPEDIDO o DERIVADO).', 'error');
+            return;
+        }
+
+        const { resolved } = updateContractorExcelPreview();
+        if (!resolved || resolved.length === 0) {
+            setAlertMessage('Pega al menos un ticket válido antes de guardar.', 'error');
+            return;
+        }
+
+        const closedItems = resolved.filter((item) => isTicketClosedLocked(item.ticket));
+        const editableItems = resolved.filter((item) => !isTicketClosedLocked(item.ticket));
+        if (editableItems.length === 0) {
+            setAlertMessage('🔒 Todos los tickets pegados ya están cerrados (EJECUTADO / C. CAMPO) y no se pueden editar.', 'error');
+            return;
+        }
+        if (closedItems.length > 0) {
+            notifyUser(`🔒 Se omitieron ${closedItems.length} ticket(s) cerrados (EJECUTADO / C. CAMPO).`, 'warning');
+        }
+
+        const conflicts = detectExcelAssignedConflicts(editableItems);
+        const mapBulkMgr = getMapBulkManager();
+        if (conflicts.length > 0 && mapBulkMgr && typeof mapBulkMgr.showReassignConflictModal === 'function') {
+            const uniqueNewJcs = Array.from(new Set(
+                conflicts.map((c) => c.newTecnico).filter(Boolean)
+            ));
+            const targetTecnicoLabel = uniqueNewJcs.length === 1
+                ? uniqueNewJcs[0]
+                : (uniqueNewJcs.length > 1 ? `${uniqueNewJcs.length} JCs del Excel` : 'Sin JC');
+
+            const conflictKeys = new Set(conflicts.map((c) => c.key));
+            mapBulkMgr.showReassignConflictModal({
+                conflicts,
+                targetTecnico: targetTecnicoLabel,
+                onSkipAssigned: () => {
+                    const remaining = editableItems.filter((item) => !conflictKeys.has(normalizeKey(item.ticket)));
+                    if (remaining.length === 0) {
+                        notifyUser('ℹ️ Todos los tickets editables ya tenían técnico asignado. No se realizaron cambios.', 'info');
+                        return;
+                    }
+                    executeBatchSave(remaining, _selectedEstado);
+                },
+                onReassignAll: () => {
+                    executeBatchSave(editableItems, _selectedEstado);
+                },
+                onCancel: () => {}
+            });
+            return;
+        }
+
+        await executeBatchSave(editableItems, _selectedEstado);
+    }
+
+    function syncExcelBulkButtonsVisibility() {
+        const editable = canEdit();
+        if (typeof document !== 'undefined') {
+            const btnTdOms = document.getElementById('btnOpenBulkContractorTdOms');
+            const btnTab = document.getElementById('btnOpenBulkContractorTab');
+            if (btnTdOms) btnTdOms.style.display = editable ? '' : 'none';
+            if (btnTab) btnTab.style.display = editable ? '' : 'none';
+        }
+        return editable;
+    }
+
+    function initContractorExcelBulkEvents() {
+        if (_domEventsInitialized || typeof document === 'undefined') return;
+        _domEventsInitialized = true;
+
+        const btnOpenTdOms = document.getElementById('btnOpenBulkContractorTdOms');
+        const btnOpenTab = document.getElementById('btnOpenBulkContractorTab');
+        const overlay = document.getElementById('contractorExcelBulkModalOverlay');
+        const btnClose = document.getElementById('btnCloseContractorExcelBulk');
+        const btnCancel = document.getElementById('btnCancelContractorExcelBulk');
+        const estadoChips = document.getElementById('contractorExcelEstadoChips');
+        const ticketsInput = document.getElementById('contractorExcelTicketsInput');
+        const btnSave = document.getElementById('btnSaveContractorExcelBulk');
+
+        if (btnOpenTdOms) {
+            btnOpenTdOms.addEventListener('click', () => openContractorExcelBulkModal());
+        }
+        if (btnOpenTab) {
+            btnOpenTab.addEventListener('click', () => openContractorExcelBulkModal());
+        }
+        if (btnClose) {
+            btnClose.addEventListener('click', () => closeContractorExcelBulkModal());
+        }
+        if (btnCancel) {
+            btnCancel.addEventListener('click', () => closeContractorExcelBulkModal());
+        }
+        if (overlay) {
+            overlay.addEventListener('click', (e) => {
+                if (e.target === overlay) closeContractorExcelBulkModal();
+            });
+        }
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key !== 'Escape') return;
+            if (overlay && overlay.style.display && overlay.style.display !== 'none') {
+                closeContractorExcelBulkModal();
+            }
+        });
+
+        if (estadoChips) {
+            estadoChips.addEventListener('click', (e) => {
+                const chip = e.target && e.target.closest ? e.target.closest('[data-val], [data-estado]') : null;
+                if (!chip) return;
+                const val = cleanVal(chip.getAttribute('data-val') || chip.getAttribute('data-estado')).toUpperCase();
+                if (DISPATCH_ONLY_STATES.includes(val)) {
+                    updateEstadoChipsUi(val);
+                    setAlertMessage('');
+                }
+            });
+        }
+
+        if (ticketsInput) {
+            ticketsInput.addEventListener('input', () => {
+                updateContractorExcelPreview();
+            });
+        }
+
+        if (btnSave) {
+            btnSave.addEventListener('click', () => {
+                handleSaveContractorExcelBulk();
+            });
+        }
+
+        syncExcelBulkButtonsVisibility();
+    }
+
+    if (typeof document !== 'undefined') {
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initContractorExcelBulkEvents);
+        } else {
+            initContractorExcelBulkEvents();
+        }
+    }
+
+    return {
+        DISPATCH_ONLY_STATES,
+        parseContractorExcelLines,
+        resolveExcelItemsWithOperaLog,
+        detectExcelAssignedConflicts,
+        buildExcelBatchEntries,
+        openContractorExcelBulkModal,
+        closeContractorExcelBulkModal,
+        updateContractorExcelPreview,
+        syncExcelBulkButtonsVisibility,
+        initContractorExcelBulkEvents
+    };
+}));

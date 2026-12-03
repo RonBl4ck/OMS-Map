@@ -472,3 +472,438 @@ test('operalog-turns: admin puede consultar contratista=ALL y recibir todas las 
         global.fetch = originalFetch;
     }
 });
+
+// ---------------------------------------------------------------------------
+// 4. api/update-contractor-status.js — Batch mode
+// ---------------------------------------------------------------------------
+
+test('update-contractor-status (batch): acepta entries[], fuerza empresa ALFACO desde token, envia upsert_contractor_batch y retorna 200', async () => {
+    const handler = require('../api/update-contractor-status.js');
+    const alfacoToken = createAuthToken({ user: 'sup_lote', role: 'contractor', contractor: 'alfaco' });
+    const originalFetch = global.fetch;
+    const fetchCalls = [];
+
+    global.fetch = async (url, opts) => {
+        fetchCalls.push({ url, opts, body: JSON.parse(opts.body) });
+        return {
+            ok: true,
+            status: 200,
+            async text() {
+                return JSON.stringify({ success: true, message: 'Lote actualizado en SEGUIMIENTO_CONTRATISTA' });
+            }
+        };
+    };
+
+    try {
+        await withEnv({
+            CONTRACTOR_SUPERVISION_ENABLED: 'ALFACO',
+            GOOGLE_SCRIPT_CONTRACTOR_URL: 'https://script.google.com/macros/s/test-batch-gas/exec',
+            VERCEL: '1'
+        }, async () => {
+            const req = {
+                method: 'POST',
+                headers: { authorization: `Bearer ${alfacoToken}` },
+                body: {
+                    entries: [
+                        {
+                            ticket: '2610001',
+                            odm: 'ODM-01',
+                            empresa: 'COBRA',
+                            usuario: 'hacker',
+                            estado: 'en camino',
+                            tecnico: 'carlos lopez',
+                            sed: 'SED-100',
+                            suministro: 'N/A',
+                            intervalo: '08:00-10:00'
+                        },
+                        {
+                            ticket: '2610002',
+                            odm: 'ODM-02',
+                            empresa: 'DOMINION',
+                            estado: 'c. campo',
+                            tecnico: 'maria ruiz',
+                            codigo: 'C-12',
+                            horaRestauracion: '2026-12-03 10:15',
+                            descargo: 'Normalizado en campo'
+                        }
+                    ]
+                }
+            };
+            const res = createMockRes();
+            await handler(req, res);
+
+            assert.equal(res.getStatus(), 200);
+            const payload = res.getJson();
+            assert.equal(payload.success, true);
+            assert.equal(payload.syncedToSheets, true);
+            assert.equal(payload.count, 2);
+            assert.equal(Array.isArray(payload.entries), true);
+            assert.equal(payload.entries.length, 2);
+
+            assert.equal(payload.entries[0].ticket, '2610001');
+            assert.equal(payload.entries[0].empresa, 'ALFACO');
+            assert.equal(payload.entries[0].usuario, 'sup_lote');
+            assert.equal(payload.entries[0].estado, 'EN CAMINO');
+            assert.equal(payload.entries[0].tecnico, 'CARLOS LOPEZ');
+            assert.equal(payload.entries[0].suministro, '');
+
+            assert.equal(payload.entries[1].ticket, '2610002');
+            assert.equal(payload.entries[1].empresa, 'ALFACO');
+            assert.equal(payload.entries[1].usuario, 'sup_lote');
+            assert.equal(payload.entries[1].estado, 'C. CAMPO');
+            assert.equal(payload.entries[1].tecnico, 'MARIA RUIZ');
+
+            assert.equal(fetchCalls.length, 1);
+            assert.equal(fetchCalls[0].url, 'https://script.google.com/macros/s/test-batch-gas/exec');
+            assert.equal(fetchCalls[0].body.action, 'upsert_contractor_batch');
+            assert.equal(fetchCalls[0].body.entries.length, 2);
+            assert.equal(fetchCalls[0].body.entries[0].empresa, 'ALFACO');
+            assert.equal(fetchCalls[0].body.entries[1].empresa, 'ALFACO');
+        });
+    } finally {
+        global.fetch = originalFetch;
+    }
+});
+
+test('update-contractor-status (batch): rechaza entries vacío o sin registros válidos con 400', async () => {
+    const handler = require('../api/update-contractor-status.js');
+    const alfacoToken = createAuthToken({ user: 'sup_lote', role: 'contractor', contractor: 'ALFACO' });
+
+    await withEnv({ CONTRACTOR_SUPERVISION_ENABLED: 'ALFACO', VERCEL: '1' }, async () => {
+        const resEmpty = createMockRes();
+        await handler({
+            method: 'POST',
+            headers: { authorization: `Bearer ${alfacoToken}` },
+            body: { entries: [] }
+        }, resEmpty);
+        assert.equal(resEmpty.getStatus(), 400);
+        assert.equal(resEmpty.getJson().success, false);
+        assert.equal(resEmpty.getJson().message, 'Debes enviar al menos un registro válido con ticket y estado.');
+
+        const resInvalidEntries = createMockRes();
+        await handler({
+            method: 'POST',
+            headers: { authorization: `Bearer ${alfacoToken}` },
+            body: {
+                entries: [
+                    { ticket: '', estado: 'PENDIENTE' },
+                    { ticket: '2610003', estado: 'N/A' },
+                    { ticket: '--', estado: '--' }
+                ]
+            }
+        }, resInvalidEntries);
+        assert.equal(resInvalidEntries.getStatus(), 400);
+        assert.equal(resInvalidEntries.getJson().success, false);
+        assert.equal(resInvalidEntries.getJson().message, 'Debes enviar al menos un registro válido con ticket y estado.');
+    });
+});
+
+// ---------------------------------------------------------------------------
+// 4B. api/update-contractor-status.js — Closure validation & Cerrar OMS
+// ---------------------------------------------------------------------------
+
+test('update-contractor-status: exige 4 campos obligatorios solo con closeOms:true y permite guardar C. CAMPO parcial sin closeOms', async () => {
+    const handler = require('../api/update-contractor-status.js');
+    const alfacoToken = createAuthToken({ user: 'sup_cierre', role: 'contractor', contractor: 'ALFACO' });
+    const originalFetch = global.fetch;
+
+    global.fetch = async () => ({
+        ok: true,
+        status: 200,
+        async text() { return JSON.stringify({ success: true, message: 'OK' }); }
+    });
+
+    const baseValid = {
+        closeOms: true,
+        ticket: '2630001',
+        estado: 'EJECUTADO',
+        tecnico: 'CARLOS RUIZ',
+        codigo: 'C-101',
+        horaRestauracion: '2026-12-03 15:00',
+        descargo: 'Servicio restablecido'
+    };
+
+    try {
+        await withEnv({ CONTRACTOR_SUPERVISION_ENABLED: 'ALFACO', VERCEL: '1' }, async () => {
+            for (const estado of ['C. CAMPO', 'EJECUTADO']) {
+                for (const missingField of ['tecnico', 'codigo', 'horaRestauracion', 'descargo']) {
+                    const payload = { ...baseValid, estado, [missingField]: '' };
+                    const res = createMockRes();
+                    await handler({
+                        method: 'POST',
+                        headers: { authorization: `Bearer ${alfacoToken}` },
+                        body: payload
+                    }, res);
+                    assert.equal(res.getStatus(), 400, `Debe rechazar closeOms ${estado} sin ${missingField}`);
+                    assert.equal(res.getJson().success, false);
+                    assert.match(res.getJson().message, /obligatorios/i);
+                }
+            }
+
+            // Sin closeOms (Guardar Supervisión normal), sí permite guardar C. CAMPO con campos vacíos
+            const resPartial = createMockRes();
+            await handler({
+                method: 'POST',
+                headers: { authorization: `Bearer ${alfacoToken}` },
+                body: {
+                    ticket: '2630002',
+                    estado: 'C. CAMPO',
+                    tecnico: 'CARLOS RUIZ',
+                    codigo: '',
+                    horaRestauracion: '',
+                    descargo: ''
+                }
+            }, resPartial);
+            assert.equal(resPartial.getStatus(), 200);
+            assert.equal(resPartial.getJson().success, true);
+        });
+    } finally {
+        global.fetch = originalFetch;
+    }
+});
+
+test('update-contractor-status: rechaza con 400 cuando horaRestauracion es menor a horaInicio', async () => {
+    const handler = require('../api/update-contractor-status.js');
+    const alfacoToken = createAuthToken({ user: 'sup_cierre', role: 'contractor', contractor: 'ALFACO' });
+
+    await withEnv({ CONTRACTOR_SUPERVISION_ENABLED: 'ALFACO', VERCEL: '1' }, async () => {
+        // Formato YYYY-MM-DD HH:mm
+        const res1 = createMockRes();
+        await handler({
+            method: 'POST',
+            headers: { authorization: `Bearer ${alfacoToken}` },
+            body: {
+                ticket: '2630010',
+                estado: 'EJECUTADO',
+                tecnico: 'CARLOS RUIZ',
+                codigo: 'C-101',
+                horaInicio: '2026-12-03 14:00',
+                horaRestauracion: '2026-12-03 13:55',
+                descargo: 'Normalizado'
+            }
+        }, res1);
+        assert.equal(res1.getStatus(), 400);
+        assert.equal(res1.getJson().success, false);
+        assert.equal(res1.getJson().message, 'La hora de restauración no puede ser menor a la hora de inicio del ticket.');
+
+        // Formato DD/MM/YYYY HH:mm vs YYYY-MM-DDTHH:mm
+        const res2 = createMockRes();
+        await handler({
+            method: 'POST',
+            headers: { authorization: `Bearer ${alfacoToken}` },
+            body: {
+                ticket: '2630011',
+                estado: 'EN EJECUCION',
+                fechaInicio: '03/12/2026 14:00:00',
+                horaRestauracion: '2026-12-03T13:30'
+            }
+        }, res2);
+        assert.equal(res2.getStatus(), 400);
+        assert.equal(res2.getJson().success, false);
+    });
+});
+
+test('update-contractor-status: acepta closeOms:true con EJECUTADO valido, envia action close_oms_contractor con horaInicio y retorna 200 closedOms:true', async () => {
+    const handler = require('../api/update-contractor-status.js');
+    const alfacoToken = createAuthToken({ user: 'sup_cierre', role: 'contractor', contractor: 'ALFACO' });
+    const originalFetch = global.fetch;
+    const fetchCalls = [];
+
+    global.fetch = async (url, opts) => {
+        fetchCalls.push({ url, opts, body: JSON.parse(opts.body) });
+        return {
+            ok: true,
+            status: 200,
+            async text() {
+                return JSON.stringify({
+                    success: true,
+                    closedOms: true,
+                    message: 'Ticket 2630099 guardado en SEGUIMIENTO_CONTRATISTA y enviado a CIERRE_OMS.'
+                });
+            }
+        };
+    };
+
+    try {
+        await withEnv({
+            CONTRACTOR_SUPERVISION_ENABLED: 'ALFACO',
+            GOOGLE_SCRIPT_CONTRACTOR_URL: 'https://script.google.com/macros/s/test-close-oms/exec',
+            VERCEL: '1'
+        }, async () => {
+            const res = createMockRes();
+            await handler({
+                method: 'POST',
+                headers: { authorization: `Bearer ${alfacoToken}` },
+                body: {
+                    closeOms: true,
+                    ticket: '2630099',
+                    odm: 'ODM-999',
+                    estado: 'EJECUTADO',
+                    tecnico: 'luis mendoza',
+                    codigo: 'C-500',
+                    horaInicio: '2026-12-03 10:00',
+                    horaRestauracion: '2026-12-03 11:30',
+                    descargo: 'Reposicion de fusible y normalizacion completa.',
+                    sed: 'S0999',
+                    suministro: '9998887',
+                    intervalo: '10:00 - 12:00'
+                }
+            }, res);
+
+            assert.equal(res.getStatus(), 200);
+            const payload = res.getJson();
+            assert.equal(payload.success, true);
+            assert.equal(payload.syncedToSheets, true);
+            assert.equal(payload.closedOms, true);
+            assert.equal(payload.entry.horaInicio, '2026-12-03 10:00');
+            assert.equal(payload.entry.horaRestauracion, '2026-12-03 11:30');
+            assert.equal(payload.entry.tecnico, 'LUIS MENDOZA');
+
+            assert.equal(fetchCalls.length, 1);
+            assert.equal(fetchCalls[0].url, 'https://script.google.com/macros/s/test-close-oms/exec');
+            assert.equal(fetchCalls[0].body.action, 'close_oms_contractor');
+            assert.equal(fetchCalls[0].body.entry.horaInicio, '2026-12-03 10:00');
+            assert.equal(fetchCalls[0].body.entry.ticket, '2630099');
+        });
+    } finally {
+        global.fetch = originalFetch;
+    }
+});
+
+test('update-contractor-status: rechaza closeOms:true con 400 cuando estado es PENDIENTE', async () => {
+    const handler = require('../api/update-contractor-status.js');
+    const alfacoToken = createAuthToken({ user: 'sup_cierre', role: 'contractor', contractor: 'ALFACO' });
+
+    await withEnv({ CONTRACTOR_SUPERVISION_ENABLED: 'ALFACO', VERCEL: '1' }, async () => {
+        const res = createMockRes();
+        await handler({
+            method: 'POST',
+            headers: { authorization: `Bearer ${alfacoToken}` },
+            body: {
+                closeOms: true,
+                ticket: '2630100',
+                estado: 'PENDIENTE',
+                tecnico: 'LUIS MENDOZA',
+                codigo: 'C-500',
+                horaRestauracion: '2026-12-03 11:30',
+                descargo: 'Intento invalido'
+            }
+        }, res);
+
+        assert.equal(res.getStatus(), 400);
+        assert.equal(res.getJson().success, false);
+        assert.equal(res.getJson().message, 'Solo se puede usar Cerrar OMS con estado C. CAMPO o EJECUTADO.');
+    });
+});
+
+// ---------------------------------------------------------------------------
+// 5. assets/js/services/contractorSupervisionService.js
+// ---------------------------------------------------------------------------
+
+test('ContractorSupervisionService.getContractorMapStatusCategory: mapea los 7 estados y valores desconocidos', () => {
+    const service = require('../assets/js/services/contractorSupervisionService.js');
+    assert.equal(typeof service.getContractorMapStatusCategory, 'function');
+
+    assert.equal(service.getContractorMapStatusCategory('PENDIENTE'), 'pendiente');
+    assert.equal(service.getContractorMapStatusCategory('  pendiente '), 'pendiente');
+    assert.equal(service.getContractorMapStatusCategory('EN CAMINO'), 'encurso');
+    assert.equal(service.getContractorMapStatusCategory('EN EJECUCION'), 'encurso');
+    assert.equal(service.getContractorMapStatusCategory('En Ejecución'), 'encurso');
+    assert.equal(service.getContractorMapStatusCategory('IMPEDIDO'), 'alerta');
+    assert.equal(service.getContractorMapStatusCategory('DERIVADO'), 'alerta');
+    assert.equal(service.getContractorMapStatusCategory('C. CAMPO'), 'cerrado');
+    assert.equal(service.getContractorMapStatusCategory('C.CAMPO'), 'cerrado');
+    assert.equal(service.getContractorMapStatusCategory('EJECUTADO'), 'cerrado');
+    assert.equal(service.getContractorMapStatusCategory('DESCONOCIDO'), '');
+    assert.equal(service.getContractorMapStatusCategory(''), '');
+    assert.equal(service.getContractorMapStatusCategory(null), '');
+});
+
+test('ContractorSupervisionService.saveContractorBatchLog: actualiza estado optimista y envía un único POST { entries }', async () => {
+    const service = require('../assets/js/services/contractorSupervisionService.js');
+    assert.equal(typeof service.saveContractorBatchLog, 'function');
+
+    const storageMap = new Map([
+        ['oms_user_role', 'contractor'],
+        ['oms_assigned_contractor', 'ALFACO'],
+        ['oms_auth_token', 'fake-jwt-token'],
+        ['oms_user_id', 'sup_alfaco']
+    ]);
+    const mockStorage = {
+        getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
+        setItem: (k, v) => storageMap.set(k, String(v)),
+        removeItem: (k) => storageMap.delete(k)
+    };
+
+    const prevSessionStorage = global.sessionStorage;
+    const prevFetch = global.fetch;
+    const prevActive = global.CONTRACTOR_SUPERVISION_ACTIVE;
+    const prevEnabled = global.CONTRACTOR_SUPERVISION_ENABLED;
+    const prevRecordsMap = global.contractorRecordsMap;
+    const prevRenderContratista = global.renderContratistaView;
+    const prevApplyFilters = global.applyDashboardFilters;
+
+    const fetchCalls = [];
+    let renderCalls = 0;
+    let filterCalls = 0;
+
+    global.sessionStorage = mockStorage;
+    global.CONTRACTOR_SUPERVISION_ACTIVE = true;
+    global.CONTRACTOR_SUPERVISION_ENABLED = ['ALFACO'];
+    global.contractorRecordsMap = new Map();
+    global.renderContratistaView = () => { renderCalls += 1; };
+    global.applyDashboardFilters = () => { filterCalls += 1; };
+
+    global.fetch = async (url, opts) => {
+        fetchCalls.push({ url, opts, body: JSON.parse(opts.body) });
+        // Verificar que la actualización optimista ya ocurrió antes de completarse el fetch
+        assert.equal(service.getContractorDataForTicket('2620001')?.latest?.estado, 'EN CAMINO');
+        assert.equal(service.getContractorDataForTicket('2620002')?.latest?.estado, 'EN CAMINO');
+        return {
+            ok: true,
+            status: 200,
+            async json() {
+                return {
+                    success: true,
+                    syncedToSheets: true,
+                    count: 2,
+                    entries: [
+                        { ticket: '2620001', empresa: 'ALFACO', estado: 'EN CAMINO', tecnico: 'JC UNO', fecha: '2026-12-03 10:00:00' },
+                        { ticket: '2620002', empresa: 'ALFACO', estado: 'EN CAMINO', tecnico: 'JC UNO', fecha: '2026-12-03 10:00:00' }
+                    ],
+                    message: '2 registros sincronizados'
+                };
+            }
+        };
+    };
+
+    try {
+        const res = await service.saveContractorBatchLog([
+            { ticket: '2620001', estado: 'EN CAMINO', tecnico: 'JC UNO' },
+            { ticket: '2620002', estado: 'EN CAMINO', tecnico: 'JC UNO' }
+        ]);
+
+        assert.equal(res.success, true);
+        assert.equal(res.syncedToSheets, true);
+        assert.equal(res.count, 2);
+        assert.equal(res.entries.length, 2);
+        assert.equal(fetchCalls.length, 1);
+        assert.equal(fetchCalls[0].url, '/api/update-contractor-status');
+        assert.equal(fetchCalls[0].opts.method, 'POST');
+        assert.equal(fetchCalls[0].opts.headers.Authorization, 'Bearer fake-jwt-token');
+        assert.equal(Array.isArray(fetchCalls[0].body.entries), true);
+        assert.equal(fetchCalls[0].body.entries.length, 2);
+        assert.ok(renderCalls >= 1);
+        assert.ok(filterCalls >= 1);
+        assert.equal(service.getContractorDataForTicket('2620001')?.latest?.empresa, 'ALFACO');
+        assert.equal(service.getContractorDataForTicket('2620002')?.latest?.empresa, 'ALFACO');
+    } finally {
+        global.sessionStorage = prevSessionStorage;
+        global.fetch = prevFetch;
+        global.CONTRACTOR_SUPERVISION_ACTIVE = prevActive;
+        global.CONTRACTOR_SUPERVISION_ENABLED = prevEnabled;
+        global.contractorRecordsMap = prevRecordsMap;
+        global.renderContratistaView = prevRenderContratista;
+        global.applyDashboardFilters = prevApplyFilters;
+    }
+});

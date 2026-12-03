@@ -536,3 +536,118 @@ test('migrarSeguimientoContratistaCerrados falls back safely to active spreadshe
   assert.equal(activeSs.getSheetByName('SEGUIMIENTO_CONTRATISTA_CERRADOS')._dump().length, 2);
   assert.ok(logs.some((l) => l.includes('fallback seguro')));
 });
+
+test('close_oms_contractor syncs SEGUIMIENTO_CONTRATISTA, opens target spreadsheet 1hR3RHiGCnW9sstyz0VFRK41Nez2BIvqxxWwTyYQJjtU, creates CIERRE_OMS with 14 headers including Hora_Inicio, and deduplicates by Ticket', () => {
+  const TARGET_ID = '1hR3RHiGCnW9sstyz0VFRK41Nez2BIvqxxWwTyYQJjtU';
+  const { ctx, activeSs, externalSpreadsheets, openByIdCalls } = createGasContext();
+
+  const firstRes = postJson(ctx, {
+    action: 'close_oms_contractor',
+    entry: {
+      fecha: '2026-12-03 14:30:00',
+      ticket: 'INC-2026-777',
+      odm: 'ODM-7770',
+      empresa: 'alfaco',
+      estado: 'EJECUTADO',
+      tecnico: 'JUAN PEREZ',
+      codigo: 'C-205',
+      horaInicio: '2026-12-03 12:00:00',
+      horaRestauracion: '2026-12-03 14:20:00',
+      descargo: 'Se normalizo suministro en BT.',
+      sed: 's0777',
+      suministro: '7771234',
+      intervalo: '12:00 - 14:00',
+      usuario: 'ALFACO_SUP'
+    }
+  });
+
+  assert.equal(firstRes.success, true);
+  assert.equal(firstRes.closedOms, true);
+  assert.equal(firstRes.targetSpreadsheetId, TARGET_ID);
+  assert.equal(firstRes.sheetName, 'CIERRE_OMS');
+  assert.equal(firstRes.action, 'inserted');
+  assert.equal(firstRes.ticket, 'INC-2026-777');
+  assert.deepEqual(openByIdCalls, [TARGET_ID]);
+
+  // 1. SEGUIMIENTO_CONTRATISTA was updated in active spreadsheet
+  const segSheet = activeSs.getSheetByName('SEGUIMIENTO_CONTRATISTA');
+  assert.ok(segSheet, 'SEGUIMIENTO_CONTRATISTA must be updated');
+  const segRows = segSheet._dump();
+  assert.equal(segRows.length, 2);
+  assert.equal(segRows[1][1], 'INC-2026-777');
+  assert.equal(segRows[1][4], 'EJECUTADO');
+
+  // 2. External spreadsheet has CIERRE_OMS with 14 headers including Hora_Inicio
+  const targetSs = externalSpreadsheets.get(TARGET_ID);
+  assert.ok(targetSs, 'Target spreadsheet must be opened');
+  const cierreSheet = targetSs.getSheetByName('CIERRE_OMS');
+  assert.ok(cierreSheet, 'CIERRE_OMS sheet must be created');
+  assert.equal(cierreSheet.getFrozenRows(), 1);
+
+  let cierreRows = cierreSheet._dump();
+  assert.equal(cierreRows.length, 2, 'Header + 1 data row');
+  assert.deepEqual(cierreRows[0], [
+    'Fecha_Registro',
+    'Ticket',
+    'ODM',
+    'Empresa',
+    'Estado',
+    'Tecnico',
+    'Codigo',
+    'Hora_Inicio',
+    'Hora_Restauracion',
+    'Descargo',
+    'SED',
+    'Suministro',
+    'Intervalo',
+    'Usuario'
+  ]);
+  assert.equal(cierreRows[0].length, 14);
+  assert.equal(cierreRows[1][0], '2026-12-03 14:30:00');
+  assert.equal(cierreRows[1][1], 'INC-2026-777');
+  assert.equal(cierreRows[1][2], 'ODM-7770');
+  assert.equal(cierreRows[1][3], 'ALFACO');
+  assert.equal(cierreRows[1][4], 'EJECUTADO');
+  assert.equal(cierreRows[1][5], 'JUAN PEREZ');
+  assert.equal(cierreRows[1][6], 'C-205');
+  assert.equal(cierreRows[1][7], '2026-12-03 12:00:00');
+  assert.equal(cierreRows[1][8], '2026-12-03 14:20:00');
+  assert.equal(cierreRows[1][9], 'Se normalizo suministro en BT.');
+  assert.equal(cierreRows[1][10], 'S0777');
+  assert.equal(cierreRows[1][11], '7771234');
+  assert.equal(cierreRows[1][12], '12:00 - 14:00');
+  assert.equal(cierreRows[1][13], 'ALFACO_SUP');
+
+  // 3. Second call for the same ticket (different case/spaces) updates in place without duplicating
+  const secondRes = postJson(ctx, {
+    action: 'close_oms_contractor',
+    entry: {
+      fecha: '2026-12-03 14:45:00',
+      ticket: '  inc-2026-777 ',
+      empresa: 'ALFACO',
+      estado: 'C. CAMPO',
+      tecnico: 'JUAN PEREZ',
+      codigo: 'C-209',
+      horaInicio: '2026-12-03 12:00:00',
+      horaRestauracion: '2026-12-03 14:40:00',
+      descargo: 'Descargo corregido con medicion final.',
+      usuario: 'ALFACO_SUP2'
+    }
+  });
+
+  assert.equal(secondRes.success, true);
+  assert.equal(secondRes.closedOms, true);
+  assert.equal(secondRes.action, 'updated');
+
+  cierreRows = cierreSheet._dump();
+  assert.equal(cierreRows.length, 2, 'Should deduplicate and keep exactly 1 row per Ticket');
+  assert.equal(cierreRows[1][0], '2026-12-03 14:45:00');
+  assert.equal(cierreRows[1][2], 'ODM-7770', 'Existing ODM preserved');
+  assert.equal(cierreRows[1][4], 'C. CAMPO');
+  assert.equal(cierreRows[1][6], 'C-209');
+  assert.equal(cierreRows[1][7], '2026-12-03 12:00:00');
+  assert.equal(cierreRows[1][8], '2026-12-03 14:40:00');
+  assert.equal(cierreRows[1][9], 'Descargo corregido con medicion final.');
+  assert.equal(cierreRows[1][10], 'S0777', 'Existing SED preserved');
+  assert.equal(cierreRows[1][13], 'ALFACO_SUP2');
+});

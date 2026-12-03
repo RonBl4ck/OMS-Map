@@ -1386,15 +1386,101 @@
         };
     }
 
+    function isCurrentUserAdminSafe() {
+        if (typeof isCurrentUserAdmin === 'function') {
+            return Boolean(isCurrentUserAdmin());
+        }
+        if (typeof sessionStorage !== 'undefined') {
+            const role = sessionStorage.getItem('oms_user_role');
+            return role === 'admin' || role === '*';
+        }
+        return true;
+    }
+
+    function getContractorService() {
+        if (typeof ContractorSupervisionService !== 'undefined' && ContractorSupervisionService) {
+            return ContractorSupervisionService;
+        }
+        if (typeof window !== 'undefined' && window.ContractorSupervisionService) {
+            return window.ContractorSupervisionService;
+        }
+        if (root && root.ContractorSupervisionService) {
+            return root.ContractorSupervisionService;
+        }
+        return null;
+    }
+
+    function canEditContractorSafe() {
+        const svc = getContractorService();
+        return Boolean(svc && typeof svc.canEditContractorSupervision === 'function' && svc.canEditContractorSupervision());
+    }
+
+    function resolveContractorContext(ticket) {
+        const svc = getContractorService();
+        const data = (svc && typeof svc.getContractorDataForTicket === 'function')
+            ? svc.getContractorDataForTicket(ticket)
+            : null;
+
+        if (!data || !data.latest) {
+            return {
+                hasData: false,
+                estado: '',
+                tecnico: '',
+                tecnicoTelefono: '',
+                descargo: '',
+                codigo: '',
+                fecha: '',
+                countHist: 0,
+                category: ''
+            };
+        }
+
+        const latest = data.latest;
+        const history = Array.isArray(data.history) ? data.history : [latest];
+        const estado = cleanSupText(latest.estado || latest.Estado) || 'PENDIENTE';
+        const tecnico = cleanSupText(latest.tecnico || latest.Tecnico || latest.jc || latest.JC);
+        const tecnicoTelefono = cleanSupText(latest.tecnicoTelefono || latest.telefonoTecnico);
+        const descargo = cleanSupText(latest.descargo || latest.Descargo);
+        const codigo = cleanSupText(latest.codigo || latest.Codigo);
+        const fecha = cleanSupText(latest.fecha || latest.Fecha || latest.fechaActualizacion);
+        const category = (svc && typeof svc.getContractorMapStatusCategory === 'function')
+            ? svc.getContractorMapStatusCategory(estado)
+            : '';
+
+        return {
+            hasData: true,
+            estado,
+            tecnico,
+            tecnicoTelefono,
+            descargo,
+            codigo,
+            fecha,
+            countHist: history.length || 1,
+            category
+        };
+    }
+
+    function isTicketBulkSelectedSafe(ticket) {
+        const mgr = (typeof window !== 'undefined' && window.ContractorMapBulkManager)
+            ? window.ContractorMapBulkManager
+            : (root && root.ContractorMapBulkManager ? root.ContractorMapBulkManager : null);
+        return Boolean(mgr && typeof mgr.isTicketSelected === 'function' && mgr.isTicketSelected(ticket));
+    }
+
     /**
-     * Construye el texto en formato ficha completa para WhatsApp (exclusivo perfil PLUZ)
+     * Construye el texto en formato ficha completa para WhatsApp (perfil PLUZ o contratista habilitado)
      */
-    function buildIncidentWhatsappSummary(loc, supDataOverride) {
+    function buildIncidentWhatsappSummary(loc, supDataOverride, options = {}) {
         if (!loc) return '';
         const clean = (v, fallback = 'N/A') => {
             const s = cleanSupText(v);
             return s || fallback;
         };
+
+        const isAdmin = isCurrentUserAdminSafe();
+        const isContractorView = (options && typeof options.isContractorView === 'boolean')
+            ? options.isContractorView
+            : (!isAdmin && canEditContractorSafe());
 
         const ticket = clean(loc.ticket, 'S/N');
         const estado = clean(loc.estado, 'PENDIENTE').toUpperCase();
@@ -1413,11 +1499,14 @@
         const distrito = clean(loc.distrito, '');
         const direccionCompleta = [direccion, distrito].filter(Boolean).join(' - ') || 'N/A';
 
-        const sup = resolveSupervisorContext(loc.ticket, supDataOverride);
-        const impInfo = loc.es_suministro_importante
-            ? { titular: loc.suministro_importante_titular || 'CLIENTE IMPORTANTE' }
-            : (typeof getSuministroImportante === 'function' ? getSuministroImportante(loc.suministro) : null);
-        const isSedCrit = Boolean(loc.es_top_critica || loc.es_sed_critica || loc.sed_reincidente);
+        const sup = isContractorView ? null : resolveSupervisorContext(loc.ticket, supDataOverride);
+        const contrCtx = isContractorView ? resolveContractorContext(loc.ticket) : null;
+        const impInfo = isContractorView
+            ? null
+            : (loc.es_suministro_importante
+                ? { titular: loc.suministro_importante_titular || 'CLIENTE IMPORTANTE' }
+                : (typeof getSuministroImportante === 'function' ? getSuministroImportante(loc.suministro) : null));
+        const isSedCrit = !isContractorView && Boolean(loc.es_top_critica || loc.es_sed_critica || loc.sed_reincidente);
         const isSuministroReinc = Boolean(loc.suministro_reincidente || (loc.suministro_count >= 2));
 
         const lines = [];
@@ -1453,15 +1542,24 @@
         lines.push(`• *Inicio:* ${fechaInicio}`);
         lines.push(`• *Dirección:* ${direccionCompleta}`);
 
-        if (sup.hasData) {
-            const estadosPluz = [sup.opEst, sup.critEst].filter(Boolean).join(' / ');
-            if (estadosPluz) lines.push(`• *Supervisión PLUZ:* ${estadosPluz}`);
-            if (sup.opDet) lines.push(`• *Detalle PLUZ:* ${sup.opDet}`);
-            if (sup.critDet) lines.push(`• *Detalle Crítico:* ${sup.critDet}`);
-            if (sup.finEstimado) lines.push(`• *Fin Estimado:* ${sup.finEstimado}`);
-        }
+        if (isContractorView) {
+            if (contrCtx && contrCtx.hasData) {
+                lines.push(`• *Estado Contratista:* ${contrCtx.estado}`);
+                if (contrCtx.tecnico) {
+                    lines.push(`• *Técnico (JC):* ${contrCtx.tecnico}`);
+                }
+            }
+        } else {
+            if (sup && sup.hasData) {
+                const estadosPluz = [sup.opEst, sup.critEst].filter(Boolean).join(' / ');
+                if (estadosPluz) lines.push(`• *Supervisión PLUZ:* ${estadosPluz}`);
+                if (sup.opDet) lines.push(`• *Detalle PLUZ:* ${sup.opDet}`);
+                if (sup.critDet) lines.push(`• *Detalle Crítico:* ${sup.critDet}`);
+                if (sup.finEstimado) lines.push(`• *Fin Estimado:* ${sup.finEstimado}`);
+            }
 
-        lines.push(`• *Jefe de cuadrilla:*${sup.jefeCuadrilla ? ` ${sup.jefeCuadrilla}` : ''}`);
+            lines.push(`• *Jefe de cuadrilla:*${sup && sup.jefeCuadrilla ? ` ${sup.jefeCuadrilla}` : ''}`);
+        }
 
         const latNum = Number(loc.lat);
         const lonNum = Number(loc.lon);
@@ -1520,18 +1618,17 @@
     }
 
     /**
-     * Copia la ficha del ticket al portapapeles (solo perfil PLUZ) y da feedback visual en el botón
+     * Copia la ficha del ticket al portapapeles (perfil PLUZ o contratista habilitado) y da feedback visual en el botón
      */
     async function copyIncidentSummary(ticket, btnEl) {
-        const isAdmin = typeof isCurrentUserAdmin === 'function'
-            ? isCurrentUserAdmin()
-            : (typeof sessionStorage !== 'undefined' ? (sessionStorage.getItem('oms_user_role') === 'admin' || sessionStorage.getItem('oms_user_role') === '*') : true);
-        if (!isAdmin) return false;
+        const isAdmin = isCurrentUserAdminSafe();
+        const canContractorEdit = canEditContractorSafe();
+        if (!isAdmin && !canContractorEdit) return false;
 
         const loc = findIncidentByTicket(ticket);
         if (!loc) return false;
 
-        const text = buildIncidentWhatsappSummary(loc);
+        const text = buildIncidentWhatsappSummary(loc, undefined, { isContractorView: !isAdmin });
         if (!text) return false;
 
         let copied = false;
@@ -1572,9 +1669,8 @@
         if (!loc) return '';
         const escapeHtml = getEscapeHtml();
 
-        const isAdmin = typeof isCurrentUserAdmin === 'function' 
-            ? isCurrentUserAdmin() 
-            : (typeof sessionStorage !== 'undefined' ? (sessionStorage.getItem('oms_user_role') === 'admin' || sessionStorage.getItem('oms_user_role') === '*') : true);
+        const isAdmin = isCurrentUserAdminSafe();
+        const canContractorEdit = !isAdmin && canEditContractorSafe();
 
         const stateClass = (typeof getOmsStatusClass === 'function') 
             ? getOmsStatusClass(loc.estado) 
@@ -1710,6 +1806,51 @@
             }
         }
 
+        let contractorCardHtml = '';
+        if (canContractorEdit) {
+            const contrCtx = resolveContractorContext(loc.ticket);
+            if (contrCtx.hasData) {
+                const badgeClass = (typeof getSupervisorBadgeClass === 'function')
+                    ? getSupervisorBadgeClass(contrCtx.estado)
+                    : 'sup-status-generic';
+                const jcLineHtml = contrCtx.tecnico
+                    ? `<div class="oms-popup__sup-line oms-popup__contractor-jc"><b>👷 JC Asignado:</b> <span class="oms-popup__contractor-jc-name">${escapeHtml(contrCtx.tecnico)}</span>${contrCtx.tecnicoTelefono ? ` <span class="oms-popup__contractor-jc-phone">· 📞 ${escapeHtml(contrCtx.tecnicoTelefono)}</span>` : ''}</div>`
+                    : `<div class="oms-popup__sup-line oms-popup__contractor-jc is-unassigned"><b>👷 JC Asignado:</b> <span>Sin asignar</span></div>`;
+
+                const contrSvc = getContractorService();
+                const isClosedContr = Boolean(
+                    contrSvc && typeof contrSvc.isTicketClosedForContractor === 'function'
+                        ? contrSvc.isTicketClosedForContractor(loc.ticket)
+                        : false
+                );
+                const contrActionLabel = isClosedContr
+                    ? `🔒 Cerrado · Ver (${contrCtx.countHist})`
+                    : `Historial (${contrCtx.countHist}) / ✏️ Actualizar`;
+
+                contractorCardHtml = `
+                    <div class="oms-popup__card oms-popup__card--contractor">
+                        <div class="oms-popup__card-head">
+                            <span class="oms-popup__card-title oms-popup__card-title--contractor">👷 Seguimiento Contratista</span>
+                            <span class="sup-status-badge ${badgeClass}">${escapeHtml(contrCtx.estado)}</span>
+                        </div>
+                        ${jcLineHtml}
+                        ${contrCtx.descargo ? `<div class="oms-popup__sup-line oms-popup__sup-line--op" title="${escapeHtml(contrCtx.descargo)}"><b>Descargo:</b> "${escapeHtml(contrCtx.descargo)}"</div>` : ''}
+                        <div class="oms-popup__card-foot">
+                            <span class="oms-popup__sup-date">🕒 ${escapeHtml(contrCtx.fecha)}</span>
+                            <button type="button" class="oms-popup__link-btn" onclick="openContractorSupModal('${escapeHtml(loc.ticket)}')">${contrActionLabel}</button>
+                        </div>
+                    </div>
+                `;
+            } else {
+                contractorCardHtml = `
+                    <div class="oms-popup__card oms-popup__card--contractor-empty">
+                        <span class="oms-popup__sup-empty-label">👷 Sin seguimiento registrado</span>
+                        <button type="button" class="oms-popup__btn oms-popup__btn--primary oms-popup__btn--compact" onclick="openContractorSupModal('${escapeHtml(loc.ticket)}')">✏️ Registrar Estado</button>
+                    </div>
+                `;
+            }
+        }
+
         const sla = loc.sla || { statusClass: '', elapsed: '0', maxHours: '0', label: 'Sin plazo' };
         const sumBadgeHtml = isSuministroReinc
             ? `<span class="oms-popup__badge oms-popup__badge--warning">(${escapeHtml(loc.suministro_ventana_dias || 7)}D: ${escapeHtml(loc.suministro_count || 2)} fallas ⚠️)</span>`
@@ -1746,13 +1887,14 @@
                     </div>
                     ${reincCardHtml}
                     ${supCardHtml}
+                    ${contractorCardHtml}
                 </div>
                 <div class="oms-popup__actions">
                     ${(isAdmin && (loc.es_sed_critica || loc.es_top_critica)) ? `
                     <button type="button" class="oms-popup__btn oms-popup__btn--critical" onclick="openCriticalSedPanel('${escapeHtml(loc.sed)}')">🔥 Ver Historial & Análisis</button>` : ''}
                     <a href="https://www.google.com/maps?q=${loc.lat},${loc.lon}" target="_blank" rel="noopener noreferrer" title="Ver Punto en Google Maps" class="oms-popup__btn oms-popup__btn--maps">📍 Google Maps</a>
                     <a href="https://www.google.com/maps/dir/?api=1&destination=${loc.lat},${loc.lon}" target="_blank" rel="noopener noreferrer" title="Trazar Ruta en Google Maps" class="oms-popup__btn oms-popup__btn--primary oms-popup__btn--icon" aria-label="Trazar ruta en Google Maps">🚗</a>
-                    ${isAdmin ? `
+                    ${(isAdmin || canContractorEdit) ? `
                     <button type="button" class="popup-copy-btn" onclick="copyIncidentSummary('${escapeHtml(loc.ticket)}', this)" title="Copiar ficha para WhatsApp" aria-label="Copiar ficha del ticket para WhatsApp">📋</button>` : ''}
                 </div>
             </div>
@@ -1776,9 +1918,8 @@
             ? getFaultIconHtml(loc.falla) 
             : '⚡';
 
-        const isAdmin = typeof isCurrentUserAdmin === 'function' 
-            ? isCurrentUserAdmin() 
-            : (typeof sessionStorage !== 'undefined' ? (sessionStorage.getItem('oms_user_role') === 'admin' || sessionStorage.getItem('oms_user_role') === '*') : true);
+        const isAdmin = isCurrentUserAdminSafe();
+        const canContractorEdit = !isAdmin && canEditContractorSafe();
 
         const isSuministroReinc = Boolean(loc.suministro_reincidente || (loc.suministro_count >= 2));
         const isSuministroImp = isAdmin && Boolean(loc.es_suministro_importante || (typeof isSuministroImportante === 'function' && isSuministroImportante(loc.suministro)));
@@ -1794,8 +1935,23 @@
             titleText += ` | ⚠️ S. REINCIDENTE (${sumCount} fallas en ${sumDias} días)`;
         }
 
+        let contractorPinClass = '';
+        let bulkSelectedClass = '';
+        if (canContractorEdit) {
+            const svc = getContractorService();
+            const colorMode = Boolean(svc && typeof svc.isContractorMapColorModeEnabled === 'function' && svc.isContractorMapColorModeEnabled());
+            const contrCtx = resolveContractorContext(loc.ticket);
+            if (colorMode && contrCtx.hasData && contrCtx.category) {
+                contractorPinClass = ` contr-pin-${contrCtx.category}`;
+                titleText += ` | 👷 ${escapeHtml(contrCtx.estado)}${contrCtx.tecnico ? ' - ' + escapeHtml(contrCtx.tecnico) : ''}`;
+            }
+            if (isTicketBulkSelectedSafe(loc.ticket)) {
+                bulkSelectedClass = ' is-bulk-selected';
+            }
+        }
+
         return `
-            <div class="marker-sla-badge ${sla.statusClass}${isExecution ? ' is-execution' : ''}${loc.es_top_critica ? ' is-sed-critica-pulse' : ''}${isSuministroReinc ? ' is-suministro-reincidente' : ''}${isSuministroImp ? ' is-suministro-importante' : ''}" title="${titleText}">
+            <div class="marker-sla-badge ${sla.statusClass}${isExecution ? ' is-execution' : ''}${loc.es_top_critica ? ' is-sed-critica-pulse' : ''}${isSuministroReinc ? ' is-suministro-reincidente' : ''}${isSuministroImp ? ' is-suministro-importante' : ''}${contractorPinClass}${bulkSelectedClass}" title="${titleText}">
                 ${isSuministroImp ? '<span class="marker-imp-badge" title="Suministro Importante">IMP</span>' : ''}
                 ${isSuministroReinc ? `<span class="marker-reinc-badge" title="Falla recurrente: ${escapeHtml(sumCount)} veces">x${escapeHtml(sumCount)}</span>` : ''}
                 ${isExecution ? '<span class="marker-vehicle-backdrop" aria-hidden="true">🚚</span>' : ''}
@@ -1847,6 +2003,7 @@
         renderSedPopup,
         formatCoordsDms,
         resolveSupervisorContext,
+        resolveContractorContext,
         buildIncidentWhatsappSummary,
         copyIncidentSummary,
         escapeHtml: getEscapeHtml()
@@ -2731,6 +2888,24 @@
         return null;
     }
 
+    function getContractorSupervisionSvc() {
+        if (typeof window !== 'undefined' && window.ContractorSupervisionService) {
+            return window.ContractorSupervisionService;
+        }
+        if (typeof root !== 'undefined' && root && root.ContractorSupervisionService) {
+            return root.ContractorSupervisionService;
+        }
+        return null;
+    }
+
+    function getTicketContractorStatusForMap(ticket) {
+        const svc = getContractorSupervisionSvc();
+        if (svc && typeof svc.getContractorStatusLabelForMap === 'function') {
+            return svc.getContractorStatusLabelForMap(ticket);
+        }
+        return 'SIN ESTADO';
+    }
+
     /**
      * Crea el DivIcon personalizado para un ticket con SLA y estado
      * @param {Object} loc Datos de la incidencia
@@ -2838,6 +3013,12 @@
                     maxWidth: 310
                 });
 
+                marker.on('click', () => {
+                    if (typeof window !== 'undefined' && window.ContractorMapBulkManager && window.ContractorMapBulkManager.isBulkSelectMode()) {
+                        window.ContractorMapBulkManager.toggleTicketSelection(loc.ticket);
+                        marker.closePopup();
+                    }
+                });
                 marker.on('popupopen', () => {
                     if (typeof focusSedCloud === 'function') focusSedCloud(loc.sed);
                     else if (root.SedCloudsManager && typeof root.SedCloudsManager.focusSedCloud === 'function') {
@@ -2863,6 +3044,14 @@
 
         if (typeof window !== 'undefined') {
             window.renderMapMarkers = setupMapMarkers;
+            if (window.ContractorMapBulkManager) {
+                if (typeof window.ContractorMapBulkManager.syncContractorMapToolbarVisibility === 'function') {
+                    window.ContractorMapBulkManager.syncContractorMapToolbarVisibility();
+                }
+                if (typeof window.ContractorMapBulkManager.refreshContractorLegendCounts === 'function') {
+                    window.ContractorMapBulkManager.refreshContractorLegendCounts();
+                }
+            }
         }
     }
 
@@ -2889,6 +3078,7 @@
         const mapFal = (typeof mapCtrlFalla !== 'undefined') ? mapCtrlFalla : (typeof window !== 'undefined' ? window.mapCtrlFalla : null);
         const mapEstPluz = (typeof mapCtrlEstadoPluz !== 'undefined') ? mapCtrlEstadoPluz : (typeof window !== 'undefined' ? window.mapCtrlEstadoPluz : null);
         const mapTecPluz = (typeof mapCtrlTecnicoPluz !== 'undefined') ? mapCtrlTecnicoPluz : (typeof window !== 'undefined' ? window.mapCtrlTecnicoPluz : null);
+        const mapEstContr = (typeof mapCtrlEstadoContratista !== 'undefined') ? mapCtrlEstadoContratista : (typeof window !== 'undefined' ? window.mapCtrlEstadoContratista : null);
         const mapCapaSed = (typeof mapCtrlCapaSed !== 'undefined') ? mapCtrlCapaSed : (typeof window !== 'undefined' ? window.mapCtrlCapaSed : null);
 
         const selDias = mapDia ? mapDia.getSelected() : [];
@@ -2897,6 +3087,10 @@
         const selFallas = mapFal ? mapFal.getSelected() : [];
         const selEstPluz = mapEstPluz ? mapEstPluz.getSelected() : [];
         const selTecPluz = mapTecPluz ? mapTecPluz.getSelected() : [];
+        const selEstContr = mapEstContr ? mapEstContr.getSelected() : [];
+        const hasEstContrCtrl = Boolean(mapEstContr);
+        const contrSvc = getContractorSupervisionSvc();
+        const canEditContr = Boolean(contrSvc && typeof contrSvc.canEditContractorSupervision === 'function' && contrSvc.canEditContractorSupervision());
         const selCapasSed = mapCapaSed ? mapCapaSed.getSelected() : [];
 
         const chk7 = document.getElementById("chk7LlamadasMap");
@@ -2936,6 +3130,8 @@
             const matchEstPluz = !isAdmin || !mapEstPluz || ((typeof matchesMultiSelection === 'function') ? matchesMultiSelection(itemEstPluz, selEstPluz) : true);
             const itemTecPluz = item.tecnico_pluz || (typeof getTicketPluzTechnician === 'function' ? getTicketPluzTechnician(item.ticket) : 'SIN TÉCNICO');
             const matchTecPluz = !isAdmin || !mapTecPluz || ((typeof matchesMultiSelection === 'function') ? matchesMultiSelection(itemTecPluz, selTecPluz) : true);
+            const itemEstContr = getTicketContractorStatusForMap(item.ticket);
+            const matchEstContr = !canEditContr || !hasEstContrCtrl || ((typeof matchesMultiSelection === 'function') ? matchesMultiSelection(itemEstContr, selEstContr) : true);
             const matchCapaSed = !isAdmin || !mapCapaSed || ((typeof recordMatchesSedLayers === 'function') ? recordMatchesSedLayers(item, selCapasSed) : true);
             const numLlamadas = parseInt(item.llamadas || 0, 10) || 0;
             const matchLlamadas = !only7Llamadas || numLlamadas >= 7;
@@ -2946,7 +3142,7 @@
             const isImpSum = isAdmin && Boolean(item.es_suministro_importante || (typeof isSuministroImportante === 'function' && isSuministroImportante(item.suministro)));
             const matchImp = !onlyImpSum || isImpSum;
 
-            return matchQuery && matchDia && matchEst && matchEmp && matchFal && matchEstPluz && matchTecPluz && matchCapaSed && matchLlamadas && matchSed && matchSum && matchCrit && matchImp;
+            return matchQuery && matchDia && matchEst && matchEmp && matchFal && matchEstPluz && matchTecPluz && matchEstContr && matchCapaSed && matchLlamadas && matchSed && matchSum && matchCrit && matchImp;
         }
 
         const allRecordsSource = (tdRecords && tdRecords.length > 0) ? tdRecords : locs;
@@ -3001,17 +3197,101 @@
         } else if (root.SedCloudsManager && typeof root.SedCloudsManager.renderSedPerimeters === 'function') {
             root.SedCloudsManager.renderSedPerimeters(visibleLocations);
         }
+
+        if (typeof window !== 'undefined' && window.ContractorMapBulkManager) {
+            if (typeof window.ContractorMapBulkManager.syncContractorMapToolbarVisibility === 'function') {
+                window.ContractorMapBulkManager.syncContractorMapToolbarVisibility();
+            }
+            if (typeof window.ContractorMapBulkManager.refreshContractorLegendCounts === 'function') {
+                window.ContractorMapBulkManager.refreshContractorLegendCounts();
+            }
+        }
+    }
+
+    /**
+     * Refresca icono y popup de marcadores específicos (o todos) tras cambios de supervisión/selección contratista
+     * @param {Array<string>} [tickets] Lista opcional de tickets a refrescar; si se omite o está vacía, refresca todos
+     * @returns {number} Cantidad de marcadores actualizados
+     */
+    function refreshContractorMarkers(tickets) {
+        const mm = (typeof markerMap !== 'undefined') ? markerMap : (typeof window !== 'undefined' ? window.markerMap : (root ? root.markerMap : null));
+        if (!mm || typeof mm.get !== 'function') return 0;
+
+        const popups = getPopupsModule();
+        const targetKeys = (Array.isArray(tickets) && tickets.length > 0)
+            ? tickets.map((t) => String(t || '').trim().toLowerCase()).filter(Boolean)
+            : Array.from(mm.keys());
+
+        let updated = 0;
+        targetKeys.forEach((key) => {
+            const entry = mm.get(key);
+            if (!entry || !entry.marker || !entry.loc) return;
+            const { marker, loc } = entry;
+            loc.estado_contratista = getTicketContractorStatusForMap(loc.ticket);
+            if (typeof marker.setIcon === 'function') {
+                const nextIcon = getMarkerIcon(loc);
+                if (nextIcon) marker.setIcon(nextIcon);
+            }
+            if (popups && typeof popups.renderIncidentPopup === 'function' && typeof marker.setPopupContent === 'function') {
+                marker.setPopupContent(popups.renderIncidentPopup(loc));
+            }
+            updated++;
+        });
+
+        const mapEstContr = (typeof window !== 'undefined' && window.mapCtrlEstadoContratista)
+            ? window.mapCtrlEstadoContratista
+            : (root && root.mapCtrlEstadoContratista ? root.mapCtrlEstadoContratista : null);
+        if (mapEstContr) {
+            const statusValues = [];
+            if (typeof mm.forEach === 'function') {
+                mm.forEach((entry) => {
+                    if (entry && entry.loc) {
+                        const st = getTicketContractorStatusForMap(entry.loc.ticket);
+                        entry.loc.estado_contratista = st;
+                        statusValues.push(st);
+                    }
+                });
+            }
+            if (typeof syncMultiSelectControl === 'function') {
+                syncMultiSelectControl(
+                    mapEstContr,
+                    'mapMultiEstadoContratista',
+                    'Estado (Contr.)',
+                    statusValues,
+                    typeof applyMapFilters === 'function' ? applyMapFilters : undefined
+                );
+            } else {
+                if (typeof mapEstContr.setBaseOptions === 'function') {
+                    mapEstContr.setBaseOptions(statusValues);
+                }
+                if (typeof mapEstContr.setOptions === 'function') {
+                    mapEstContr.setOptions(statusValues);
+                }
+            }
+        }
+
+        const bulkMgr = (typeof window !== 'undefined' && window.ContractorMapBulkManager)
+            ? window.ContractorMapBulkManager
+            : (root && root.ContractorMapBulkManager ? root.ContractorMapBulkManager : null);
+        if (bulkMgr && typeof bulkMgr.refreshContractorLegendCounts === 'function') {
+            bulkMgr.refreshContractorLegendCounts();
+        }
+        return updated;
     }
 
     if (typeof window !== 'undefined') {
         window.setupMapMarkers = setupMapMarkers;
         window.renderMapMarkers = setupMapMarkers;
         window.filterMapMarkers = filterMapMarkers;
+        window.refreshContractorMarkers = refreshContractorMarkers;
+        window.getTicketContractorStatusForMap = getTicketContractorStatusForMap;
     }
 
     return {
         setupMapMarkers,
         filterMapMarkers,
+        refreshContractorMarkers,
+        getTicketContractorStatusForMap,
         getMarkerIcon,
         createMarkerIcon: getMarkerIcon
     };
@@ -3969,7 +4249,7 @@
     let _operaLogCachedAt = 0;
     let _operaLogInFlight = null;
     let _currentContractorModalTicket = null;
-    let _currentContractorModalOmsMeta = { odm: '', sed: '', suministro: '', intervalo: '' };
+    let _currentContractorModalOmsMeta = { odm: '', sed: '', suministro: '', intervalo: '', horaInicio: '' };
     let _modalEventsInitialized = false;
 
     function cleanVal(raw) {
@@ -4128,6 +4408,7 @@
             sed: cleanVal(raw.sed || raw.SED),
             suministro: cleanVal(raw.suministro || raw.Suministro || raw.SUMINISTRO),
             intervalo: cleanVal(raw.intervalo || raw.Intervalo || raw.INTERVALO),
+            closedOms: Boolean(raw.closedOms || raw.closeOms),
             usuario: cleanVal(raw.usuario || raw.Usuario || raw.u) || 'CONTRATISTA'
         };
     }
@@ -4226,7 +4507,174 @@
             try { window.renderContratistaView(); } catch (_) {}
         }
 
+        refreshMapContractorVisuals();
+
         return mapRef;
+    }
+
+    const MAP_COLOR_MODE_STORAGE_KEY = 'oms_contractor_map_color_mode';
+
+    function getContractorMapStatusCategory(estado) {
+        const norm = String(estado || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .toUpperCase();
+        if (!norm) return '';
+        if (norm === 'PENDIENTE') return 'pendiente';
+        if (norm === 'EN CAMINO' || norm === 'EN EJECUCION') return 'encurso';
+        if (norm === 'IMPEDIDO' || norm === 'DERIVADO') return 'alerta';
+        if (norm === 'C. CAMPO' || norm === 'C.CAMPO' || norm === 'EJECUTADO') return 'cerrado';
+        return '';
+    }
+
+    function isClosureState(estado) {
+        const norm = String(estado || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .toUpperCase();
+        return norm === 'C. CAMPO' || norm === 'C.CAMPO' || norm === 'EJECUTADO';
+    }
+
+    function parseComparableDateTime(raw) {
+        const s = cleanVal(raw);
+        if (!s) return NaN;
+
+        // ISO string con zona horaria explícita (Z o ±HH:MM / ±HHMM)
+        if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/i.test(s)) {
+            const parsed = Date.parse(s);
+            return Number.isFinite(parsed) ? parsed : NaN;
+        }
+
+        // YYYY-MM-DD HH:mm(:ss) o YYYY-MM-DDTHH:mm(:ss)
+        let m = s.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})[T\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+        if (m) {
+            const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+            const h = Number(m[4]), mi = Number(m[5]), se = Number(m[6] || 0);
+            if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || se > 59) return NaN;
+            const dt = new Date(y, mo - 1, d, h, mi, se);
+            if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return NaN;
+            return dt.getTime();
+        }
+
+        // DD/MM/YYYY HH:mm(:ss) o DD-MM-YYYY HH:mm(:ss)
+        m = s.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})[T\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+        if (m) {
+            const d = Number(m[1]), mo = Number(m[2]), y = Number(m[3]);
+            const h = Number(m[4]), mi = Number(m[5]), se = Number(m[6] || 0);
+            if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || se > 59) return NaN;
+            const dt = new Date(y, mo - 1, d, h, mi, se);
+            if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return NaN;
+            return dt.getTime();
+        }
+
+        const fallback = Date.parse(s);
+        return Number.isFinite(fallback) ? fallback : NaN;
+    }
+
+    function validateContractorClosureFields(fields = {}, options = {}) {
+        const { estado, tecnico, codigo, horaRestauracion, descargo, horaInicio } = fields || {};
+        const requireAllFields = !options || options.requireAllFields !== false;
+        if (requireAllFields && isClosureState(estado)) {
+            const missing = [];
+            if (!cleanVal(tecnico)) missing.push('Técnico (JC)');
+            if (!cleanVal(codigo)) missing.push('Código');
+            if (!cleanVal(horaRestauracion)) missing.push('Hora de Restauración');
+            if (!cleanVal(descargo)) missing.push('Descargo');
+            if (missing.length > 0) {
+                return {
+                    valid: false,
+                    missing,
+                    message: `Para Cerrar OMS (C. CAMPO o EJECUTADO) debes completar: ${missing.join(', ')}.`
+                };
+            }
+        }
+
+        const tsRest = parseComparableDateTime(horaRestauracion);
+        const tsInicio = parseComparableDateTime(horaInicio);
+        if (Number.isFinite(tsRest) && Number.isFinite(tsInicio) && tsRest < tsInicio) {
+            return {
+                valid: false,
+                invalidField: 'horaRestauracion',
+                message: `La hora de restauración no puede ser menor a la hora de inicio del ticket (${cleanVal(horaInicio)}).`
+            };
+        }
+
+        return { valid: true };
+    }
+
+    function getContractorStatusLabelForMap(ticket) {
+        const data = getContractorDataForTicket(ticket);
+        const estado = data && data.latest ? cleanVal(data.latest.estado).toUpperCase() : '';
+        return estado || 'SIN ESTADO';
+    }
+
+    function isContractorMapColorModeEnabled() {
+        if (!canEditContractorSupervision()) return false;
+        const storage = getStorage();
+        if (!storage) return true;
+        try {
+            const raw = storage.getItem(MAP_COLOR_MODE_STORAGE_KEY);
+            if (raw === null || raw === undefined || raw === '') return true;
+            return raw === '1';
+        } catch (_) {
+            return true;
+        }
+    }
+
+    function setContractorMapColorModeEnabled(enabled) {
+        const normalized = Boolean(enabled);
+        const storage = getStorage();
+        if (storage) {
+            try {
+                storage.setItem(MAP_COLOR_MODE_STORAGE_KEY, normalized ? '1' : '0');
+            } catch (_) {}
+        }
+        refreshMapContractorVisuals();
+        return normalized;
+    }
+
+    function refreshMapContractorVisuals(tickets) {
+        if (typeof window === 'undefined') return;
+        try {
+            if (window.MarkersManager && typeof window.MarkersManager.refreshContractorMarkers === 'function') {
+                window.MarkersManager.refreshContractorMarkers(tickets);
+            } else if (window.markerMap instanceof Map && window.MapPopups) {
+                const targetKeys = Array.isArray(tickets) && tickets.length > 0
+                    ? tickets.map(t => String(t || '').trim().toLowerCase()).filter(Boolean)
+                    : Array.from(window.markerMap.keys());
+                const getIconFn = (window.MarkersManager && typeof window.MarkersManager.getMarkerIcon === 'function')
+                    ? window.MarkersManager.getMarkerIcon
+                    : (typeof window.getMarkerIcon === 'function' ? window.getMarkerIcon : null);
+
+                targetKeys.forEach((key) => {
+                    const item = window.markerMap.get(key);
+                    if (!item || !item.marker || !item.loc) return;
+                    const { marker, loc } = item;
+                    if (typeof marker.setIcon === 'function') {
+                        if (getIconFn) {
+                            marker.setIcon(getIconFn(loc));
+                        } else if (typeof window.L !== 'undefined' && typeof window.L.divIcon === 'function' && typeof window.MapPopups.renderIncidentIcon === 'function') {
+                            marker.setIcon(window.L.divIcon({
+                                className: 'custom-pin-icon',
+                                html: window.MapPopups.renderIncidentIcon(loc),
+                                iconSize: [28, 28],
+                                iconAnchor: [14, 14]
+                            }));
+                        }
+                    }
+                    if (typeof marker.setPopupContent === 'function' && typeof window.MapPopups.renderIncidentPopup === 'function') {
+                        marker.setPopupContent(window.MapPopups.renderIncidentPopup(loc));
+                    }
+                });
+            }
+            if (window.ContractorMapBulkManager && typeof window.ContractorMapBulkManager.refreshContractorLegendCounts === 'function') {
+                window.ContractorMapBulkManager.refreshContractorLegendCounts();
+            }
+        } catch (_) {}
     }
 
     const OPTIMISTIC_STORAGE_KEY = 'oms_contractor_optimistic_v1';
@@ -4468,6 +4916,7 @@
 
         addContractorLogOptimistic(optimisticEntry);
         triggerContractorUiRefresh();
+        refreshMapContractorVisuals(optimisticEntry.ticket ? [optimisticEntry.ticket] : undefined);
 
         const resp = await fetchFn('/api/update-contractor-status', {
             method: 'POST',
@@ -4490,9 +4939,120 @@
         if (result.entry) {
             addContractorLogOptimistic(result.entry);
             triggerContractorUiRefresh();
+            refreshMapContractorVisuals(result.entry.ticket ? [result.entry.ticket] : undefined);
         }
 
         return result;
+    }
+
+    async function closeOmsContractorLog(payload) {
+        const finalPayload = Object.assign({}, payload || {}, { closeOms: true });
+        return saveContractorLog(finalPayload);
+    }
+
+    async function saveContractorBatchLog(rawEntries) {
+        if (!canEditContractorSupervision()) {
+            return {
+                success: false,
+                syncedToSheets: false,
+                count: 0,
+                entries: [],
+                message: 'No autorizado para registrar supervisión de contratista.'
+            };
+        }
+        if (!Array.isArray(rawEntries) || rawEntries.length === 0) {
+            return {
+                success: false,
+                syncedToSheets: false,
+                count: 0,
+                entries: [],
+                message: 'Debes enviar al menos un registro válido con ticket y estado.'
+            };
+        }
+
+        const payloadEntries = rawEntries
+            .filter((item) => item && typeof item === 'object' && cleanVal(item.ticket) && cleanVal(item.estado))
+            .map((item) => Object.assign({}, item, {
+                ticket: cleanVal(item.ticket),
+                estado: cleanVal(item.estado).toUpperCase()
+            }));
+
+        if (payloadEntries.length === 0) {
+            return {
+                success: false,
+                syncedToSheets: false,
+                count: 0,
+                entries: [],
+                message: 'Debes enviar al menos un registro válido con ticket y estado.'
+            };
+        }
+
+        const storage = getStorage();
+        const token = storage ? (storage.getItem('oms_auth_token') || '') : '';
+        const assignedContractor = storage ? cleanVal(storage.getItem('oms_assigned_contractor')).toUpperCase() : '';
+        const userId = storage ? cleanVal(storage.getItem('oms_user_id')) : '';
+        const fetchFn = (typeof fetch === 'function') ? fetch : (typeof window !== 'undefined' ? window.fetch : null);
+        if (typeof fetchFn !== 'function') {
+            throw new Error('fetch no disponible');
+        }
+
+        const ticketList = [];
+        payloadEntries.forEach((item) => {
+            const optimisticEntry = Object.assign({
+                empresa: assignedContractor,
+                usuario: userId || assignedContractor || 'CONTRATISTA'
+            }, item);
+            addContractorLogOptimistic(optimisticEntry);
+            ticketList.push(item.ticket);
+        });
+
+        const refreshBatchUi = () => {
+            triggerContractorUiRefresh();
+            if (typeof window !== 'undefined' && typeof window.applyDashboardFilters === 'function') {
+                try { window.applyDashboardFilters(); } catch (_) {}
+            } else if (root && typeof root.applyDashboardFilters === 'function') {
+                try { root.applyDashboardFilters(); } catch (_) {}
+            }
+            refreshMapContractorVisuals(ticketList);
+        };
+
+        refreshBatchUi();
+
+        const resp = await fetchFn('/api/update-contractor-status', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${token}`
+            },
+            body: JSON.stringify({ entries: payloadEntries })
+        });
+
+        const result = await resp.json().catch(() => ({}));
+        if (!resp.ok || !result.success) {
+            return {
+                success: false,
+                syncedToSheets: false,
+                status: resp.status,
+                count: 0,
+                entries: [],
+                message: (result && result.message) || 'Error al guardar actualización masiva del contratista.'
+            };
+        }
+
+        if (Array.isArray(result.entries) && result.entries.length > 0) {
+            result.entries.forEach((serverEntry) => addContractorLogOptimistic(serverEntry));
+            refreshBatchUi();
+        }
+
+        return {
+            success: true,
+            syncedToSheets: Boolean(result.syncedToSheets),
+            count: typeof result.count === 'number'
+                ? result.count
+                : (Array.isArray(result.entries) ? result.entries.length : payloadEntries.length),
+            entries: Array.isArray(result.entries) ? result.entries : payloadEntries,
+            message: result.message || `${payloadEntries.length} registro(s) actualizados exitosamente.`
+        };
     }
 
     function renderContractorTableCellHtml(record) {
@@ -4512,6 +5072,7 @@
 
         const latest = data.latest;
         const estado = latest.estado || 'PENDIENTE';
+        const isClosed = isTicketClosedForContractor(ticket);
         const badgeClass = getBadgeClassSafe(estado);
         const countHist = Array.isArray(data.history) ? data.history.length : 1;
         const tecnico = cleanVal(latest.tecnico);
@@ -4519,13 +5080,20 @@
         const horaRest = cleanVal(latest.horaRestauracion);
         const descargo = cleanVal(latest.descargo);
         const descargoSnippet = descargo ? escapeHtmlSafe(descargo.length > 42 ? descargo.slice(0, 39) + '...' : descargo) : '';
+        const actionBtnTitle = isClosed
+            ? `Ticket cerrado (${estado}) - Solo lectura`
+            : `Historial (${countHist}) - Clic para actualizar`;
+        const actionBtnAria = isClosed
+            ? 'Ver seguimiento cerrado del contratista (solo lectura)'
+            : 'Actualizar supervisión contratista';
+        const actionBtnIcon = isClosed ? '🔒' : '🔄';
 
         return `
             <td data-label="Sup. Contratista" class="td-cell-contractor-sup">
                 <div class="sup-cell-top">
                     <span class="sup-status-badge ${badgeClass}">${escapeHtmlSafe(estado)}</span>
-                    <button type="button" class="btn-sup-action" onclick="openContractorSupModal('${escTicket}')" title="Historial (${countHist}) - Clic para actualizar" aria-label="Actualizar supervisión contratista">
-                        🔄
+                    <button type="button" class="btn-sup-action${isClosed ? ' is-locked' : ''}" onclick="openContractorSupModal('${escTicket}')" title="${escapeHtmlSafe(actionBtnTitle)}" aria-label="${escapeHtmlSafe(actionBtnAria)}">
+                        ${actionBtnIcon}
                     </button>
                 </div>
                 ${tecnico ? `<div class="sup-cell-jc">JC: ${escapeHtmlSafe(tecnico)}</div>` : ''}
@@ -4635,7 +5203,54 @@
         const suministro = cleanVal(rec && (rec.suministro || rec.nro_suministro || rec.cliente)) || cleanVal(existingLatest && existingLatest.suministro);
         const intervalo = cleanVal(rec && rec.intervalo) || cleanVal(existingLatest && existingLatest.intervalo);
         const odm = cleanVal(rec && rec.odm) || cleanVal(existingLatest && existingLatest.odm);
-        return { odm, sed, suministro, intervalo };
+        const horaInicio = cleanVal(rec && (rec.fecha_inicio || rec['Fecha Inicio'] || rec.Fecha_Inicio || rec.horaInicio)) || cleanVal(existingLatest && existingLatest.horaInicio);
+        return { odm, sed, suministro, intervalo, horaInicio };
+    }
+
+    function syncClosureFieldsUiState(estadoVal) {
+        if (typeof document === 'undefined') return;
+        const isClose = isClosureState(estadoVal);
+        const reqIds = [
+            'contractorSupInputTecnico',
+            'contractorSupInputCodigo',
+            'contractorSupInputHoraRest',
+            'contractorSupInputDescargo'
+        ];
+        // No bloquear el submit nativo de "Guardar Supervisión"; la obligatoriedad se valida solo al presionar "Cerrar OMS"
+        reqIds.forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) el.required = false;
+        });
+        const overlay = document.getElementById('contractorSupModalOverlay');
+        if (overlay && typeof overlay.querySelectorAll === 'function') {
+            overlay.querySelectorAll('[data-closure-req]').forEach((span) => {
+                span.hidden = !isClose;
+            });
+        }
+        const btnCloseOms = document.getElementById('btnCloseOmsContractor');
+        if (btnCloseOms) {
+            btnCloseOms.style.display = isClose ? '' : 'none';
+        }
+    }
+
+    function focusFirstValidationError(validation) {
+        if (typeof document === 'undefined' || !validation) return;
+        const missingToId = {
+            'Técnico (JC)': 'contractorSupInputTecnico',
+            'Código': 'contractorSupInputCodigo',
+            'Hora de Restauración': 'contractorSupInputHoraRest',
+            'Descargo': 'contractorSupInputDescargo'
+        };
+        let targetId = '';
+        if (Array.isArray(validation.missing) && validation.missing.length > 0) {
+            targetId = missingToId[validation.missing[0]] || '';
+        } else if (validation.invalidField === 'horaRestauracion') {
+            targetId = 'contractorSupInputHoraRest';
+        }
+        if (targetId) {
+            const el = document.getElementById(targetId);
+            if (el && typeof el.focus === 'function') el.focus();
+        }
     }
 
     function updateContractorModalChips(selectedState) {
@@ -4737,6 +5352,20 @@
         return s;
     }
 
+    function isTicketClosedForContractor(ticket) {
+        const data = getContractorDataForTicket(ticket);
+        if (!data || !data.latest) return false;
+        const latest = data.latest;
+        if (latest.closedOms === true) return true;
+        return Boolean(
+            isClosureState(latest.estado)
+            && cleanVal(latest.tecnico)
+            && cleanVal(latest.codigo)
+            && cleanVal(latest.horaRestauracion)
+            && cleanVal(latest.descargo)
+        );
+    }
+
     function openContractorSupModal(ticket) {
         if (!canEditContractorSupervision()) return;
         const cleanTicket = String(ticket || '').trim();
@@ -4757,6 +5386,7 @@
         const pillSed = document.getElementById('contractorSupPillSed');
         const pillSum = document.getElementById('contractorSupPillSuministro');
         const pillInt = document.getElementById('contractorSupPillIntervalo');
+        const pillHoraInicio = document.getElementById('contractorSupPillHoraInicio');
         const inEstado = document.getElementById('contractorSupInputEstado');
         const inTecnico = document.getElementById('contractorSupInputTecnico');
         const inCodigo = document.getElementById('contractorSupInputCodigo');
@@ -4770,11 +5400,21 @@
         if (pillSed) pillSed.textContent = _currentContractorModalOmsMeta.sed || '--';
         if (pillSum) pillSum.textContent = _currentContractorModalOmsMeta.suministro || '--';
         if (pillInt) pillInt.textContent = _currentContractorModalOmsMeta.intervalo || '--';
+        if (pillHoraInicio) pillHoraInicio.textContent = _currentContractorModalOmsMeta.horaInicio || '--';
 
-        if (inEstado) inEstado.value = (latest && latest.estado) ? latest.estado : 'PENDIENTE';
+        const initialEstado = (latest && latest.estado) ? latest.estado : 'PENDIENTE';
+        if (inEstado) inEstado.value = initialEstado;
         if (inTecnico) inTecnico.value = (latest && latest.tecnico) ? latest.tecnico : '';
         if (inCodigo) inCodigo.value = (latest && latest.codigo) ? latest.codigo : '';
-        if (inHoraRest) inHoraRest.value = (latest && latest.horaRestauracion) ? toDateTimeLocalInputValue(latest.horaRestauracion) : '';
+        if (inHoraRest) {
+            inHoraRest.value = (latest && latest.horaRestauracion) ? toDateTimeLocalInputValue(latest.horaRestauracion) : '';
+            const minHoraInicio = toDateTimeLocalInputValue(_currentContractorModalOmsMeta.horaInicio);
+            if (minHoraInicio) {
+                inHoraRest.setAttribute('min', minHoraInicio);
+            } else {
+                inHoraRest.removeAttribute('min');
+            }
+        }
         if (inDescargo) inDescargo.value = (latest && latest.descargo) ? latest.descargo : '';
 
         if (feedback) {
@@ -4782,17 +5422,40 @@
             feedback.textContent = '';
         }
 
-        updateContractorModalChips(inEstado ? inEstado.value : 'PENDIENTE');
+        updateContractorModalChips(initialEstado);
+        syncClosureFieldsUiState(initialEstado);
         hideContractorJcDropdown();
 
+        const isLocked = isTicketClosedForContractor(cleanTicket);
+        const btnRefreshJc = document.getElementById('btnRefreshContractorOperaLogJc');
+        const btnSave = document.getElementById('btnSaveContractorSupLog');
+        const btnCloseOms = document.getElementById('btnCloseOmsContractor');
+        [inEstado, inTecnico, inCodigo, inHoraRest, inDescargo, btnRefreshJc].forEach((el) => {
+            if (el) el.disabled = isLocked;
+        });
+        document.querySelectorAll('#contractorSupEstadoChips .sup-chip-btn').forEach((chip) => {
+            chip.disabled = isLocked;
+        });
+        if (btnSave) btnSave.style.display = isLocked ? 'none' : '';
+        if (btnCloseOms && isLocked) btnCloseOms.style.display = 'none';
+        if (feedback && isLocked) {
+            feedback.style.color = '#475569';
+            feedback.textContent = `🔒 Ticket cerrado en estado ${latest.estado} (solo lectura, no se puede editar).`;
+            feedback.style.display = 'block';
+        }
+
         // Precargar turnos de OperaLog para el contratista
-        loadContractorOperaLogTurns(false).catch(() => {});
+        if (!isLocked) {
+            loadContractorOperaLogTurns(false).catch(() => {});
+        }
 
         if (overlay) {
             overlay.style.display = 'flex';
-            setTimeout(() => {
-                if (inTecnico) inTecnico.focus();
-            }, 80);
+            if (!isLocked) {
+                setTimeout(() => {
+                    if (inTecnico) inTecnico.focus();
+                }, 80);
+            }
         }
     }
 
@@ -4842,9 +5505,15 @@
                 const val = String(btn.getAttribute('data-val') || '').trim().toUpperCase();
                 inEstado.value = val;
                 updateContractorModalChips(val);
+                syncClosureFieldsUiState(val);
             });
             inEstado.addEventListener('input', () => {
                 updateContractorModalChips(inEstado.value);
+                syncClosureFieldsUiState(inEstado.value);
+            });
+            inEstado.addEventListener('change', () => {
+                updateContractorModalChips(inEstado.value);
+                syncClosureFieldsUiState(inEstado.value);
             });
         }
 
@@ -4894,33 +5563,96 @@
             });
         }
 
+        const buildAndValidateModalPayload = (options) => {
+            const forCloseOms = Boolean(options && options.forCloseOms);
+            const ticketVal = cleanVal(_currentContractorModalTicket);
+            const odmVal = cleanVal(_currentContractorModalOmsMeta.odm);
+            const estadoVal = cleanVal(inEstado ? inEstado.value : '').toUpperCase();
+            const tecnicoVal = cleanVal(inTecnico ? inTecnico.value : '').toUpperCase();
+            const codigoVal = cleanVal(document.getElementById('contractorSupInputCodigo')?.value);
+            const horaRestVal = fromDateTimeLocalInputValue(document.getElementById('contractorSupInputHoraRest')?.value);
+            const descargoVal = cleanVal(document.getElementById('contractorSupInputDescargo')?.value);
+
+            if (isTicketClosedForContractor(ticketVal)) {
+                if (feedback) {
+                    feedback.style.color = '#475569';
+                    feedback.textContent = '🔒 Este ticket ya está cerrado (EJECUTADO / C. CAMPO) y no se puede editar.';
+                    feedback.style.display = 'block';
+                }
+                return null;
+            }
+
+            if (!ticketVal || !estadoVal) {
+                if (feedback) {
+                    feedback.style.color = '#dc2626';
+                    feedback.textContent = '⚠️ Debes seleccionar un estado operativo válido.';
+                    feedback.style.display = 'block';
+                }
+                return null;
+            }
+
+            // Siempre incluir sed, suministro, intervalo y horaInicio desde OMS y refrescarlos en EJECUTADO / C. CAMPO
+            let meta = Object.assign({}, _currentContractorModalOmsMeta);
+            if (isClosureState(estadoVal) || !meta.sed || !meta.suministro || !meta.intervalo || !meta.horaInicio) {
+                const freshRec = findOmsRecordForTicket(ticketVal);
+                const existing = getContractorDataForTicket(ticketVal);
+                meta = extractOmsMeta(freshRec, existing ? existing.latest : null);
+            }
+
+            // Resolver teléfono e info (frente · skill) del técnico desde OperaLog si coincide
+            const matchedTurn = findTurnByJcName(tecnicoVal);
+            const existingDataForJc = getContractorDataForTicket(ticketVal);
+            const prevLatest = existingDataForJc ? existingDataForJc.latest : null;
+            let tecnicoTelVal = '';
+            let tecnicoInfoVal = '';
+            if (matchedTurn) {
+                const fmtTel = (typeof OperaLogService !== 'undefined' && typeof OperaLogService.formatPhoneForCopy === 'function')
+                    ? OperaLogService.formatPhoneForCopy(matchedTurn.celular).display
+                    : cleanVal(matchedTurn.celular);
+                tecnicoTelVal = fmtTel || cleanVal(matchedTurn.celular);
+                tecnicoInfoVal = [matchedTurn.frente, matchedTurn.skill].filter(Boolean).join(' · ');
+            } else if (prevLatest && cleanVal(prevLatest.tecnico).toUpperCase() === tecnicoVal) {
+                tecnicoTelVal = cleanVal(prevLatest.tecnicoTelefono);
+                tecnicoInfoVal = cleanVal(prevLatest.tecnicoInfo);
+            }
+
+            const payload = {
+                ticket: ticketVal,
+                odm: odmVal || meta.odm || '',
+                estado: estadoVal,
+                tecnico: tecnicoVal,
+                tecnicoTelefono: tecnicoTelVal,
+                tecnicoInfo: tecnicoInfoVal,
+                codigo: codigoVal,
+                horaRestauracion: horaRestVal,
+                descargo: descargoVal,
+                sed: meta.sed || '',
+                suministro: meta.suministro || '',
+                intervalo: meta.intervalo || '',
+                horaInicio: meta.horaInicio || ''
+            };
+
+            const validation = validateContractorClosureFields(payload, { requireAllFields: forCloseOms });
+            if (!validation.valid) {
+                if (feedback) {
+                    feedback.style.color = '#dc2626';
+                    feedback.textContent = `⚠️ ${validation.message}`;
+                    feedback.style.display = 'block';
+                }
+                focusFirstValidationError(validation);
+                return null;
+            }
+
+            return payload;
+        };
+
         if (form) {
             form.addEventListener('submit', async (e) => {
                 e.preventDefault();
-                const ticketVal = cleanVal(_currentContractorModalTicket);
-                const odmVal = cleanVal(_currentContractorModalOmsMeta.odm);
-                const estadoVal = cleanVal(inEstado ? inEstado.value : '').toUpperCase();
-                const tecnicoVal = cleanVal(inTecnico ? inTecnico.value : '').toUpperCase();
-                const codigoVal = cleanVal(document.getElementById('contractorSupInputCodigo')?.value);
-                const horaRestVal = fromDateTimeLocalInputValue(document.getElementById('contractorSupInputHoraRest')?.value);
-                const descargoVal = cleanVal(document.getElementById('contractorSupInputDescargo')?.value);
+                const payload = buildAndValidateModalPayload({ forCloseOms: false });
+                if (!payload) return;
 
-                if (!ticketVal || !estadoVal) {
-                    if (feedback) {
-                        feedback.style.color = '#dc2626';
-                        feedback.textContent = '⚠️ Debes seleccionar un estado operativo válido.';
-                        feedback.style.display = 'block';
-                    }
-                    return;
-                }
-
-                // Siempre incluir sed, suministro e intervalo desde OMS y refrescarlos en EJECUTADO / C. CAMPO
-                let meta = Object.assign({}, _currentContractorModalOmsMeta);
-                if (estadoVal === 'EJECUTADO' || estadoVal === 'C. CAMPO' || !meta.sed || !meta.suministro || !meta.intervalo) {
-                    const freshRec = findOmsRecordForTicket(ticketVal);
-                    const existing = getContractorDataForTicket(ticketVal);
-                    meta = extractOmsMeta(freshRec, existing ? existing.latest : null);
-                }
+                const ticketVal = payload.ticket;
 
                 if (btnSave) {
                     btnSave.disabled = true;
@@ -4932,37 +5664,7 @@
                     feedback.style.display = 'block';
                 }
 
-                // Resolver teléfono e info (frente · skill) del técnico desde OperaLog si coincide
-                const matchedTurn = findTurnByJcName(tecnicoVal);
-                const existingDataForJc = getContractorDataForTicket(ticketVal);
-                const prevLatest = existingDataForJc ? existingDataForJc.latest : null;
-                let tecnicoTelVal = '';
-                let tecnicoInfoVal = '';
-                if (matchedTurn) {
-                    const fmtTel = (typeof OperaLogService !== 'undefined' && typeof OperaLogService.formatPhoneForCopy === 'function')
-                        ? OperaLogService.formatPhoneForCopy(matchedTurn.celular).display
-                        : cleanVal(matchedTurn.celular);
-                    tecnicoTelVal = fmtTel || cleanVal(matchedTurn.celular);
-                    tecnicoInfoVal = [matchedTurn.frente, matchedTurn.skill].filter(Boolean).join(' · ');
-                } else if (prevLatest && cleanVal(prevLatest.tecnico).toUpperCase() === tecnicoVal) {
-                    tecnicoTelVal = cleanVal(prevLatest.tecnicoTelefono);
-                    tecnicoInfoVal = cleanVal(prevLatest.tecnicoInfo);
-                }
-
-                const savePromise = saveContractorLog({
-                    ticket: ticketVal,
-                    odm: odmVal || meta.odm || '',
-                    estado: estadoVal,
-                    tecnico: tecnicoVal,
-                    tecnicoTelefono: tecnicoTelVal,
-                    tecnicoInfo: tecnicoInfoVal,
-                    codigo: codigoVal,
-                    horaRestauracion: horaRestVal,
-                    descargo: descargoVal,
-                    sed: meta.sed || '',
-                    suministro: meta.suministro || '',
-                    intervalo: meta.intervalo || ''
-                });
+                const savePromise = saveContractorLog(payload);
 
                 // Cerrar inmediatamente tras el guardado optimista (igual que Supervisión PLUZ)
                 if (typeof window !== 'undefined' && typeof window.showAppNotification === 'function') {
@@ -4987,6 +5689,45 @@
                 });
             });
         }
+
+        const btnCloseOms = document.getElementById('btnCloseOmsContractor');
+        if (btnCloseOms) {
+            btnCloseOms.addEventListener('click', async () => {
+                const payload = buildAndValidateModalPayload({ forCloseOms: true });
+                if (!payload) return;
+
+                const ticketVal = payload.ticket;
+                const origText = btnCloseOms.textContent;
+                btnCloseOms.disabled = true;
+                btnCloseOms.textContent = '⏳ Enviando...';
+                if (feedback) {
+                    feedback.style.color = '#0284c7';
+                    feedback.textContent = 'Enviando a Cerrar OMS...';
+                    feedback.style.display = 'block';
+                }
+
+                const closePromise = closeOmsContractorLog(payload);
+
+                if (typeof window !== 'undefined' && typeof window.showAppNotification === 'function') {
+                    window.showAppNotification(`🔒 Ticket #${ticketVal} enviado a Cerrar OMS (sincronizando con Sheets...)`, 'success');
+                }
+                closeContractorSupModal();
+                btnCloseOms.disabled = false;
+                btnCloseOms.textContent = origText || '🔒 Cerrar OMS';
+
+                closePromise.then((result) => {
+                    if (!result || !result.success) {
+                        if (typeof window !== 'undefined' && typeof window.showAppNotification === 'function') {
+                            window.showAppNotification(`⚠️ No se pudo enviar ticket #${ticketVal} a Cerrar OMS: ${(result && result.message) || 'error'}`, 'warning');
+                        }
+                    }
+                }).catch((err) => {
+                    if (typeof window !== 'undefined' && typeof window.showAppNotification === 'function') {
+                        window.showAppNotification(`⚠️ Error de red al enviar ticket #${ticketVal} a Cerrar OMS: ${err && err.message ? err.message : 'desconocido'}`, 'warning');
+                    }
+                });
+            });
+        }
     }
 
     if (typeof document !== 'undefined') {
@@ -5007,6 +5748,17 @@
         loadContractorOperaLogTurns,
         getJcCandidates,
         saveContractorLog,
+        closeOmsContractorLog,
+        saveContractorBatchLog,
+        isClosureState,
+        isTicketClosedForContractor,
+        parseComparableDateTime,
+        validateContractorClosureFields,
+        getContractorStatusLabelForMap,
+        getContractorMapStatusCategory,
+        isContractorMapColorModeEnabled,
+        setContractorMapColorModeEnabled,
+        refreshMapContractorVisuals,
         renderContractorTableCellHtml,
         renderPluzContractorIndicatorHtml,
         renderPluzModalContractorCardHtml,
@@ -5018,6 +5770,3181 @@
 
 
 ;/* --- End: assets/js/services/contractorSupervisionService.js --- */
+
+/* --- Begin: assets/js/components/contractorMapBulkManager.js --- */
+/**
+ * Contractor Map Bulk Manager - Selección y asignación masiva en Mapa OMS para Contratistas
+ * Permite seleccionar múltiples tickets en el mapa (clic individual, recuadro o Shift+Arrastrar),
+ * actualizar la leyenda de estado contratista y guardar asignaciones masivas vía ContractorSupervisionService.
+ * UMD / Browser friendly.
+ */
+(function (root, factory) {
+    const api = factory(root);
+    if (typeof module === 'object' && module.exports) {
+        module.exports = api;
+        module.exports.default = api;
+    }
+    if (root) {
+        root.ContractorMapBulkManager = api;
+        if (typeof window !== 'undefined' && window !== root) {
+            window.ContractorMapBulkManager = api;
+        }
+    }
+}(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this), function (root) {
+    'use strict';
+
+    const DISPATCH_ONLY_STATES = new Set([
+        'PENDIENTE',
+        'EN CAMINO',
+        'EN EJECUCION',
+        'IMPEDIDO',
+        'DERIVADO'
+    ]);
+
+    let bulkSelectMode = false;
+    let boxSelectMode = false;
+    const selectedTickets = new Set();
+    const selectedDisplayMap = new Map();
+
+    let _domEventsInitialized = false;
+    let _boundMapInstance = null;
+    let _boxDragActive = false;
+    let _boxDragFromShift = false;
+    let _boxStartLatLng = null;
+    let _boxRect = null;
+    let _cachedTurns = [];
+
+    function cleanVal(raw) {
+        if (raw === null || raw === undefined || raw === '') return '';
+        const s = String(raw).trim();
+        return (/^n\/?a$/i.test(s) || s === '--' || s === 'null' || s === 'undefined') ? '' : s;
+    }
+
+    function normalizeKey(ticket) {
+        return String(ticket || '').trim().toLowerCase();
+    }
+
+    function normalizeNameForMatch(name) {
+        return String(name || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .toUpperCase();
+    }
+
+    function escapeHtmlSafe(val) {
+        if (typeof root !== 'undefined' && typeof root.escapeHtml === 'function') {
+            return root.escapeHtml(val);
+        }
+        if (typeof window !== 'undefined' && typeof window.escapeHtml === 'function') {
+            return window.escapeHtml(val);
+        }
+        return String(val || '').replace(/[&<>"']/g, (c) => ({
+            '&': '&amp;',
+            '<': '&lt;',
+            '>': '&gt;',
+            '"': '&quot;',
+            "'": '&#039;'
+        }[c]));
+    }
+
+    function getContractorService() {
+        if (typeof window !== 'undefined' && window.ContractorSupervisionService) {
+            return window.ContractorSupervisionService;
+        }
+        if (root && root.ContractorSupervisionService) {
+            return root.ContractorSupervisionService;
+        }
+        return null;
+    }
+
+    function getMarkerMap() {
+        if (typeof window !== 'undefined' && window.markerMap instanceof Map) {
+            return window.markerMap;
+        }
+        if (root && root.markerMap instanceof Map) {
+            return root.markerMap;
+        }
+        return null;
+    }
+
+    function getMarkersGroup() {
+        if (typeof window !== 'undefined' && window.markersGroup) {
+            return window.markersGroup;
+        }
+        if (root && root.markersGroup) {
+            return root.markersGroup;
+        }
+        return null;
+    }
+
+    function getLeafletMap() {
+        if (typeof window !== 'undefined' && window.leafletMap) {
+            return window.leafletMap;
+        }
+        if (root && root.leafletMap) {
+            return root.leafletMap;
+        }
+        return null;
+    }
+
+    function getTdOmsRecords() {
+        if (typeof window !== 'undefined' && Array.isArray(window.tdOmsRecords)) {
+            return window.tdOmsRecords;
+        }
+        if (root && Array.isArray(root.tdOmsRecords)) {
+            return root.tdOmsRecords;
+        }
+        return [];
+    }
+
+    function getOperaLogService() {
+        if (typeof window !== 'undefined' && window.OperaLogService) {
+            return window.OperaLogService;
+        }
+        if (root && root.OperaLogService) {
+            return root.OperaLogService;
+        }
+        return null;
+    }
+
+    function notifyUser(message, type) {
+        if (typeof window !== 'undefined' && typeof window.showAppNotification === 'function') {
+            window.showAppNotification(message, type || 'info');
+        } else if (root && typeof root.showAppNotification === 'function') {
+            root.showAppNotification(message, type || 'info');
+        }
+    }
+
+    function refreshMarkers(tickets) {
+        if (typeof window !== 'undefined') {
+            if (window.MarkersManager && typeof window.MarkersManager.refreshContractorMarkers === 'function') {
+                window.MarkersManager.refreshContractorMarkers(tickets);
+                return;
+            }
+            if (typeof window.refreshContractorMarkers === 'function') {
+                window.refreshContractorMarkers(tickets);
+                return;
+            }
+        }
+        if (root) {
+            if (root.MarkersManager && typeof root.MarkersManager.refreshContractorMarkers === 'function') {
+                root.MarkersManager.refreshContractorMarkers(tickets);
+                return;
+            }
+            if (typeof root.refreshContractorMarkers === 'function') {
+                root.refreshContractorMarkers(tickets);
+            }
+        }
+    }
+
+    function canEdit() {
+        const svc = getContractorService();
+        return Boolean(svc && typeof svc.canEditContractorSupervision === 'function' && svc.canEditContractorSupervision());
+    }
+
+    function extractTurnsArray(res) {
+        if (Array.isArray(res)) return res;
+        if (res && Array.isArray(res.rows)) return res.rows;
+        return [];
+    }
+
+    function getTurnJcName(turn) {
+        if (!turn || typeof turn !== 'object') return '';
+        return cleanVal(turn.nombres || turn.jc || turn.JC || turn.nombre || turn.Nombre || turn.jefeCuadrilla).toUpperCase();
+    }
+
+    function resolveDisplayTicket(key) {
+        const k = normalizeKey(key);
+        if (!k) return '';
+        if (selectedDisplayMap.has(k)) return selectedDisplayMap.get(k);
+        const mm = getMarkerMap();
+        if (mm && mm.has(k)) {
+            const entry = mm.get(k);
+            if (entry && entry.loc && entry.loc.ticket) return String(entry.loc.ticket).trim();
+        }
+        return String(key || '').trim();
+    }
+
+    function updateBulkBarUi() {
+        if (typeof document === 'undefined') return;
+        const bar = document.getElementById('contractorMapBulkBar');
+        const countEl = document.getElementById('contractorBulkCount');
+        const btnOpen = document.getElementById('btnOpenContractorBulkModal');
+        const btnClear = document.getElementById('btnContractorClearSelection');
+        const btnToggle = document.getElementById('btnToggleContractorBulkMap');
+        const btnBox = document.getElementById('btnContractorBoxSelect');
+
+        if (bar) {
+            bar.style.display = bulkSelectMode ? 'flex' : 'none';
+            if (bar.classList) bar.classList.toggle('is-active', bulkSelectMode);
+        }
+        if (countEl) {
+            countEl.textContent = String(selectedTickets.size);
+        }
+        if (btnOpen) {
+            btnOpen.disabled = selectedTickets.size === 0;
+        }
+        if (btnClear) {
+            btnClear.disabled = selectedTickets.size === 0;
+        }
+        if (btnToggle) {
+            if (btnToggle.classList) btnToggle.classList.toggle('active', bulkSelectMode);
+            btnToggle.setAttribute('aria-pressed', String(bulkSelectMode));
+        }
+        if (btnBox) {
+            if (btnBox.classList) btnBox.classList.toggle('active', boxSelectMode);
+            btnBox.setAttribute('aria-pressed', String(boxSelectMode));
+        }
+    }
+
+    function clearBoxDragVisual() {
+        const map = getLeafletMap();
+        if (_boxRect && map && typeof map.removeLayer === 'function') {
+            try { map.removeLayer(_boxRect); } catch (_) {}
+        }
+        _boxRect = null;
+        _boxDragActive = false;
+        _boxStartLatLng = null;
+        if (_boxDragFromShift) {
+            _boxDragFromShift = false;
+            if (!boxSelectMode && map && map.dragging && typeof map.dragging.enable === 'function') {
+                map.dragging.enable();
+            }
+        }
+    }
+
+    function bindMapBoxSelectEvents() {
+        const map = getLeafletMap();
+        if (!map || typeof map.on !== 'function' || _boundMapInstance === map) return;
+        _boundMapInstance = map;
+
+        const finishBoxSelection = () => {
+            if (!_boxDragActive) return;
+            const rect = _boxRect;
+            const wasFromShift = _boxDragFromShift;
+            let bounds = null;
+            if (rect && typeof rect.getBounds === 'function') {
+                bounds = rect.getBounds();
+            }
+            clearBoxDragVisual();
+            if (bounds) {
+                selectMarkersInBounds(bounds);
+            }
+            if (!wasFromShift && boxSelectMode) {
+                toggleBoxSelectMode(false);
+            }
+        };
+
+        map.on('mousedown', (e) => {
+            if (!bulkSelectMode) return;
+            const isShiftDrag = Boolean(e && e.originalEvent && e.originalEvent.shiftKey);
+            if (!boxSelectMode && !isShiftDrag) return;
+            if (!e || !e.latlng) return;
+
+            if (isShiftDrag && !boxSelectMode) {
+                _boxDragFromShift = true;
+                if (map.dragging && typeof map.dragging.disable === 'function') {
+                    map.dragging.disable();
+                }
+            }
+
+            _boxDragActive = true;
+            _boxStartLatLng = e.latlng;
+
+            if (_boxRect && typeof map.removeLayer === 'function') {
+                try { map.removeLayer(_boxRect); } catch (_) {}
+            }
+
+            if (typeof L !== 'undefined' && typeof L.rectangle === 'function') {
+                _boxRect = L.rectangle([_boxStartLatLng, _boxStartLatLng], {
+                    color: '#2563eb',
+                    weight: 2,
+                    dashArray: '5, 5',
+                    fillColor: '#3b82f6',
+                    fillOpacity: 0.16,
+                    interactive: false
+                }).addTo(map);
+            }
+        });
+
+        map.on('mousemove', (e) => {
+            if (!_boxDragActive || !_boxStartLatLng || !e || !e.latlng) return;
+            if (_boxRect && typeof _boxRect.setBounds === 'function' && typeof L !== 'undefined' && typeof L.latLngBounds === 'function') {
+                _boxRect.setBounds(L.latLngBounds(_boxStartLatLng, e.latlng));
+            }
+        });
+
+        map.on('mouseup', finishBoxSelection);
+
+        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+            window.addEventListener('mouseup', finishBoxSelection);
+        }
+    }
+
+    function isBulkSelectMode() {
+        return bulkSelectMode;
+    }
+
+    function toggleBulkSelectMode(force) {
+        const nextState = (typeof force === 'boolean') ? force : !bulkSelectMode;
+        if (nextState && !canEdit()) {
+            bulkSelectMode = false;
+            updateBulkBarUi();
+            return false;
+        }
+
+        if (!nextState) {
+            if (boxSelectMode) {
+                toggleBoxSelectMode(false);
+            } else {
+                clearBoxDragVisual();
+            }
+            bulkSelectMode = false;
+            clearSelection();
+            updateBulkBarUi();
+            return false;
+        }
+
+        bulkSelectMode = true;
+        bindMapBoxSelectEvents();
+        updateBulkBarUi();
+        return true;
+    }
+
+    function isBoxSelectMode() {
+        return boxSelectMode;
+    }
+
+    function toggleBoxSelectMode(force) {
+        const nextState = (typeof force === 'boolean') ? force : !boxSelectMode;
+        if (nextState && !canEdit()) {
+            boxSelectMode = false;
+            updateBulkBarUi();
+            return false;
+        }
+        if (nextState && !bulkSelectMode) {
+            bulkSelectMode = true;
+        }
+
+        boxSelectMode = nextState;
+        const map = getLeafletMap();
+        if (map) {
+            bindMapBoxSelectEvents();
+            const container = typeof map.getContainer === 'function' ? map.getContainer() : null;
+            if (container && container.classList) {
+                container.classList.toggle('map-box-select-active', boxSelectMode);
+            }
+            if (map.dragging) {
+                if (boxSelectMode && typeof map.dragging.disable === 'function') {
+                    map.dragging.disable();
+                } else if (!boxSelectMode && typeof map.dragging.enable === 'function') {
+                    map.dragging.enable();
+                }
+            }
+        }
+        if (!boxSelectMode) {
+            clearBoxDragVisual();
+        }
+        updateBulkBarUi();
+        return boxSelectMode;
+    }
+
+    function isTicketSelected(ticket) {
+        const key = normalizeKey(ticket);
+        if (!key) return false;
+        return selectedTickets.has(key);
+    }
+
+    function isTicketClosedLocked(ticket) {
+        const svc = getContractorService();
+        if (!svc) return false;
+        if (typeof svc.isTicketClosedForContractor === 'function') {
+            return Boolean(svc.isTicketClosedForContractor(ticket));
+        }
+        if (typeof svc.getContractorDataForTicket === 'function' && typeof svc.isClosureState === 'function') {
+            const data = svc.getContractorDataForTicket(ticket);
+            return Boolean(data && data.latest && svc.isClosureState(data.latest.estado));
+        }
+        return false;
+    }
+
+    function toggleTicketSelection(ticket) {
+        const key = normalizeKey(ticket);
+        if (!key) return false;
+        const display = String(ticket || '').trim();
+        if (isTicketClosedLocked(display)) {
+            if (selectedTickets.has(key)) {
+                selectedTickets.delete(key);
+                selectedDisplayMap.delete(key);
+                updateBulkBarUi();
+                refreshMarkers([display]);
+            }
+            notifyUser(`🔒 El ticket #${display} ya está cerrado (EJECUTADO / C. CAMPO) y no se puede editar.`, 'warning');
+            return false;
+        }
+        let selectedNow = false;
+        if (selectedTickets.has(key)) {
+            selectedTickets.delete(key);
+            selectedDisplayMap.delete(key);
+            selectedNow = false;
+        } else {
+            selectedTickets.add(key);
+            selectedDisplayMap.set(key, display);
+            selectedNow = true;
+        }
+        updateBulkBarUi();
+        refreshMarkers([display]);
+        return selectedNow;
+    }
+
+    function clearSelection() {
+        const previous = Array.from(selectedTickets).map((k) => resolveDisplayTicket(k));
+        selectedTickets.clear();
+        selectedDisplayMap.clear();
+        updateBulkBarUi();
+        if (previous.length > 0) {
+            refreshMarkers(previous);
+        }
+        return previous.length;
+    }
+
+    function getSelectedTickets() {
+        return Array.from(selectedTickets).map((k) => resolveDisplayTicket(k));
+    }
+
+    function boundsContainsPoint(bounds, lat, lon) {
+        if (!bounds || typeof bounds !== 'object') return false;
+        if (typeof bounds.contains === 'function') {
+            try {
+                return Boolean(bounds.contains([lat, lon]));
+            } catch (_) {
+                return false;
+            }
+        }
+        const south = Number(bounds.south);
+        const north = Number(bounds.north);
+        const west = Number(bounds.west);
+        const east = Number(bounds.east);
+        if (!Number.isFinite(south) || !Number.isFinite(north) || !Number.isFinite(west) || !Number.isFinite(east)) {
+            return false;
+        }
+        return lat >= south && lat <= north && lon >= west && lon <= east;
+    }
+
+    function selectMarkersInBounds(bounds, markerMapRef, markersGroupRef) {
+        const mm = markerMapRef || getMarkerMap();
+        const mg = (arguments.length >= 3) ? markersGroupRef : getMarkersGroup();
+        if (!mm || typeof mm.forEach !== 'function' || !bounds) return 0;
+
+        const matchedTickets = [];
+        mm.forEach((entry, key) => {
+            if (!entry || !entry.loc) return;
+            if (mg && typeof mg.hasLayer === 'function') {
+                if (!entry.marker || !mg.hasLayer(entry.marker)) return;
+            }
+            const lat = Number(entry.loc.lat);
+            const lon = Number(entry.loc.lon);
+            if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+            if (!boundsContainsPoint(bounds, lat, lon)) return;
+
+            const displayTicket = String(entry.loc.ticket || key || '').trim();
+            const normKey = normalizeKey(displayTicket);
+            if (!normKey) return;
+            if (isTicketClosedLocked(displayTicket)) return;
+            selectedTickets.add(normKey);
+            selectedDisplayMap.set(normKey, displayTicket);
+            matchedTickets.push(displayTicket);
+        });
+
+        if (matchedTickets.length > 0) {
+            updateBulkBarUi();
+            refreshMarkers(matchedTickets);
+        }
+        return matchedTickets.length;
+    }
+
+    function findMatchingTurn(tecnico, turnsList) {
+        const target = normalizeNameForMatch(tecnico);
+        if (!target || !Array.isArray(turnsList) || turnsList.length === 0) return null;
+        return turnsList.find((turn) => {
+            const jcName = getTurnJcName(turn);
+            return jcName && normalizeNameForMatch(jcName) === target;
+        }) || null;
+    }
+
+    function pickField(obj, keys) {
+        if (!obj || typeof obj !== 'object') return '';
+        for (let i = 0; i < keys.length; i++) {
+            const v = cleanVal(obj[keys[i]]);
+            if (v) return v;
+        }
+        return '';
+    }
+
+    function buildBatchEntriesFromSelection(options) {
+        const opts = options && typeof options === 'object' ? options : {};
+        let rawKeys;
+        if (Array.isArray(opts.selectedKeys)) {
+            rawKeys = opts.selectedKeys;
+        } else if (opts.selectedKeys instanceof Set) {
+            rawKeys = Array.from(opts.selectedKeys);
+        } else {
+            rawKeys = Array.from(selectedTickets);
+        }
+
+        const estadoVal = cleanVal(opts.estado).toUpperCase();
+        const tecnicoVal = cleanVal(opts.tecnico).toUpperCase();
+        const mm = opts.markerMapRef || getMarkerMap();
+        const tdRecords = Array.isArray(opts.tdOmsRecordsRef) ? opts.tdOmsRecordsRef : getTdOmsRecords();
+        const turnsList = Array.isArray(opts.turns) ? opts.turns : _cachedTurns;
+
+        const tdByKey = new Map();
+        if (Array.isArray(tdRecords)) {
+            for (let i = 0; i < tdRecords.length; i++) {
+                const rec = tdRecords[i];
+                if (!rec || typeof rec !== 'object') continue;
+                const recKey = normalizeKey(rec.ticket || rec.Ticket || rec.TICKET);
+                if (recKey && !tdByKey.has(recKey)) {
+                    tdByKey.set(recKey, rec);
+                }
+            }
+        }
+
+        let tecnicoTelefono = '';
+        let tecnicoInfo = '';
+        if (tecnicoVal) {
+            const matchedTurn = findMatchingTurn(tecnicoVal, turnsList);
+            if (matchedTurn) {
+                const rawPhone = cleanVal(matchedTurn.celular || matchedTurn.Celular || matchedTurn.telefono || matchedTurn.Telefono);
+                const operaSvc = getOperaLogService();
+                if (rawPhone && operaSvc && typeof operaSvc.formatPhoneForCopy === 'function') {
+                    const formatted = operaSvc.formatPhoneForCopy(rawPhone);
+                    tecnicoTelefono = (formatted && formatted.display) ? formatted.display : rawPhone;
+                } else {
+                    tecnicoTelefono = rawPhone;
+                }
+                const frente = cleanVal(matchedTurn.frente || matchedTurn.Frente).toUpperCase();
+                const skill = cleanVal(matchedTurn.skill || matchedTurn.Skill).toUpperCase();
+                tecnicoInfo = [frente, skill].filter(Boolean).join(' · ');
+            }
+        }
+
+        const seen = new Set();
+        const entries = [];
+
+        for (let i = 0; i < rawKeys.length; i++) {
+            const rawKey = rawKeys[i];
+            const k = normalizeKey(rawKey);
+            if (!k || seen.has(k)) continue;
+            seen.add(k);
+
+            const mmEntry = (mm && typeof mm.get === 'function') ? mm.get(k) : null;
+            const loc = (mmEntry && mmEntry.loc) ? mmEntry.loc : null;
+            const tdRec = tdByKey.get(k) || null;
+
+            const ticketVal = cleanVal(
+                (loc && loc.ticket) ||
+                (tdRec && (tdRec.ticket || tdRec.Ticket)) ||
+                selectedDisplayMap.get(k) ||
+                rawKey
+            );
+            if (!ticketVal) continue;
+
+            const odm = pickField(loc, ['odm', 'ODM']) || pickField(tdRec, ['odm', 'ODM']);
+            const sed = pickField(loc, ['sed', 'SED', 'Sed']) || pickField(tdRec, ['sed', 'SED', 'Sed']);
+            const suministro = pickField(loc, ['suministro', 'Suministro', 'SUMINISTRO']) || pickField(tdRec, ['suministro', 'Suministro', 'SUMINISTRO']);
+            const intervalo = pickField(loc, ['intervalo', 'Intervalo', 'INTERVALO']) || pickField(tdRec, ['intervalo', 'Intervalo', 'INTERVALO']);
+
+            entries.push({
+                ticket: ticketVal,
+                odm,
+                sed,
+                suministro,
+                intervalo,
+                estado: estadoVal,
+                tecnico: tecnicoVal,
+                tecnicoTelefono,
+                tecnicoInfo
+            });
+        }
+
+        return entries;
+    }
+
+    function isClosureStateBlocked(estadoVal) {
+        const norm = cleanVal(estadoVal).toUpperCase().replace(/\s+/g, ' ');
+        if (norm === 'C. CAMPO' || norm === 'C.CAMPO' || norm === 'EJECUTADO') {
+            return true;
+        }
+        const svc = getContractorService();
+        if (svc && typeof svc.isClosureState === 'function' && svc.isClosureState(norm)) {
+            return true;
+        }
+        return false;
+    }
+
+    function detectAlreadyAssignedConflicts(ticketKeys, targetTecnico, contractorRecordsMapRef) {
+        let keysList = [];
+        if (Array.isArray(ticketKeys)) {
+            keysList = ticketKeys;
+        } else if (ticketKeys instanceof Set) {
+            keysList = Array.from(ticketKeys);
+        }
+        if (keysList.length === 0) return [];
+
+        const targetNorm = normalizeNameForMatch(targetTecnico);
+        const svc = getContractorService();
+        const useMapRef = Boolean(contractorRecordsMapRef && typeof contractorRecordsMapRef.get === 'function');
+        const seen = new Set();
+        const conflicts = [];
+
+        for (let i = 0; i < keysList.length; i++) {
+            const rawTicket = keysList[i];
+            const normKey = normalizeKey(rawTicket);
+            if (!normKey || seen.has(normKey)) continue;
+            seen.add(normKey);
+
+            const displayTicket = resolveDisplayTicket(rawTicket) || String(rawTicket || '').trim();
+            let latest = null;
+
+            if (useMapRef) {
+                const rec = contractorRecordsMapRef.get(normKey)
+                    || contractorRecordsMapRef.get(displayTicket)
+                    || contractorRecordsMapRef.get(String(rawTicket || '').trim())
+                    || null;
+                latest = rec ? (rec.latest || rec) : null;
+            } else if (svc && typeof svc.getContractorDataForTicket === 'function') {
+                const data = svc.getContractorDataForTicket(displayTicket);
+                latest = data && data.latest ? data.latest : null;
+            }
+
+            if (latest && cleanVal(latest.tecnico)) {
+                const currentJc = cleanVal(latest.tecnico);
+                if (!targetNorm || normalizeNameForMatch(currentJc) !== targetNorm) {
+                    conflicts.push({
+                        ticket: displayTicket,
+                        key: normKey,
+                        currentTecnico: currentJc,
+                        currentEstado: cleanVal(latest.estado) || 'PENDIENTE'
+                    });
+                }
+            }
+        }
+
+        return conflicts;
+    }
+
+    function showReassignConflictModal({ conflicts, targetTecnico, onSkipAssigned, onReassignAll, onCancel } = {}) {
+        if (typeof document === 'undefined') return false;
+        const overlay = document.getElementById('contractorBulkConflictOverlay');
+        if (!overlay) return false;
+
+        const summaryEl = document.getElementById('contractorBulkConflictSummary');
+        const listEl = document.getElementById('contractorBulkConflictList');
+        const btnSkip = document.getElementById('btnConflictSkipAssigned');
+        const btnReassign = document.getElementById('btnConflictReassignAll');
+        const btnCancel = document.getElementById('btnConflictCancel');
+
+        const safeConflicts = Array.isArray(conflicts) ? conflicts : [];
+        const targetLabel = cleanVal(targetTecnico).toUpperCase();
+
+        if (summaryEl) {
+            summaryEl.textContent = targetLabel
+                ? `${safeConflicts.length} ticket(s) ya tienen un Técnico (JC) asignado diferente a ${targetLabel}. ¿Qué deseas hacer?`
+                : `${safeConflicts.length} ticket(s) ya tienen un Técnico (JC) asignado. ¿Qué deseas hacer?`;
+        }
+
+        if (listEl) {
+            listEl.innerHTML = safeConflicts.map((c) => {
+                const safeTicket = escapeHtmlSafe(c.ticket);
+                const safeJc = escapeHtmlSafe(c.currentTecnico);
+                const safeEst = escapeHtmlSafe(c.currentEstado || 'PENDIENTE');
+                return `<div class="contractor-conflict-row"><span class="contractor-conflict-ticket">#${safeTicket}</span><span class="contractor-conflict-jc">👷 ${safeJc}</span><span class="contractor-conflict-estado">${safeEst}</span></div>`;
+            }).join('');
+        }
+
+        const hideModal = () => {
+            overlay.style.display = 'none';
+            overlay.onclick = null;
+            if (btnSkip) btnSkip.onclick = null;
+            if (btnReassign) btnReassign.onclick = null;
+            if (btnCancel) btnCancel.onclick = null;
+        };
+
+        if (btnSkip) {
+            btnSkip.onclick = () => {
+                hideModal();
+                if (typeof onSkipAssigned === 'function') onSkipAssigned();
+            };
+        }
+        if (btnReassign) {
+            btnReassign.onclick = () => {
+                hideModal();
+                if (typeof onReassignAll === 'function') onReassignAll();
+            };
+        }
+        if (btnCancel) {
+            btnCancel.onclick = () => {
+                hideModal();
+                if (typeof onCancel === 'function') onCancel();
+            };
+        }
+        overlay.onclick = (e) => {
+            if (e.target === overlay) {
+                hideModal();
+                if (typeof onCancel === 'function') onCancel();
+            }
+        };
+
+        overlay.style.display = 'flex';
+        return true;
+    }
+
+    function updateModalEstadoChips(estadoVal) {
+        if (typeof document === 'undefined') return;
+        const container = document.getElementById('contractorBulkEstadoChips');
+        if (!container) return;
+        const norm = cleanVal(estadoVal).toUpperCase();
+        container.querySelectorAll('[data-val]').forEach((btn) => {
+            const val = cleanVal(btn.getAttribute('data-val')).toUpperCase();
+            if (btn.classList) btn.classList.toggle('active', Boolean(norm) && val === norm);
+        });
+    }
+
+    function renderModalTicketChips() {
+        if (typeof document === 'undefined') return;
+        const countEl = document.getElementById('contractorBulkModalCount');
+        const chipsEl = document.getElementById('contractorBulkTicketChips');
+        const tickets = getSelectedTickets();
+
+        if (countEl) {
+            countEl.textContent = String(tickets.length);
+        }
+        if (chipsEl) {
+            chipsEl.innerHTML = tickets.map((t) => {
+                const safe = escapeHtmlSafe(t);
+                return `<span class="contractor-bulk-chip" data-ticket="${safe}"><span>#${safe}</span><button type="button" class="contractor-bulk-chip__remove" data-remove-ticket="${safe}" title="Quitar ticket" aria-label="Quitar ticket ${safe}">×</button></span>`;
+            }).join('');
+        }
+    }
+
+    function hideBulkJcDropdown() {
+        if (typeof document === 'undefined') return;
+        const dd = document.getElementById('contractorBulkJcDropdown');
+        if (dd) {
+            dd.hidden = true;
+            dd.style.display = 'none';
+        }
+    }
+
+    function renderBulkJcDropdown(query) {
+        if (typeof document === 'undefined') return;
+        const dd = document.getElementById('contractorBulkJcDropdown');
+        if (!dd) return;
+        const svc = getContractorService();
+        const candidates = (svc && typeof svc.getJcCandidates === 'function') ? svc.getJcCandidates(query || '') : [];
+        if (!Array.isArray(candidates) || candidates.length === 0) {
+            dd.innerHTML = '<div class="sup-jc-empty">Sin coincidencias en OperaLog. Puedes escribir el JC manualmente.</div>';
+            dd.hidden = false;
+            dd.style.display = 'block';
+            return;
+        }
+
+        const assignedCompany = (typeof sessionStorage !== 'undefined')
+            ? cleanVal(sessionStorage.getItem('oms_assigned_contractor')).toUpperCase()
+            : '';
+        const groupLabel = assignedCompany && assignedCompany !== '*'
+            ? `En turno — ${escapeHtmlSafe(assignedCompany)}`
+            : 'En turno BT';
+        const formatPhone = (rawPhone) => {
+            if (typeof OperaLogService !== 'undefined' && typeof OperaLogService.formatPhoneForCopy === 'function') {
+                return OperaLogService.formatPhoneForCopy(rawPhone).display;
+            }
+            return cleanVal(rawPhone);
+        };
+
+        dd.innerHTML = `<div class="sup-jc-group-title">${groupLabel} (${candidates.length})</div>` + candidates.map((item) => {
+            const jc = getTurnJcName(item);
+            const frente = cleanVal(item.frente);
+            const skill = cleanVal(item.skill);
+            const phoneDisplay = formatPhone(item.celular);
+            return `
+                <button type="button" class="sup-jc-option" role="option" data-jc="${escapeHtmlSafe(jc)}">
+                    <div class="sup-jc-option-top">
+                        <span class="sup-jc-option-name">${escapeHtmlSafe(jc)}</span>
+                    </div>
+                    <div class="sup-jc-option-meta">
+                        ${frente ? `<span class="sup-jc-badge sup-jc-badge-frente">${escapeHtmlSafe(frente)}</span>` : ''}
+                        ${skill ? `<span class="sup-jc-badge sup-jc-badge-skill">${escapeHtmlSafe(skill)}</span>` : ''}
+                        ${phoneDisplay ? `<span class="sup-jc-phone-val">📞 ${escapeHtmlSafe(phoneDisplay)}</span>` : ''}
+                    </div>
+                </button>
+            `;
+        }).join('');
+        dd.hidden = false;
+        dd.style.display = 'block';
+    }
+
+    function openBulkAssignModal() {
+        if (selectedTickets.size === 0) {
+            notifyUser('⚠️ Selecciona al menos un ticket en el mapa para asignar en lote.', 'warning');
+            return false;
+        }
+        if (typeof document === 'undefined') return false;
+
+        const overlay = document.getElementById('contractorMapBulkModalOverlay');
+        const inEstado = document.getElementById('contractorBulkInputEstado');
+        const inTecnico = document.getElementById('contractorBulkInputTecnico');
+        const feedback = document.getElementById('contractorBulkFeedback');
+
+        renderModalTicketChips();
+
+        if (inEstado) {
+            inEstado.value = 'PENDIENTE';
+        }
+        updateModalEstadoChips('PENDIENTE');
+
+        if (inTecnico) {
+            inTecnico.value = '';
+        }
+        if (feedback) {
+            feedback.textContent = '';
+            feedback.style.display = 'none';
+        }
+        hideBulkJcDropdown();
+
+        const svc = getContractorService();
+        if (svc && typeof svc.loadContractorOperaLogTurns === 'function') {
+            Promise.resolve(svc.loadContractorOperaLogTurns(false))
+                .then((res) => {
+                    const rows = extractTurnsArray(res);
+                    if (rows.length > 0) _cachedTurns = rows;
+                })
+                .catch(() => {});
+        }
+
+        if (overlay) {
+            overlay.style.display = 'flex';
+        }
+        return true;
+    }
+
+    function closeBulkAssignModal() {
+        hideBulkJcDropdown();
+        if (typeof document !== 'undefined') {
+            const overlay = document.getElementById('contractorMapBulkModalOverlay');
+            if (overlay) overlay.style.display = 'none';
+        }
+    }
+
+    function refreshContractorLegendCounts(markerMapRef, markersGroupRef) {
+        const counts = {
+            sinTomar: 0,
+            pendiente: 0,
+            encurso: 0,
+            alerta: 0,
+            cerrado: 0
+        };
+
+        const mm = markerMapRef || getMarkerMap();
+        const mg = (arguments.length >= 2) ? markersGroupRef : getMarkersGroup();
+        const svc = getContractorService();
+
+        if (mm && typeof mm.forEach === 'function') {
+            mm.forEach((entry, key) => {
+                if (!entry) return;
+                if (mg && typeof mg.hasLayer === 'function') {
+                    if (!entry.marker || !mg.hasLayer(entry.marker)) return;
+                }
+                const ticket = (entry.loc && entry.loc.ticket) ? entry.loc.ticket : key;
+                const data = (svc && typeof svc.getContractorDataForTicket === 'function')
+                    ? svc.getContractorDataForTicket(ticket)
+                    : null;
+                const estado = data && data.latest ? data.latest.estado : '';
+                const category = (svc && typeof svc.getContractorMapStatusCategory === 'function')
+                    ? svc.getContractorMapStatusCategory(estado)
+                    : '';
+
+                if (category === 'pendiente' || category === 'encurso' || category === 'alerta' || category === 'cerrado') {
+                    counts[category]++;
+                } else {
+                    counts.sinTomar++;
+                }
+            });
+        }
+
+        if (typeof document !== 'undefined') {
+            const mapIds = [
+                ['contrLegendSinTomar', counts.sinTomar],
+                ['contrLegendPendiente', counts.pendiente],
+                ['contrLegendEnCurso', counts.encurso],
+                ['contrLegendAlerta', counts.alerta],
+                ['contrLegendCerrado', counts.cerrado]
+            ];
+            mapIds.forEach(([id, value]) => {
+                const el = document.getElementById(id);
+                if (el) el.textContent = String(value);
+            });
+        }
+
+        return counts;
+    }
+
+    function syncContractorMapToolbarVisibility() {
+        const editable = canEdit();
+        if (typeof document !== 'undefined') {
+            const btnToggle = document.getElementById('btnToggleContractorBulkMap');
+            const legendSection = document.getElementById('contractorMapLegendSection');
+            const chkColor = document.getElementById('chkContractorColorMode');
+            const estadoContrFilter = document.getElementById('mapMultiEstadoContratista');
+
+            if (btnToggle) {
+                btnToggle.style.display = editable ? '' : 'none';
+            }
+            if (legendSection) {
+                legendSection.style.display = editable ? '' : 'none';
+            }
+            if (estadoContrFilter) {
+                estadoContrFilter.style.display = editable ? '' : 'none';
+            }
+            if (chkColor) {
+                const svc = getContractorService();
+                chkColor.checked = Boolean(
+                    svc &&
+                    typeof svc.isContractorMapColorModeEnabled === 'function' &&
+                    svc.isContractorMapColorModeEnabled()
+                );
+            }
+        }
+        if (!editable && bulkSelectMode) {
+            toggleBulkSelectMode(false);
+        }
+        return editable;
+    }
+
+    function initContractorMapBulkEvents() {
+        if (_domEventsInitialized || typeof document === 'undefined') return;
+        _domEventsInitialized = true;
+
+        const btnToggle = document.getElementById('btnToggleContractorBulkMap');
+        const chkColor = document.getElementById('chkContractorColorMode');
+        const btnBox = document.getElementById('btnContractorBoxSelect');
+        const btnClear = document.getElementById('btnContractorClearSelection');
+        const btnOpenModal = document.getElementById('btnOpenContractorBulkModal');
+        const btnCloseMode = document.getElementById('btnCloseContractorBulkMode');
+
+        const overlay = document.getElementById('contractorMapBulkModalOverlay');
+        const btnCloseModal = document.getElementById('btnCloseContractorBulkModal');
+        const ticketChips = document.getElementById('contractorBulkTicketChips');
+        const estadoChips = document.getElementById('contractorBulkEstadoChips');
+        const inEstado = document.getElementById('contractorBulkInputEstado');
+        const inTecnico = document.getElementById('contractorBulkInputTecnico');
+        const btnRefreshJc = document.getElementById('btnRefreshContractorBulkJc');
+        const ddJc = document.getElementById('contractorBulkJcDropdown');
+        const form = document.getElementById('contractorBulkForm');
+        const btnSave = document.getElementById('btnSaveContractorBulk');
+        const feedback = document.getElementById('contractorBulkFeedback');
+
+        if (btnToggle) {
+            btnToggle.addEventListener('click', () => toggleBulkSelectMode());
+        }
+        if (chkColor) {
+            chkColor.addEventListener('change', () => {
+                const svc = getContractorService();
+                if (svc && typeof svc.setContractorMapColorModeEnabled === 'function') {
+                    svc.setContractorMapColorModeEnabled(Boolean(chkColor.checked));
+                }
+            });
+        }
+        if (btnBox) {
+            btnBox.addEventListener('click', () => toggleBoxSelectMode());
+        }
+        if (btnClear) {
+            btnClear.addEventListener('click', () => clearSelection());
+        }
+        if (btnOpenModal) {
+            btnOpenModal.addEventListener('click', () => openBulkAssignModal());
+        }
+        if (btnCloseMode) {
+            btnCloseMode.addEventListener('click', () => toggleBulkSelectMode(false));
+        }
+        if (btnCloseModal) {
+            btnCloseModal.addEventListener('click', () => closeBulkAssignModal());
+        }
+        if (overlay) {
+            overlay.addEventListener('click', (e) => {
+                if (e.target === overlay) closeBulkAssignModal();
+            });
+        }
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key !== 'Escape') return;
+            const conflictOverlay = document.getElementById('contractorBulkConflictOverlay');
+            if (conflictOverlay && conflictOverlay.style.display && conflictOverlay.style.display !== 'none') {
+                const btnCancel = document.getElementById('btnConflictCancel');
+                if (btnCancel && typeof btnCancel.click === 'function') {
+                    btnCancel.click();
+                } else {
+                    conflictOverlay.style.display = 'none';
+                }
+                return;
+            }
+            if (overlay && overlay.style.display && overlay.style.display !== 'none') {
+                closeBulkAssignModal();
+            } else if (boxSelectMode) {
+                toggleBoxSelectMode(false);
+            } else if (bulkSelectMode) {
+                toggleBulkSelectMode(false);
+            }
+        });
+
+        if (ticketChips) {
+            ticketChips.addEventListener('click', (e) => {
+                const removeBtn = e.target && e.target.closest ? e.target.closest('[data-remove-ticket]') : null;
+                if (!removeBtn) return;
+                const ticket = removeBtn.getAttribute('data-remove-ticket');
+                if (!ticket) return;
+                toggleTicketSelection(ticket);
+                if (selectedTickets.size === 0) {
+                    closeBulkAssignModal();
+                } else {
+                    renderModalTicketChips();
+                }
+            });
+        }
+
+        if (estadoChips && inEstado) {
+            estadoChips.addEventListener('click', (e) => {
+                const chipBtn = e.target && e.target.closest ? e.target.closest('[data-val]') : null;
+                if (!chipBtn) return;
+                const val = cleanVal(chipBtn.getAttribute('data-val')).toUpperCase();
+                inEstado.value = val;
+                updateModalEstadoChips(val);
+            });
+            inEstado.addEventListener('input', () => {
+                updateModalEstadoChips(inEstado.value);
+            });
+        }
+
+        if (inTecnico && ddJc) {
+            inTecnico.addEventListener('focus', () => {
+                const svc = getContractorService();
+                const current = (svc && typeof svc.getJcCandidates === 'function') ? svc.getJcCandidates(inTecnico.value) : [];
+                if (current.length > 0) {
+                    renderBulkJcDropdown(inTecnico.value);
+                } else if (svc && typeof svc.loadContractorOperaLogTurns === 'function') {
+                    Promise.resolve(svc.loadContractorOperaLogTurns(false)).then((res) => {
+                        const rows = extractTurnsArray(res);
+                        if (rows.length > 0) _cachedTurns = rows;
+                        if (document.activeElement === inTecnico) {
+                            renderBulkJcDropdown(inTecnico.value);
+                        }
+                    }).catch(() => {});
+                }
+            });
+            inTecnico.addEventListener('input', () => {
+                renderBulkJcDropdown(inTecnico.value);
+            });
+            ddJc.addEventListener('mousedown', (e) => {
+                const opt = e.target && e.target.closest ? e.target.closest('.sup-jc-option') : null;
+                if (!opt) return;
+                e.preventDefault();
+                inTecnico.value = opt.getAttribute('data-jc') || '';
+                hideBulkJcDropdown();
+            });
+            document.addEventListener('click', (e) => {
+                if (!inTecnico.contains(e.target) && !ddJc.contains(e.target)) {
+                    hideBulkJcDropdown();
+                }
+            });
+        }
+
+        if (btnRefreshJc) {
+            btnRefreshJc.addEventListener('click', async () => {
+                const svc = getContractorService();
+                if (!svc || typeof svc.loadContractorOperaLogTurns !== 'function') return;
+                btnRefreshJc.disabled = true;
+                const origText = btnRefreshJc.textContent;
+                btnRefreshJc.textContent = '⏳';
+                try {
+                    const res = await svc.loadContractorOperaLogTurns(true);
+                    const rows = extractTurnsArray(res);
+                    if (rows.length > 0) _cachedTurns = rows;
+                    if (inTecnico) renderBulkJcDropdown(inTecnico.value);
+                } finally {
+                    btnRefreshJc.disabled = false;
+                    btnRefreshJc.textContent = origText;
+                }
+            });
+        }
+
+        if (form) {
+            form.addEventListener('submit', (e) => {
+                e.preventDefault();
+                const svc = getContractorService();
+                if (!svc || typeof svc.saveContractorBatchLog !== 'function') {
+                    if (feedback) {
+                        feedback.style.color = '#dc2626';
+                        feedback.textContent = '⚠️ Servicio de supervisión contratista no disponible.';
+                        feedback.style.display = 'block';
+                    }
+                    return;
+                }
+
+                const estadoVal = cleanVal(inEstado ? inEstado.value : '').toUpperCase();
+                const tecnicoVal = cleanVal(inTecnico ? inTecnico.value : '').toUpperCase();
+
+                if (selectedTickets.size === 0 || !estadoVal) {
+                    if (feedback) {
+                        feedback.style.color = '#dc2626';
+                        feedback.textContent = '⚠️ Debes tener al menos un ticket seleccionado y un estado válido.';
+                        feedback.style.display = 'block';
+                    }
+                    return;
+                }
+
+                if (isClosureStateBlocked(estadoVal)) {
+                    if (feedback) {
+                        feedback.style.color = '#dc2626';
+                        feedback.textContent = 'Los estados C. CAMPO y EJECUTADO requieren código, hora de restauración y descargo individual; regístralos desde el pop-up o la tabla.';
+                        feedback.style.display = 'block';
+                    }
+                    return;
+                }
+
+                const turnsForLookup = _cachedTurns.length > 0
+                    ? _cachedTurns
+                    : (typeof svc.getJcCandidates === 'function' ? svc.getJcCandidates('') : []);
+
+                const selectedKeysArr = Array.from(selectedTickets);
+                const entries = buildBatchEntriesFromSelection({
+                    selectedKeys: selectedKeysArr,
+                    estado: estadoVal,
+                    tecnico: tecnicoVal,
+                    turns: turnsForLookup
+                });
+
+                if (entries.length === 0) {
+                    if (feedback) {
+                        feedback.style.color = '#dc2626';
+                        feedback.textContent = '⚠️ No se encontraron tickets válidos para actualizar.';
+                        feedback.style.display = 'block';
+                    }
+                    return;
+                }
+
+                const executeBatchSave = (entriesToSave) => {
+                    if (btnSave) btnSave.disabled = true;
+
+                    const savePromise = Promise.resolve(svc.saveContractorBatchLog(entriesToSave));
+                    const count = entriesToSave.length;
+
+                    clearSelection();
+                    closeBulkAssignModal();
+                    notifyUser(`✅ ${count} ticket(s) actualizados a ${estadoVal} (sincronizando con Sheets...)`, 'success');
+
+                    if (btnSave) btnSave.disabled = false;
+
+                    savePromise.then((result) => {
+                        if (!result || !result.success) {
+                            notifyUser(`⚠️ No se pudo sincronizar el lote con Google Sheets: ${(result && result.message) || 'error'}`, 'warning');
+                        }
+                    }).catch((err) => {
+                        notifyUser(`⚠️ Error de red al sincronizar lote: ${(err && err.message) || 'desconocido'}`, 'warning');
+                    });
+                };
+
+                const conflicts = detectAlreadyAssignedConflicts(selectedKeysArr, tecnicoVal);
+                if (conflicts.length > 0) {
+                    const conflictKeys = new Set(conflicts.map((c) => c.key));
+                    const shown = showReassignConflictModal({
+                        conflicts,
+                        targetTecnico: tecnicoVal,
+                        onSkipAssigned: () => {
+                            const remaining = entries.filter((entry) => !conflictKeys.has(normalizeKey(entry.ticket)));
+                            if (remaining.length === 0) {
+                                notifyUser('Todos los tickets seleccionados ya tenían JC asignado. No se realizaron cambios.', 'info');
+                                return;
+                            }
+                            executeBatchSave(remaining);
+                        },
+                        onReassignAll: () => {
+                            executeBatchSave(entries);
+                        },
+                        onCancel: () => {}
+                    });
+                    if (shown) return;
+                }
+
+                executeBatchSave(entries);
+            });
+        }
+
+        syncContractorMapToolbarVisibility();
+        updateBulkBarUi();
+    }
+
+    if (typeof document !== 'undefined') {
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', () => initContractorMapBulkEvents());
+        } else {
+            initContractorMapBulkEvents();
+        }
+    }
+
+    return {
+        DISPATCH_ONLY_STATES,
+        isBulkSelectMode,
+        toggleBulkSelectMode,
+        isBoxSelectMode,
+        toggleBoxSelectMode,
+        isTicketSelected,
+        toggleTicketSelection,
+        clearSelection,
+        getSelectedTickets,
+        selectMarkersInBounds,
+        buildBatchEntriesFromSelection,
+        detectAlreadyAssignedConflicts,
+        showReassignConflictModal,
+        openBulkAssignModal,
+        closeBulkAssignModal,
+        refreshContractorLegendCounts,
+        syncContractorMapToolbarVisibility,
+        initContractorMapBulkEvents
+    };
+}));
+
+
+;/* --- End: assets/js/components/contractorMapBulkManager.js --- */
+
+/* --- Begin: assets/js/components/contractorExcelBulkManager.js --- */
+/**
+ * Contractor Excel Bulk Manager - Carga masiva desde Excel (Ticket + JC) para Contratistas
+ * Permite pegar filas copiadas de Excel (Ticket\tJC), cruzar contra OperaLog y registros OMS,
+ * detectar conflictos de reasignación y guardar en lote vía ContractorSupervisionService.
+ * UMD / Browser friendly.
+ */
+(function (root, factory) {
+    const api = factory(root);
+    if (typeof module === 'object' && module.exports) {
+        module.exports = api;
+        module.exports.default = api;
+    }
+    if (root) {
+        root.ContractorExcelBulkManager = api;
+        root.openContractorExcelBulkModal = api.openContractorExcelBulkModal;
+        root.closeContractorExcelBulkModal = api.closeContractorExcelBulkModal;
+        root.syncExcelBulkButtonsVisibility = api.syncExcelBulkButtonsVisibility;
+        root.initContractorExcelBulkEvents = api.initContractorExcelBulkEvents;
+        if (typeof window !== 'undefined' && window !== root) {
+            window.ContractorExcelBulkManager = api;
+            window.openContractorExcelBulkModal = api.openContractorExcelBulkModal;
+            window.closeContractorExcelBulkModal = api.closeContractorExcelBulkModal;
+            window.syncExcelBulkButtonsVisibility = api.syncExcelBulkButtonsVisibility;
+            window.initContractorExcelBulkEvents = api.initContractorExcelBulkEvents;
+        }
+    }
+}(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this), function (root) {
+    'use strict';
+
+    const DISPATCH_ONLY_STATES = Object.freeze([
+        'PENDIENTE',
+        'EN CAMINO',
+        'EN EJECUCION',
+        'IMPEDIDO',
+        'DERIVADO'
+    ]);
+
+    const HEADER_TOKEN_REGEX = /^(ticket|incidencia|aviso|nro|n°)$/i;
+
+    let _domEventsInitialized = false;
+    let _selectedEstado = 'PENDIENTE';
+    let _cachedTurns = [];
+    let _isSaving = false;
+
+    function cleanVal(raw) {
+        if (raw === null || raw === undefined || raw === '') return '';
+        const s = String(raw).trim();
+        return (/^n\/?a$/i.test(s) || s === '--' || s === 'null' || s === 'undefined') ? '' : s;
+    }
+
+    function stripQuotesAndNormalizeSpaces(raw) {
+        if (raw === null || raw === undefined) return '';
+        return String(raw)
+            .trim()
+            .replace(/^["']+|["']+$/g, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    function normalizeKey(ticket) {
+        return String(ticket || '').trim().toLowerCase();
+    }
+
+    function normalizeNameForMatch(name) {
+        return String(name || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .toUpperCase();
+    }
+
+    function escapeHtmlSafe(val) {
+        if (typeof root !== 'undefined' && typeof root.escapeHtml === 'function') {
+            return root.escapeHtml(val);
+        }
+        if (typeof window !== 'undefined' && typeof window.escapeHtml === 'function') {
+            return window.escapeHtml(val);
+        }
+        return String(val || '').replace(/[&<>"']/g, (c) => ({
+            '&': '&amp;',
+            '<': '&lt;',
+            '>': '&gt;',
+            '"': '&quot;',
+            "'": '&#039;'
+        }[c]));
+    }
+
+    function getContractorService() {
+        if (typeof window !== 'undefined' && window.ContractorSupervisionService) {
+            return window.ContractorSupervisionService;
+        }
+        if (root && root.ContractorSupervisionService) {
+            return root.ContractorSupervisionService;
+        }
+        return null;
+    }
+
+    function getMapBulkManager() {
+        if (typeof window !== 'undefined' && window.ContractorMapBulkManager) {
+            return window.ContractorMapBulkManager;
+        }
+        if (root && root.ContractorMapBulkManager) {
+            return root.ContractorMapBulkManager;
+        }
+        return null;
+    }
+
+    function getOperaLogService() {
+        if (typeof window !== 'undefined' && window.OperaLogService) {
+            return window.OperaLogService;
+        }
+        if (root && root.OperaLogService) {
+            return root.OperaLogService;
+        }
+        return null;
+    }
+
+    function getTdOmsRecords() {
+        if (typeof window !== 'undefined' && Array.isArray(window.tdOmsRecords)) {
+            return window.tdOmsRecords;
+        }
+        if (root && Array.isArray(root.tdOmsRecords)) {
+            return root.tdOmsRecords;
+        }
+        return [];
+    }
+
+    function getMapLocations() {
+        if (typeof window !== 'undefined') {
+            if (Array.isArray(window.mapLocations)) return window.mapLocations;
+            if (window.markerMap instanceof Map) return window.markerMap;
+        }
+        if (root) {
+            if (Array.isArray(root.mapLocations)) return root.mapLocations;
+            if (root.markerMap instanceof Map) return root.markerMap;
+        }
+        return [];
+    }
+
+    function notifyUser(message, type) {
+        if (typeof window !== 'undefined' && typeof window.showAppNotification === 'function') {
+            window.showAppNotification(message, type || 'info');
+        } else if (root && typeof root.showAppNotification === 'function') {
+            root.showAppNotification(message, type || 'info');
+        }
+    }
+
+    function canEdit() {
+        const svc = getContractorService();
+        if (svc && typeof svc.canEditContractorSupervision === 'function') {
+            return Boolean(svc.canEditContractorSupervision());
+        }
+        return false;
+    }
+
+    function extractTurnsArray(rawTurns) {
+        if (Array.isArray(rawTurns)) return rawTurns;
+        if (rawTurns && Array.isArray(rawTurns.rows)) return rawTurns.rows;
+        return [];
+    }
+
+    function getTurnJcName(turn) {
+        if (!turn || typeof turn !== 'object') return '';
+        return cleanVal(
+            turn.nombres ||
+            turn.Nombres ||
+            turn.jc ||
+            turn.JC ||
+            turn.nombre ||
+            turn.Nombre ||
+            turn.jefeCuadrilla
+        ).toUpperCase();
+    }
+
+    function formatTurnPhone(rawPhone) {
+        const cleaned = cleanVal(rawPhone);
+        if (!cleaned) return '';
+        const operaSvc = getOperaLogService();
+        if (operaSvc && typeof operaSvc.formatPhoneForCopy === 'function') {
+            const formatted = operaSvc.formatPhoneForCopy(cleaned);
+            if (formatted && formatted.display) return formatted.display;
+        }
+        return cleaned;
+    }
+
+    function pickField(obj, keys) {
+        if (!obj || typeof obj !== 'object') return '';
+        for (let i = 0; i < keys.length; i++) {
+            const v = cleanVal(obj[keys[i]]);
+            if (v) return v;
+        }
+        return '';
+    }
+
+    /**
+     * Parsea líneas pegadas desde Excel / texto plano en pares { ticket, jc }.
+     * Soporta tabulación (\t), punto y coma (;), pipe (|), 2+ espacios o espacio simple tras código de ticket.
+     * Ignora líneas vacías y encabezados, y deduplica por ticket en minúsculas (última ocurrencia gana).
+     */
+    function parseContractorExcelLines(rawText) {
+        if (typeof rawText !== 'string' || !rawText.trim()) return [];
+
+        const lines = rawText.split(/\r?\n/);
+        const dedupMap = new Map();
+
+        for (let i = 0; i < lines.length; i++) {
+            const rawLine = lines[i].trim();
+            if (!rawLine) continue;
+
+            let rawTicket = '';
+            let rawJc = '';
+
+            if (/[\t;|]/.test(rawLine)) {
+                const parts = rawLine.split(/[\t;|]+/);
+                rawTicket = parts[0] || '';
+                rawJc = parts.length > 1 ? parts[1] : '';
+            } else if (/\s{2,}/.test(rawLine)) {
+                const parts = rawLine.split(/\s{2,}/);
+                rawTicket = parts[0] || '';
+                rawJc = parts.length > 1 ? parts.slice(1).join(' ') : '';
+            } else {
+                const singleSpaceMatch = rawLine.match(/^(\S+)\s+(.+)$/);
+                if (singleSpaceMatch) {
+                    const candidateTicket = stripQuotesAndNormalizeSpaces(singleSpaceMatch[1]);
+                    const candidateRest = singleSpaceMatch[2];
+                    const cleanHeaderCandidate = candidateTicket.replace(/[:.]+$/, '');
+                    if (HEADER_TOKEN_REGEX.test(cleanHeaderCandidate) || /\d/.test(candidateTicket)) {
+                        rawTicket = candidateTicket;
+                        rawJc = candidateRest;
+                    } else {
+                        rawTicket = rawLine;
+                        rawJc = '';
+                    }
+                } else {
+                    rawTicket = rawLine;
+                    rawJc = '';
+                }
+            }
+
+            const ticket = stripQuotesAndNormalizeSpaces(rawTicket);
+            if (!ticket) continue;
+
+            const headerToken = ticket.replace(/[:.]+$/, '');
+            if (HEADER_TOKEN_REGEX.test(headerToken)) continue;
+
+            const jcClean = cleanVal(stripQuotesAndNormalizeSpaces(rawJc)).toUpperCase();
+            const key = normalizeKey(ticket);
+            if (!key) continue;
+
+            dedupMap.set(key, {
+                ticket,
+                jc: jcClean
+            });
+        }
+
+        return Array.from(dedupMap.values());
+    }
+
+    /**
+     * Cruza cada ítem { ticket, jc } contra los turnos de OperaLog.
+     * 1) Coincidencia exacta sin acentos.
+     * 2) Coincidencia donde todos los tokens del JC ingresado están contenidos en el nombre del turno.
+     */
+    function resolveExcelItemsWithOperaLog(items, turns) {
+        if (!Array.isArray(items) || items.length === 0) return [];
+        const turnsList = turns !== undefined ? extractTurnsArray(turns) : _cachedTurns;
+
+        const preparedTurns = turnsList
+            .map((turn) => {
+                const jcName = getTurnJcName(turn);
+                if (!jcName) return null;
+                const normName = normalizeNameForMatch(jcName);
+                const tokens = normName.split(' ').filter(Boolean);
+                return { turn, jcName, normName, tokens };
+            })
+            .filter(Boolean);
+
+        return items.map((item) => {
+            const ticket = cleanVal(item && item.ticket);
+            const jcInput = cleanVal(item && (item.jc !== undefined ? item.jc : item.jcInput)).toUpperCase();
+            const normInput = normalizeNameForMatch(jcInput);
+
+            let matched = null;
+            if (normInput && preparedTurns.length > 0) {
+                // 1. Exact normalized match
+                matched = preparedTurns.find((entry) => entry.normName === normInput) || null;
+
+                // 2. All-tokens-included match
+                if (!matched) {
+                    const inputTokens = normInput.split(' ').filter(Boolean);
+                    if (inputTokens.length > 0) {
+                        const candidates = preparedTurns.filter((entry) =>
+                            inputTokens.every((tok) => entry.tokens.includes(tok))
+                        );
+                        if (candidates.length > 0) {
+                            candidates.sort((a, b) => {
+                                const aStarts = a.normName.startsWith(normInput) ? 0 : 1;
+                                const bStarts = b.normName.startsWith(normInput) ? 0 : 1;
+                                if (aStarts !== bStarts) return aStarts - bStarts;
+                                return a.normName.length - b.normName.length;
+                            });
+                            matched = candidates[0];
+                        }
+                    }
+                }
+            }
+
+            if (matched) {
+                const rawPhone = matched.turn.celular || matched.turn.Celular || matched.turn.telefono || matched.turn.Telefono;
+                const tecnicoTelefono = formatTurnPhone(rawPhone);
+                const frente = cleanVal(matched.turn.frente || matched.turn.Frente).toUpperCase();
+                const skill = cleanVal(matched.turn.skill || matched.turn.Skill).toUpperCase();
+                const tecnicoInfo = [frente, skill].filter(Boolean).join(' · ');
+
+                return {
+                    ticket,
+                    jcInput,
+                    resolvedJc: matched.jcName,
+                    tecnicoTelefono,
+                    tecnicoInfo,
+                    matchedOperaLog: true
+                };
+            }
+
+            return {
+                ticket,
+                jcInput,
+                resolvedJc: jcInput,
+                tecnicoTelefono: '',
+                tecnicoInfo: '',
+                matchedOperaLog: false
+            };
+        });
+    }
+
+    function lookupContractorRecord(ticket, key, contractorRecordsMapRef) {
+        if (contractorRecordsMapRef) {
+            if (typeof contractorRecordsMapRef.get === 'function') {
+                return contractorRecordsMapRef.get(key) || contractorRecordsMapRef.get(ticket) || null;
+            }
+            if (typeof contractorRecordsMapRef === 'object') {
+                return contractorRecordsMapRef[key] || contractorRecordsMapRef[ticket] || null;
+            }
+        }
+        const svc = getContractorService();
+        if (svc && typeof svc.getContractorDataForTicket === 'function') {
+            return svc.getContractorDataForTicket(ticket);
+        }
+        return null;
+    }
+
+    /**
+     * Detecta tickets que ya tienen un técnico asignado distinto al nuevo JC (o cuando el nuevo JC está vacío).
+     */
+    function detectExcelAssignedConflicts(items, contractorRecordsMapRef) {
+        if (!Array.isArray(items) || items.length === 0) return [];
+        const conflicts = [];
+
+        for (let i = 0; i < items.length; i++) {
+            const item = items[i];
+            if (!item) continue;
+            const ticket = cleanVal(item.ticket);
+            const key = normalizeKey(ticket);
+            if (!key) continue;
+
+            const existing = lookupContractorRecord(ticket, key, contractorRecordsMapRef);
+            const latest = (existing && existing.latest) ? existing.latest : existing;
+            const currentTecnico = cleanVal(latest && latest.tecnico).toUpperCase();
+            if (!currentTecnico) continue;
+
+            const currentEstado = cleanVal(latest && latest.estado).toUpperCase();
+            const newTecnico = cleanVal(item.resolvedJc || item.jc || item.jcInput).toUpperCase();
+
+            if (!newTecnico || normalizeNameForMatch(currentTecnico) !== normalizeNameForMatch(newTecnico)) {
+                conflicts.push({
+                    ticket,
+                    key,
+                    currentTecnico,
+                    currentEstado,
+                    newTecnico
+                });
+            }
+        }
+
+        return conflicts;
+    }
+
+    function buildRecordIndex(source) {
+        const index = new Map();
+        if (!source) return index;
+
+        if (source instanceof Map) {
+            source.forEach((val, k) => {
+                if (!val) return;
+                const rec = (val && val.loc) ? val.loc : val;
+                const recKey = normalizeKey((rec && (rec.ticket || rec.Ticket || rec.TICKET)) || k);
+                if (recKey && !index.has(recKey)) {
+                    index.set(recKey, rec);
+                }
+            });
+            return index;
+        }
+
+        if (Array.isArray(source)) {
+            for (let i = 0; i < source.length; i++) {
+                const rec = source[i];
+                if (!rec || typeof rec !== 'object') continue;
+                const recKey = normalizeKey(rec.ticket || rec.Ticket || rec.TICKET);
+                if (recKey && !index.has(recKey)) {
+                    index.set(recKey, rec);
+                }
+            }
+        }
+
+        return index;
+    }
+
+    /**
+     * Construye el array de entradas para ContractorSupervisionService.saveContractorBatchLog.
+     * Rechaza estados fuera de DISPATCH_ONLY_STATES (nunca permite C. CAMPO ni EJECUTADO).
+     */
+    function buildExcelBatchEntries(options) {
+        const opts = options && typeof options === 'object' ? options : {};
+        const items = Array.isArray(opts.items) ? opts.items : [];
+        const estadoVal = cleanVal(opts.estado).toUpperCase();
+
+        if (!DISPATCH_ONLY_STATES.includes(estadoVal)) {
+            throw new Error(
+                `Estado "${estadoVal || '(vacío)'}" no permitido en carga masiva. Solo se permiten estados de despacho: ${DISPATCH_ONLY_STATES.join(', ')}.`
+            );
+        }
+
+        const tdIndex = buildRecordIndex(opts.tdOmsRecordsRef !== undefined ? opts.tdOmsRecordsRef : getTdOmsRecords());
+        const locIndex = buildRecordIndex(opts.mapLocationsRef !== undefined ? opts.mapLocationsRef : getMapLocations());
+
+        const entries = [];
+        for (let i = 0; i < items.length; i++) {
+            const item = items[i];
+            if (!item) continue;
+            const ticket = cleanVal(item.ticket);
+            const key = normalizeKey(ticket);
+            if (!key) continue;
+
+            const tdRec = tdIndex.get(key) || null;
+            const locRec = locIndex.get(key) || null;
+
+            const odm = pickField(tdRec, ['odm', 'ODM']) || pickField(locRec, ['odm', 'ODM']);
+            const sed = pickField(tdRec, ['sed', 'SED', 'Sed']) || pickField(locRec, ['sed', 'SED', 'Sed']);
+            const suministro = pickField(tdRec, ['suministro', 'Suministro', 'SUMINISTRO']) || pickField(locRec, ['suministro', 'Suministro', 'SUMINISTRO']);
+            const intervalo = pickField(tdRec, ['intervalo', 'Intervalo', 'INTERVALO']) || pickField(locRec, ['intervalo', 'Intervalo', 'INTERVALO']);
+
+            entries.push({
+                ticket,
+                odm,
+                sed,
+                suministro,
+                intervalo,
+                estado: estadoVal,
+                tecnico: cleanVal(item.resolvedJc || item.jc || item.jcInput).toUpperCase(),
+                tecnicoTelefono: cleanVal(item.tecnicoTelefono),
+                tecnicoInfo: cleanVal(item.tecnicoInfo),
+                codigo: '',
+                horaRestauracion: '',
+                descargo: ''
+            });
+        }
+
+        return entries;
+    }
+
+    // -------------------------------------------------------------------------
+    // UI / Modal Controller
+    // -------------------------------------------------------------------------
+
+    function setAlertMessage(message, type) {
+        if (typeof document === 'undefined') return;
+        const alertEl = document.getElementById('contractorExcelBulkAlert');
+        if (!alertEl) return;
+        if (!message) {
+            alertEl.textContent = '';
+            alertEl.style.display = 'none';
+            alertEl.className = 'bulk-alert-box';
+            return;
+        }
+        alertEl.textContent = message;
+        alertEl.style.display = 'block';
+        alertEl.className = `bulk-alert-box bulk-alert-${type || 'error'}`;
+    }
+
+    function updateEstadoChipsUi(estado) {
+        const normalized = cleanVal(estado).toUpperCase();
+        if (DISPATCH_ONLY_STATES.includes(normalized)) {
+            _selectedEstado = normalized;
+        }
+        if (typeof document === 'undefined') return;
+        const container = document.getElementById('contractorExcelEstadoChips');
+        if (!container) return;
+        const chips = container.querySelectorAll('[data-val], [data-estado]');
+        chips.forEach((chip) => {
+            const val = cleanVal(chip.getAttribute('data-val') || chip.getAttribute('data-estado')).toUpperCase();
+            const isActive = val === _selectedEstado;
+            chip.classList.toggle('active', isActive);
+            chip.setAttribute('aria-pressed', String(isActive));
+        });
+    }
+
+    function updateContractorExcelPreview() {
+        if (typeof document === 'undefined') {
+            return { parsed: [], resolved: [], conflicts: [], matchedCount: 0 };
+        }
+
+        const inputEl = document.getElementById('contractorExcelTicketsInput');
+        const detectionCountEl = document.getElementById('contractorExcelDetectionCount');
+        const matchedCountEl = document.getElementById('contractorExcelMatchedCount');
+        const previewContainer = document.getElementById('contractorExcelBulkPreviewContainer');
+        const previewSummary = document.getElementById('contractorExcelBulkPreviewSummary');
+        const previewList = document.getElementById('contractorExcelBulkPreviewList');
+
+        const rawText = inputEl ? inputEl.value : '';
+        const parsed = parseContractorExcelLines(rawText);
+        const resolved = resolveExcelItemsWithOperaLog(parsed, _cachedTurns);
+        const conflicts = detectExcelAssignedConflicts(resolved);
+        const conflictByKey = new Map(conflicts.map((c) => [c.key, c]));
+
+        const tdIndex = buildRecordIndex(getTdOmsRecords());
+        const locIndex = buildRecordIndex(getMapLocations());
+
+        let matchedCount = 0;
+        for (let i = 0; i < resolved.length; i++) {
+            const k = normalizeKey(resolved[i].ticket);
+            if (tdIndex.has(k) || locIndex.has(k)) {
+                matchedCount++;
+            }
+        }
+
+        if (detectionCountEl) {
+            detectionCountEl.textContent = String(resolved.length);
+        }
+        if (matchedCountEl) {
+            matchedCountEl.textContent = String(matchedCount);
+        }
+
+        if (previewContainer && previewList) {
+            if (resolved.length === 0) {
+                previewContainer.style.display = 'none';
+                previewList.innerHTML = '';
+                if (previewSummary) previewSummary.textContent = '';
+            } else {
+                previewContainer.style.display = 'block';
+                const operaMatchedCount = resolved.filter((r) => r.matchedOperaLog).length;
+                if (previewSummary) {
+                    const parts = [
+                        `${resolved.length} ticket(s)`,
+                        `${matchedCount} en OMS`,
+                        `${operaMatchedCount} JC en OperaLog`
+                    ];
+                    if (conflicts.length > 0) {
+                        parts.push(`⚠️ ${conflicts.length} ya asignado(s)`);
+                    }
+                    previewSummary.textContent = parts.join(' · ');
+                }
+
+                previewList.innerHTML = resolved.map((item) => {
+                    const key = normalizeKey(item.ticket);
+                    const conflict = conflictByKey.get(key);
+                    const isClosed = isTicketClosedLocked(item.ticket);
+                    const inOms = tdIndex.has(key) || locIndex.has(key);
+                    const jcDisplay = item.resolvedJc || 'Sin JC';
+
+                    const badges = [];
+                    if (isClosed) {
+                        badges.push('<span class="excel-bulk-badge excel-bulk-badge-conflict">🔒 Cerrado (no editable)</span>');
+                    }
+                    if (item.matchedOperaLog) {
+                        badges.push('<span class="excel-bulk-badge excel-bulk-badge-operalog">✅ OperaLog</span>');
+                    }
+                    if (!isClosed && conflict) {
+                        badges.push(`<span class="excel-bulk-badge excel-bulk-badge-conflict">⚠️ Ya asignado: ${escapeHtmlSafe(conflict.currentTecnico)}</span>`);
+                    }
+                    if (!inOms) {
+                        badges.push('<span class="excel-bulk-badge excel-bulk-badge-no-oms">Sin cruce OMS</span>');
+                    }
+
+                    return `
+                        <div class="excel-bulk-preview-row">
+                            <span class="excel-bulk-preview-ticket">${escapeHtmlSafe(item.ticket)}</span>
+                            <span class="excel-bulk-preview-jc">${escapeHtmlSafe(jcDisplay)}</span>
+                            <span class="excel-bulk-preview-badges">${badges.join(' ')}</span>
+                        </div>
+                    `;
+                }).join('');
+            }
+        }
+
+        return { parsed, resolved, conflicts, matchedCount };
+    }
+
+    function openContractorExcelBulkModal() {
+        if (!canEdit()) {
+            notifyUser('⚠️ No tienes permisos para registrar carga masiva de contratista.', 'warning');
+            return false;
+        }
+        if (typeof document === 'undefined') return false;
+
+        const overlay = document.getElementById('contractorExcelBulkModalOverlay');
+        const inputEl = document.getElementById('contractorExcelTicketsInput');
+        const btnSave = document.getElementById('btnSaveContractorExcelBulk');
+
+        _selectedEstado = 'PENDIENTE';
+        updateEstadoChipsUi(_selectedEstado);
+        setAlertMessage('');
+
+        if (inputEl) {
+            inputEl.value = '';
+        }
+        if (btnSave) {
+            btnSave.disabled = false;
+        }
+
+        updateContractorExcelPreview();
+
+        const svc = getContractorService();
+        if (svc && typeof svc.loadContractorOperaLogTurns === 'function') {
+            Promise.resolve(svc.loadContractorOperaLogTurns(false))
+                .then((res) => {
+                    const rows = extractTurnsArray(res);
+                    if (rows.length > 0) {
+                        _cachedTurns = rows;
+                        updateContractorExcelPreview();
+                    }
+                })
+                .catch(() => {});
+        }
+
+        if (overlay) {
+            overlay.style.display = 'flex';
+        }
+        if (inputEl && typeof inputEl.focus === 'function') {
+            setTimeout(() => inputEl.focus(), 30);
+        }
+        return true;
+    }
+
+    function closeContractorExcelBulkModal() {
+        if (typeof document === 'undefined') return;
+        const overlay = document.getElementById('contractorExcelBulkModalOverlay');
+        if (overlay) {
+            overlay.style.display = 'none';
+        }
+        setAlertMessage('');
+    }
+
+    async function executeBatchSave(itemsToSave, estadoVal) {
+        const svc = getContractorService();
+        if (!svc || typeof svc.saveContractorBatchLog !== 'function') {
+            setAlertMessage('Servicio de supervisión de contratista no disponible.', 'error');
+            return { success: false };
+        }
+
+        let entries;
+        try {
+            entries = buildExcelBatchEntries({
+                items: itemsToSave,
+                estado: estadoVal
+            });
+        } catch (err) {
+            setAlertMessage((err && err.message) || 'Estado no válido para carga masiva.', 'error');
+            return { success: false };
+        }
+
+        if (entries.length === 0) {
+            setAlertMessage('No hay tickets válidos para guardar.', 'error');
+            return { success: false };
+        }
+
+        const btnSave = typeof document !== 'undefined' ? document.getElementById('btnSaveContractorExcelBulk') : null;
+        const origLabel = btnSave ? btnSave.textContent : '';
+        _isSaving = true;
+        if (btnSave) {
+            btnSave.disabled = true;
+            btnSave.textContent = `Guardando (${entries.length})...`;
+        }
+        setAlertMessage('');
+
+        try {
+            const result = await svc.saveContractorBatchLog(entries);
+            if (!result || !result.success) {
+                setAlertMessage((result && result.message) || 'Error al guardar la carga masiva.', 'error');
+                return result || { success: false };
+            }
+
+            closeContractorExcelBulkModal();
+            const count = result.count || entries.length;
+            const syncMsg = result.syncedToSheets === false ? ' (guardado local, pendiente sincronización)' : '';
+            notifyUser(`✅ ${count} ticket(s) actualizados a ${estadoVal}${syncMsg}.`, 'success');
+            return result;
+        } catch (err) {
+            setAlertMessage((err && err.message) || 'Error inesperado al guardar la carga masiva.', 'error');
+            return { success: false };
+        } finally {
+            _isSaving = false;
+            if (btnSave) {
+                btnSave.disabled = false;
+                if (origLabel) btnSave.textContent = origLabel;
+            }
+        }
+    }
+
+    function isTicketClosedLocked(ticket) {
+        const svc = getContractorService();
+        if (!svc) return false;
+        if (typeof svc.isTicketClosedForContractor === 'function') {
+            return Boolean(svc.isTicketClosedForContractor(ticket));
+        }
+        if (typeof svc.getContractorDataForTicket === 'function' && typeof svc.isClosureState === 'function') {
+            const data = svc.getContractorDataForTicket(ticket);
+            return Boolean(data && data.latest && svc.isClosureState(data.latest.estado));
+        }
+        return false;
+    }
+
+    async function handleSaveContractorExcelBulk() {
+        if (_isSaving) return;
+        setAlertMessage('');
+
+        if (!DISPATCH_ONLY_STATES.includes(_selectedEstado)) {
+            setAlertMessage('Selecciona un estado de despacho válido (PENDIENTE, EN CAMINO, EN EJECUCION, IMPEDIDO o DERIVADO).', 'error');
+            return;
+        }
+
+        const { resolved } = updateContractorExcelPreview();
+        if (!resolved || resolved.length === 0) {
+            setAlertMessage('Pega al menos un ticket válido antes de guardar.', 'error');
+            return;
+        }
+
+        const closedItems = resolved.filter((item) => isTicketClosedLocked(item.ticket));
+        const editableItems = resolved.filter((item) => !isTicketClosedLocked(item.ticket));
+        if (editableItems.length === 0) {
+            setAlertMessage('🔒 Todos los tickets pegados ya están cerrados (EJECUTADO / C. CAMPO) y no se pueden editar.', 'error');
+            return;
+        }
+        if (closedItems.length > 0) {
+            notifyUser(`🔒 Se omitieron ${closedItems.length} ticket(s) cerrados (EJECUTADO / C. CAMPO).`, 'warning');
+        }
+
+        const conflicts = detectExcelAssignedConflicts(editableItems);
+        const mapBulkMgr = getMapBulkManager();
+        if (conflicts.length > 0 && mapBulkMgr && typeof mapBulkMgr.showReassignConflictModal === 'function') {
+            const uniqueNewJcs = Array.from(new Set(
+                conflicts.map((c) => c.newTecnico).filter(Boolean)
+            ));
+            const targetTecnicoLabel = uniqueNewJcs.length === 1
+                ? uniqueNewJcs[0]
+                : (uniqueNewJcs.length > 1 ? `${uniqueNewJcs.length} JCs del Excel` : 'Sin JC');
+
+            const conflictKeys = new Set(conflicts.map((c) => c.key));
+            mapBulkMgr.showReassignConflictModal({
+                conflicts,
+                targetTecnico: targetTecnicoLabel,
+                onSkipAssigned: () => {
+                    const remaining = editableItems.filter((item) => !conflictKeys.has(normalizeKey(item.ticket)));
+                    if (remaining.length === 0) {
+                        notifyUser('ℹ️ Todos los tickets editables ya tenían técnico asignado. No se realizaron cambios.', 'info');
+                        return;
+                    }
+                    executeBatchSave(remaining, _selectedEstado);
+                },
+                onReassignAll: () => {
+                    executeBatchSave(editableItems, _selectedEstado);
+                },
+                onCancel: () => {}
+            });
+            return;
+        }
+
+        await executeBatchSave(editableItems, _selectedEstado);
+    }
+
+    function syncExcelBulkButtonsVisibility() {
+        const editable = canEdit();
+        if (typeof document !== 'undefined') {
+            const btnTdOms = document.getElementById('btnOpenBulkContractorTdOms');
+            const btnTab = document.getElementById('btnOpenBulkContractorTab');
+            if (btnTdOms) btnTdOms.style.display = editable ? '' : 'none';
+            if (btnTab) btnTab.style.display = editable ? '' : 'none';
+        }
+        return editable;
+    }
+
+    function initContractorExcelBulkEvents() {
+        if (_domEventsInitialized || typeof document === 'undefined') return;
+        _domEventsInitialized = true;
+
+        const btnOpenTdOms = document.getElementById('btnOpenBulkContractorTdOms');
+        const btnOpenTab = document.getElementById('btnOpenBulkContractorTab');
+        const overlay = document.getElementById('contractorExcelBulkModalOverlay');
+        const btnClose = document.getElementById('btnCloseContractorExcelBulk');
+        const btnCancel = document.getElementById('btnCancelContractorExcelBulk');
+        const estadoChips = document.getElementById('contractorExcelEstadoChips');
+        const ticketsInput = document.getElementById('contractorExcelTicketsInput');
+        const btnSave = document.getElementById('btnSaveContractorExcelBulk');
+
+        if (btnOpenTdOms) {
+            btnOpenTdOms.addEventListener('click', () => openContractorExcelBulkModal());
+        }
+        if (btnOpenTab) {
+            btnOpenTab.addEventListener('click', () => openContractorExcelBulkModal());
+        }
+        if (btnClose) {
+            btnClose.addEventListener('click', () => closeContractorExcelBulkModal());
+        }
+        if (btnCancel) {
+            btnCancel.addEventListener('click', () => closeContractorExcelBulkModal());
+        }
+        if (overlay) {
+            overlay.addEventListener('click', (e) => {
+                if (e.target === overlay) closeContractorExcelBulkModal();
+            });
+        }
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key !== 'Escape') return;
+            if (overlay && overlay.style.display && overlay.style.display !== 'none') {
+                closeContractorExcelBulkModal();
+            }
+        });
+
+        if (estadoChips) {
+            estadoChips.addEventListener('click', (e) => {
+                const chip = e.target && e.target.closest ? e.target.closest('[data-val], [data-estado]') : null;
+                if (!chip) return;
+                const val = cleanVal(chip.getAttribute('data-val') || chip.getAttribute('data-estado')).toUpperCase();
+                if (DISPATCH_ONLY_STATES.includes(val)) {
+                    updateEstadoChipsUi(val);
+                    setAlertMessage('');
+                }
+            });
+        }
+
+        if (ticketsInput) {
+            ticketsInput.addEventListener('input', () => {
+                updateContractorExcelPreview();
+            });
+        }
+
+        if (btnSave) {
+            btnSave.addEventListener('click', () => {
+                handleSaveContractorExcelBulk();
+            });
+        }
+
+        syncExcelBulkButtonsVisibility();
+    }
+
+    if (typeof document !== 'undefined') {
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initContractorExcelBulkEvents);
+        } else {
+            initContractorExcelBulkEvents();
+        }
+    }
+
+    return {
+        DISPATCH_ONLY_STATES,
+        parseContractorExcelLines,
+        resolveExcelItemsWithOperaLog,
+        detectExcelAssignedConflicts,
+        buildExcelBatchEntries,
+        openContractorExcelBulkModal,
+        closeContractorExcelBulkModal,
+        updateContractorExcelPreview,
+        syncExcelBulkButtonsVisibility,
+        initContractorExcelBulkEvents
+    };
+}));
+
+
+;/* --- End: assets/js/components/contractorExcelBulkManager.js --- */
+
+/* --- Begin: assets/js/components/contractorChartsManager.js --- */
+/**
+ * Contractor Charts Manager - 4 Gráficos Operativos Interactivos para la Vista Contratista
+ * Pure SVG + Semantic HTML (cero librerías externas), agregaciones O(n) y cross-filtering.
+ * UMD / Browser friendly (exporta `window.ContractorChartsManager`).
+ */
+(function (root, factory) {
+    const api = factory(root);
+    if (typeof module === 'object' && module.exports) {
+        module.exports = api;
+        module.exports.default = api;
+    }
+    if (root) {
+        root.ContractorChartsManager = api;
+        if (typeof window !== 'undefined' && window !== root) {
+            window.ContractorChartsManager = api;
+        }
+    }
+}(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this), function (root) {
+    'use strict';
+
+    const SIN_TECNICO_KEY = '__SIN_TECNICO__';
+    const SIN_TECNICO_LABEL = 'Sin técnico';
+    const COLLAPSE_STORAGE_KEY = 'oms_contractor_charts_collapsed';
+
+    const STATE_PALETTE = Object.freeze({
+        sinTomar: '#f97316',
+        pendiente: '#22c55e',
+        enCurso: '#2563eb',
+        alerta: '#9333ea',
+        cerrado: '#64748b'
+    });
+
+    const STATE_META = Object.freeze([
+        { key: 'sinTomar', label: 'Sin tomar', color: STATE_PALETTE.sinTomar, filterEstado: 'SIN_TOMAR' },
+        { key: 'pendiente', label: 'Pendiente', color: STATE_PALETTE.pendiente, filterEstado: 'PENDIENTE' },
+        { key: 'enCurso', label: 'En curso', color: STATE_PALETTE.enCurso, filterEstado: 'EN_CURSO' },
+        { key: 'alerta', label: 'Alerta', color: STATE_PALETTE.alerta, filterEstado: 'ALERTA' },
+        { key: 'cerrado', label: 'Cerrado', color: STATE_PALETTE.cerrado, filterEstado: 'CERRADO' }
+    ]);
+
+    const WORKLOAD_SEGMENTS = Object.freeze([
+        { key: 'pendiente', label: 'Pendiente', color: STATE_PALETTE.pendiente, filterEstado: 'PENDIENTE' },
+        { key: 'enCurso', label: 'En curso', color: STATE_PALETTE.enCurso, filterEstado: 'EN_CURSO' },
+        { key: 'alerta', label: 'Alerta', color: STATE_PALETTE.alerta, filterEstado: 'ALERTA' },
+        { key: 'cerrado', label: 'Cerrado', color: STATE_PALETTE.cerrado, filterEstado: 'CERRADO' }
+    ]);
+
+    const _gridStateMap = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+    let _tooltipEl = null;
+    let _tooltipHideTimer = null;
+    let _tooltipWasVisible = false;
+    let _collapseBoundBtn = null;
+
+    function cleanVal(raw) {
+        if (raw === null || raw === undefined || raw === '') return '';
+        const s = String(raw).trim();
+        return (/^n\/?a$/i.test(s) || s === '--' || s === 'null' || s === 'undefined') ? '' : s;
+    }
+
+    function normalizeText(val) {
+        return String(val === null || val === undefined ? '' : val)
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .trim()
+            .toUpperCase();
+    }
+
+    function escapeHtmlSafe(val) {
+        if (typeof root !== 'undefined' && typeof root.escapeHtml === 'function') {
+            return root.escapeHtml(val);
+        }
+        if (typeof window !== 'undefined' && typeof window.escapeHtml === 'function') {
+            return window.escapeHtml(val);
+        }
+        return String(val === null || val === undefined ? '' : val).replace(/[&<>"']/g, (c) => ({
+            '&': '&amp;',
+            '<': '&lt;',
+            '>': '&gt;',
+            '"': '&quot;',
+            "'": '&#039;'
+        }[c]));
+    }
+
+    function extractTicketId(rec) {
+        if (!rec || typeof rec !== 'object') return '';
+        return cleanVal(
+            rec.ticket ||
+            rec.incidencia ||
+            rec.nro_incidencia ||
+            rec.codigo_incidencia ||
+            rec.id ||
+            ''
+        );
+    }
+
+    function lookupRecordInMap(recordsMap, rawTicket) {
+        if (!recordsMap) return null;
+        const raw = cleanVal(rawTicket);
+        if (!raw) return null;
+        const lower = raw.toLowerCase();
+        const upper = raw.toUpperCase();
+
+        if (typeof recordsMap.get === 'function') {
+            return recordsMap.get(lower) || recordsMap.get(upper) || recordsMap.get(raw) || null;
+        }
+        if (typeof recordsMap === 'object') {
+            return recordsMap[lower] || recordsMap[upper] || recordsMap[raw] || null;
+        }
+        return null;
+    }
+
+    function unwrapLatest(record) {
+        if (!record || typeof record !== 'object') return null;
+        if (record.latest && typeof record.latest === 'object') return record.latest;
+        if ('estado' in record || 'ticket' in record || 'tecnico' in record) return record;
+        return null;
+    }
+
+    function classifyState(estadoRaw, fallbackForTracked) {
+        const st = normalizeText(estadoRaw);
+        if (st === 'PENDIENTE') return 'pendiente';
+        if (st === 'EN CAMINO' || st === 'EN EJECUCION' || st === 'EN SITIO') return 'enCurso';
+        if (st === 'IMPEDIDO' || st === 'DERIVADO') return 'alerta';
+        if (st === 'C. CAMPO' || st === 'C.CAMPO' || st === 'EJECUTADO') return 'cerrado';
+        return fallbackForTracked || null;
+    }
+
+    function isClosureState(estadoRaw) {
+        const st = normalizeText(estadoRaw);
+        return st === 'C. CAMPO' || st === 'C.CAMPO' || st === 'EJECUTADO';
+    }
+
+    function extractHourFromRestauracion(raw) {
+        const s = cleanVal(raw);
+        if (!s) return null;
+
+        // Matches YYYY-MM-DD HH:mm(:ss), YYYY-MM-DDTHH:mm, DD/MM/YYYY HH:mm, or plain HH:mm(:ss)
+        const match = s.match(/(?:^|\s|T)(\d{1,2}):(\d{2})(?::\d{2})?(?:\s*$|\s)/);
+        if (!match) return null;
+
+        const hour = Number(match[1]);
+        const minute = Number(match[2]);
+        if (!Number.isInteger(hour) || hour < 0 || hour > 23) return null;
+        if (!Number.isInteger(minute) || minute < 0 || minute > 59) return null;
+        return hour;
+    }
+
+    function formatHourLabel(hour) {
+        return `${String(hour).padStart(2, '0')}h`;
+    }
+
+    /**
+     * 1. Carga por Técnico (JC) — O(n)
+     */
+    function buildTechWorkloadChartData(entries, options = {}) {
+        const list = Array.isArray(entries) ? entries : [];
+        const showAll = Boolean(options && options.showAll);
+        const rawLimit = Number(options && options.limit);
+        const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.floor(rawLimit) : 8;
+
+        const groups = new Map();
+
+        for (let i = 0; i < list.length; i++) {
+            const row = list[i];
+            if (!row || typeof row !== 'object') continue;
+
+            const rawName = cleanVal(row.tecnico);
+            const key = rawName ? rawName.toUpperCase() : SIN_TECNICO_KEY;
+            const label = rawName ? rawName : SIN_TECNICO_LABEL;
+
+            let bucket = groups.get(key);
+            if (!bucket) {
+                bucket = {
+                    key,
+                    label,
+                    pendiente: 0,
+                    enCurso: 0,
+                    alerta: 0,
+                    cerrado: 0,
+                    total: 0
+                };
+                groups.set(key, bucket);
+            }
+
+            bucket.total += 1;
+            const stateKey = classifyState(row.estado, null);
+            if (stateKey && stateKey !== 'sinTomar') {
+                bucket[stateKey] += 1;
+            }
+        }
+
+        const allRows = Array.from(groups.values()).sort((a, b) => {
+            if (a.key === SIN_TECNICO_KEY && b.key !== SIN_TECNICO_KEY) return 1;
+            if (b.key === SIN_TECNICO_KEY && a.key !== SIN_TECNICO_KEY) return -1;
+            if (b.total !== a.total) return b.total - a.total;
+            return a.label.localeCompare(b.label);
+        });
+
+        let maxTotal = 0;
+        for (let i = 0; i < allRows.length; i++) {
+            if (allRows[i].total > maxTotal) maxTotal = allRows[i].total;
+        }
+
+        const rows = showAll ? allRows : allRows.slice(0, limit);
+
+        return {
+            rows,
+            totalTechnicians: allRows.length,
+            hasMore: allRows.length > limit && !showAll,
+            maxTotal
+        };
+    }
+
+    /**
+     * 2. Avance del Turno (Donut de Cobertura) — O(n)
+     */
+    function buildCoverageDonutData(allCompanyOmsRecords, recordsMap) {
+        const omsList = Array.isArray(allCompanyOmsRecords) ? allCompanyOmsRecords : [];
+        const counts = {
+            sinTomar: 0,
+            pendiente: 0,
+            enCurso: 0,
+            alerta: 0,
+            cerrado: 0
+        };
+
+        const seenTickets = new Set();
+
+        for (let i = 0; i < omsList.length; i++) {
+            const rec = omsList[i];
+            if (!rec || typeof rec !== 'object') continue;
+
+            const rawTicket = extractTicketId(rec);
+            const normKey = rawTicket ? rawTicket.toLowerCase() : `__oms_idx_${i}`;
+            if (seenTickets.has(normKey)) continue;
+            seenTickets.add(normKey);
+
+            const tracked = rawTicket ? lookupRecordInMap(recordsMap, rawTicket) : null;
+            const latest = unwrapLatest(tracked);
+            if (!latest) {
+                counts.sinTomar += 1;
+            } else {
+                const stateKey = classifyState(latest.estado, 'pendiente');
+                counts[stateKey] += 1;
+            }
+        }
+
+        // Si allCompanyOmsRecords está vacío, contabilizar registros seguidos en recordsMap
+        if (seenTickets.size === 0 && recordsMap) {
+            const iter = typeof recordsMap.values === 'function'
+                ? recordsMap.values()
+                : (typeof recordsMap === 'object' ? Object.values(recordsMap) : []);
+
+            let idx = 0;
+            for (const tracked of iter) {
+                const latest = unwrapLatest(tracked);
+                if (!latest) continue;
+                const rawTicket = extractTicketId(latest);
+                const normKey = rawTicket ? rawTicket.toLowerCase() : `__map_idx_${idx++}`;
+                if (seenTickets.has(normKey)) continue;
+                seenTickets.add(normKey);
+
+                const stateKey = classifyState(latest.estado, 'pendiente');
+                counts[stateKey] += 1;
+            }
+        }
+
+        const total = counts.sinTomar + counts.pendiente + counts.enCurso + counts.alerta + counts.cerrado;
+        const managed = total - counts.sinTomar;
+        const managedPct = total ? Math.round((managed / total) * 100) : 0;
+        const closedPct = total ? Math.round((counts.cerrado / total) * 100) : 0;
+
+        const segments = STATE_META.map((meta) => {
+            const count = counts[meta.key];
+            return {
+                key: meta.key,
+                label: meta.label,
+                color: meta.color,
+                count,
+                pct: total ? Math.round((count / total) * 100) : 0,
+                filterEstado: meta.filterEstado
+            };
+        });
+
+        return {
+            total,
+            managed,
+            managedPct,
+            closedPct,
+            segments
+        };
+    }
+
+    /**
+     * 3. Urgencia de Plazo vs. Estado — O(n)
+     */
+    function buildDeadlineUrgencyMatrix(allCompanyOmsRecords, recordsMap) {
+        const omsList = Array.isArray(allCompanyOmsRecords) ? allCompanyOmsRecords : [];
+
+        const overdueRow = {
+            key: 'overdue',
+            label: 'Fuera de plazo',
+            sinTomar: 0,
+            pendiente: 0,
+            enCurso: 0,
+            alerta: 0,
+            cerrado: 0,
+            total: 0,
+            unattended: 0
+        };
+        const warningRow = {
+            key: 'warning',
+            label: 'Por vencer (≥75%)',
+            sinTomar: 0,
+            pendiente: 0,
+            enCurso: 0,
+            alerta: 0,
+            cerrado: 0,
+            total: 0,
+            unattended: 0
+        };
+        const withinRow = {
+            key: 'within',
+            label: 'Dentro de tiempo',
+            sinTomar: 0,
+            pendiente: 0,
+            enCurso: 0,
+            alerta: 0,
+            cerrado: 0,
+            total: 0,
+            unattended: 0
+        };
+
+        const seenTickets = new Set();
+
+        for (let i = 0; i < omsList.length; i++) {
+            const rec = omsList[i];
+            if (!rec || typeof rec !== 'object') continue;
+
+            const rawTicket = extractTicketId(rec);
+            const normKey = rawTicket ? rawTicket.toLowerCase() : `__oms_idx_${i}`;
+            if (seenTickets.has(normKey)) continue;
+            seenTickets.add(normKey);
+
+            const pct = Number(rec && rec.sla && rec.sla.pct);
+            let targetRow;
+            if (pct >= 100) {
+                targetRow = overdueRow;
+            } else if (pct >= 75) {
+                targetRow = warningRow;
+            } else {
+                targetRow = withinRow;
+            }
+
+            const tracked = rawTicket ? lookupRecordInMap(recordsMap, rawTicket) : null;
+            const latest = unwrapLatest(tracked);
+            const stateKey = latest ? classifyState(latest.estado, 'pendiente') : 'sinTomar';
+
+            targetRow[stateKey] += 1;
+            targetRow.total += 1;
+            if (stateKey === 'sinTomar') {
+                targetRow.unattended += 1;
+            }
+        }
+
+        const rows = [overdueRow, warningRow, withinRow];
+        const maxTotal = Math.max(overdueRow.total, warningRow.total, withinRow.total);
+        const criticalUnattended = overdueRow.sinTomar + warningRow.sinTomar;
+
+        return {
+            rows,
+            maxTotal,
+            criticalUnattended
+        };
+    }
+
+    /**
+     * 4. Ritmo de Cierres por Hora — O(n)
+     */
+    function buildHourlyClosureData(entries, options = {}) {
+        const list = Array.isArray(entries) ? entries : [];
+        const currentHour = Number.isInteger(options && options.currentHour)
+            ? options.currentHour
+            : new Date().getHours();
+
+        const hourCounts = new Array(24).fill(0);
+        let totalClosures = 0;
+        let minHour = 24;
+        let maxHour = -1;
+
+        for (let i = 0; i < list.length; i++) {
+            const row = list[i];
+            if (!row || typeof row !== 'object') continue;
+            if (!isClosureState(row.estado)) continue;
+
+            const h = extractHourFromRestauracion(row.horaRestauracion);
+            if (h === null) continue;
+
+            hourCounts[h] += 1;
+            totalClosures += 1;
+            if (h < minHour) minHour = h;
+            if (h > maxHour) maxHour = h;
+        }
+
+        if (totalClosures === 0) {
+            return {
+                totalClosures: 0,
+                peakHour: null,
+                peakCount: 0,
+                currentHour,
+                bars: []
+            };
+        }
+
+        let peakHour = minHour;
+        let peakCount = 0;
+        for (let h = minHour; h <= maxHour; h++) {
+            if (hourCounts[h] > peakCount) {
+                peakCount = hourCounts[h];
+                peakHour = h;
+            }
+        }
+
+        let startHour = Math.max(0, minHour - 1);
+        let endHour = Math.min(23, maxHour + 1);
+
+        // Asegurar al menos 6 barras de ancho si el rango 0..23 lo permite
+        while ((endHour - startHour + 1) < 6 && (startHour > 0 || endHour < 23)) {
+            if (endHour < 23) endHour += 1;
+            if ((endHour - startHour + 1) < 6 && startHour > 0) startHour -= 1;
+        }
+
+        const bars = [];
+        for (let h = startHour; h <= endHour; h++) {
+            bars.push({
+                hour: h,
+                label: formatHourLabel(h),
+                count: hourCounts[h],
+                isPeak: h === peakHour,
+                isCurrent: h === currentHour
+            });
+        }
+
+        return {
+            totalClosures,
+            peakHour,
+            peakCount,
+            currentHour,
+            bars
+        };
+    }
+
+    // -------------------------------------------------------------------------
+    // Renderizado HTML / SVG
+    // -------------------------------------------------------------------------
+
+    function renderWorkloadCardHtml(workload, activeFilters, showAllTechs, limit) {
+        const activeTech = activeFilters && activeFilters.tecnico ? String(activeFilters.tecnico) : '';
+        const activeEstado = activeFilters && activeFilters.estado ? String(activeFilters.estado) : '';
+
+        let bodyHtml = '';
+        if (!workload.rows.length) {
+            bodyHtml = `<div class="contr-chart-empty" role="status">Sin registros asignados a técnicos en esta vista</div>`;
+        } else {
+            const rowsHtml = workload.rows.map((row) => {
+                const isRowActive = activeTech && activeTech === row.key;
+                const techTooltip = `${row.label}: ${row.total} total (${row.pendiente} pend · ${row.enCurso} en curso · ${row.alerta} alerta · ${row.cerrado} cerrado)`;
+
+                const segsHtml = WORKLOAD_SEGMENTS.map((seg) => {
+                    const count = row[seg.key];
+                    if (!count) return '';
+                    const widthPct = workload.maxTotal ? ((count / workload.maxTotal) * 100).toFixed(2) : '0';
+                    const isSegActive = isRowActive && activeEstado === seg.filterEstado;
+                    const tooltip = `${row.label} — ${seg.label}: ${count} de ${row.total}`;
+                    return `<button type="button" class="contr-bar-seg${isSegActive ? ' is-active' : ''}" style="width:${widthPct}%;background:${seg.color};" data-filter-type="tecnico_estado" data-filter-value="${escapeHtmlSafe(row.key)}" data-filter-estado="${seg.filterEstado}" tabindex="0" role="button" aria-label="${escapeHtmlSafe(tooltip)}" data-tooltip="${escapeHtmlSafe(tooltip)}"></button>`;
+                }).join('');
+
+                return `
+                    <div class="contr-workload-row${isRowActive ? ' is-active' : ''}">
+                        <button type="button" class="contr-workload-label" data-filter-type="tecnico" data-filter-value="${escapeHtmlSafe(row.key)}" tabindex="0" role="button" aria-label="Filtrar por ${escapeHtmlSafe(row.label)} (${row.total})" data-tooltip="${escapeHtmlSafe(techTooltip)}">
+                            <span class="contr-workload-name">${escapeHtmlSafe(row.label)}</span>
+                        </button>
+                        <div class="contr-stacked-track" role="group" aria-label="Distribución de ${escapeHtmlSafe(row.label)}">
+                            ${segsHtml}
+                        </div>
+                        <span class="contr-workload-total">${row.total}</span>
+                    </div>
+                `;
+            }).join('');
+
+            bodyHtml = `<div class="contr-workload-list">${rowsHtml}</div>`;
+        }
+
+        let footerHtml = '';
+        if (workload.hasMore) {
+            footerHtml = `
+                <div class="contr-chart-footer">
+                    <button type="button" class="contr-chart-toggle-more" data-action="toggle-all-techs" tabindex="0">Ver todos (${workload.totalTechnicians})</button>
+                </div>
+            `;
+        } else if (showAllTechs && workload.totalTechnicians > limit) {
+            footerHtml = `
+                <div class="contr-chart-footer">
+                    <button type="button" class="contr-chart-toggle-more" data-action="toggle-all-techs" tabindex="0">Mostrar top ${limit}</button>
+                </div>
+            `;
+        }
+
+        const miniLegendHtml = WORKLOAD_SEGMENTS.map((seg) =>
+            `<span class="contr-mini-legend-item"><span class="contr-legend-dot" style="background:${seg.color};"></span>${seg.label}</span>`
+        ).join('');
+
+        return `
+            <section class="contr-chart-card contr-chart-card--workload" aria-label="Carga por Técnico (JC)">
+                <header class="contr-chart-header">
+                    <div class="contr-chart-title-group">
+                        <h3 class="contr-chart-title">Carga por Técnico (JC)</h3>
+                        <span class="contr-chart-subtitle">${workload.totalTechnicians} ${workload.totalTechnicians === 1 ? 'técnico' : 'técnicos'}</span>
+                    </div>
+                    <div class="contr-mini-legend" aria-hidden="true">${miniLegendHtml}</div>
+                </header>
+                <div class="contr-chart-body">
+                    ${bodyHtml}
+                </div>
+                ${footerHtml}
+            </section>
+        `;
+    }
+
+    function renderCoverageCardHtml(coverage, activeFilters) {
+        const activeEstado = activeFilters && activeFilters.estado ? String(activeFilters.estado) : '';
+        const radius = 52;
+        const circumference = 2 * Math.PI * radius;
+
+        let offset = 0;
+        const ringsHtml = coverage.total > 0
+            ? coverage.segments.map((seg) => {
+                if (!seg.count) return '';
+                const segLen = (seg.count / coverage.total) * circumference;
+                const dashArray = `${segLen.toFixed(2)} ${circumference.toFixed(2)}`;
+                const dashOffset = (-offset).toFixed(2);
+                offset += segLen;
+                const isActive = activeEstado === seg.filterEstado;
+                const tooltip = `${seg.label}: ${seg.count} (${seg.pct}%)`;
+                return `<circle class="contr-donut-seg${isActive ? ' is-active' : ''}" cx="70" cy="70" r="${radius}" fill="none" stroke="${seg.color}" stroke-width="16" stroke-dasharray="${dashArray}" stroke-dashoffset="${dashOffset}" transform="rotate(-90 70 70)" data-filter-type="estado" data-filter-value="${seg.filterEstado}" data-filter-estado="${seg.filterEstado}" tabindex="0" role="button" aria-label="${escapeHtmlSafe(tooltip)}" data-tooltip="${escapeHtmlSafe(tooltip)}" />`;
+            }).join('')
+            : '';
+
+        const legendHtml = coverage.segments.map((seg) => {
+            const isActive = activeEstado === seg.filterEstado;
+            const tooltip = `Filtrar ${seg.label}: ${seg.count} tickets (${seg.pct}%)`;
+            return `
+                <button type="button" class="contr-legend-row${isActive ? ' is-active' : ''}" data-filter-type="estado" data-filter-value="${seg.filterEstado}" data-filter-estado="${seg.filterEstado}" tabindex="0" role="button" aria-label="${escapeHtmlSafe(tooltip)}" data-tooltip="${escapeHtmlSafe(tooltip)}">
+                    <span class="contr-legend-dot" style="background:${seg.color};"></span>
+                    <span class="contr-legend-label">${escapeHtmlSafe(seg.label)}</span>
+                    <span class="contr-legend-count">${seg.count}</span>
+                    <span class="contr-legend-pct">${seg.pct}%</span>
+                </button>
+            `;
+        }).join('');
+
+        return `
+            <section class="contr-chart-card contr-chart-card--coverage" aria-label="Avance del Turno">
+                <header class="contr-chart-header">
+                    <div class="contr-chart-title-group">
+                        <h3 class="contr-chart-title">Avance del Turno</h3>
+                        <span class="contr-chart-subtitle">${coverage.closedPct}% cerrado</span>
+                    </div>
+                </header>
+                <div class="contr-chart-body contr-coverage-body">
+                    <div class="contr-donut-wrap">
+                        <svg class="contr-donut-svg" viewBox="0 0 140 140" role="img" aria-label="Avance del turno: ${coverage.managedPct}% gestionado (${coverage.managed} de ${coverage.total})">
+                            <circle class="contr-donut-track" cx="70" cy="70" r="${radius}" fill="none" stroke="var(--border-default, #dfe5ef)" stroke-width="16" />
+                            ${ringsHtml}
+                            <text x="70" y="66" text-anchor="middle" class="contr-donut-pct">${coverage.managedPct}%</text>
+                            <text x="70" y="84" text-anchor="middle" class="contr-donut-sub">${coverage.managed} / ${coverage.total}</text>
+                        </svg>
+                    </div>
+                    <div class="contr-donut-legend" role="list">
+                        ${legendHtml}
+                    </div>
+                </div>
+            </section>
+        `;
+    }
+
+    function renderPlazoCardHtml(matrix, activeFilters) {
+        const activePlazo = activeFilters && activeFilters.plazo ? String(activeFilters.plazo) : '';
+        const activeEstado = activeFilters && activeFilters.estado ? String(activeFilters.estado) : '';
+
+        const alertPillHtml = matrix.criticalUnattended > 0
+            ? `<span class="contr-plazo-alert-pill" role="status">⚠️ ${matrix.criticalUnattended} sin tomar en riesgo</span>`
+            : '';
+
+        let bodyHtml = '';
+        if (matrix.maxTotal === 0) {
+            bodyHtml = `<div class="contr-chart-empty" role="status">Sin incidencias activas para evaluar plazo</div>`;
+        } else {
+            const rowsHtml = matrix.rows.map((row) => {
+                const isRowActive = activePlazo === row.key;
+                const rowTooltip = `${row.label}: ${row.total} total (${row.sinTomar} sin tomar · ${row.pendiente} pend · ${row.enCurso} en curso · ${row.alerta} alerta · ${row.cerrado} cerrado)`;
+
+                const segsHtml = STATE_META.map((seg) => {
+                    const count = row[seg.key];
+                    if (!count) return '';
+                    const widthPct = matrix.maxTotal ? ((count / matrix.maxTotal) * 100).toFixed(2) : '0';
+                    const isSegActive = isRowActive && activeEstado === seg.filterEstado;
+                    const tooltip = `${row.label} — ${seg.label}: ${count} de ${row.total}`;
+                    return `<button type="button" class="contr-bar-seg${isSegActive ? ' is-active' : ''}" style="width:${widthPct}%;background:${seg.color};" data-filter-type="plazo" data-filter-value="${row.key}" data-filter-estado="${seg.filterEstado}" tabindex="0" role="button" aria-label="${escapeHtmlSafe(tooltip)}" data-tooltip="${escapeHtmlSafe(tooltip)}"></button>`;
+                }).join('');
+
+                return `
+                    <div class="contr-plazo-row contr-plazo-row--${row.key}${isRowActive ? ' is-active' : ''}">
+                        <button type="button" class="contr-plazo-label" data-filter-type="plazo" data-filter-value="${row.key}" tabindex="0" role="button" aria-label="Filtrar ${escapeHtmlSafe(row.label)} (${row.total})" data-tooltip="${escapeHtmlSafe(rowTooltip)}">
+                            <span class="contr-plazo-dot contr-plazo-dot--${row.key}"></span>
+                            <span class="contr-plazo-name">${escapeHtmlSafe(row.label)}</span>
+                        </button>
+                        <div class="contr-stacked-track" role="group" aria-label="Estados en ${escapeHtmlSafe(row.label)}">
+                            ${segsHtml}
+                        </div>
+                        <span class="contr-plazo-total">${row.total}</span>
+                    </div>
+                `;
+            }).join('');
+
+            bodyHtml = `<div class="contr-plazo-list">${rowsHtml}</div>`;
+        }
+
+        return `
+            <section class="contr-chart-card contr-chart-card--plazo" aria-label="Urgencia de Plazo vs. Estado">
+                <header class="contr-chart-header">
+                    <div class="contr-chart-title-group">
+                        <h3 class="contr-chart-title">Urgencia de Plazo vs. Estado</h3>
+                    </div>
+                    ${alertPillHtml}
+                </header>
+                <div class="contr-chart-body">
+                    ${bodyHtml}
+                </div>
+            </section>
+        `;
+    }
+
+    function renderHourlyCardHtml(hourly) {
+        const subtitleHtml = hourly.totalClosures > 0 && hourly.peakHour !== null
+            ? `<span class="contr-chart-subtitle">${hourly.totalClosures} ${hourly.totalClosures === 1 ? 'cierre' : 'cierres'} · Pico ${formatHourLabel(hourly.peakHour)} (${hourly.peakCount})</span>`
+            : `<span class="contr-chart-subtitle">0 cierres</span>`;
+
+        let bodyHtml = '';
+        if (hourly.totalClosures === 0 || !hourly.bars.length) {
+            bodyHtml = `<div class="contr-chart-empty" role="status">Sin cierres registrados aún en el turno</div>`;
+        } else {
+            const svgWidth = 360;
+            const svgHeight = 140;
+            const padLeft = 14;
+            const padRight = 14;
+            const padTop = 24;
+            const padBottom = 26;
+            const plotW = svgWidth - padLeft - padRight;
+            const plotH = svgHeight - padTop - padBottom;
+            const baselineY = padTop + plotH;
+            const slotW = plotW / hourly.bars.length;
+            const barW = Math.max(10, Math.min(28, slotW * 0.62));
+            const maxVal = hourly.peakCount || 1;
+
+            const barsSvg = hourly.bars.map((bar, idx) => {
+                const centerX = padLeft + slotW * idx + slotW / 2;
+                const x = (centerX - barW / 2).toFixed(1);
+                const h = bar.count > 0 ? Math.max(4, (bar.count / maxVal) * plotH) : 2;
+                const y = (baselineY - h).toFixed(1);
+                const fill = bar.count === 0
+                    ? 'var(--border-default, #dfe5ef)'
+                    : (bar.isPeak ? '#2563eb' : '#64748b');
+                const tooltip = `${bar.label}: ${bar.count} ${bar.count === 1 ? 'cierre' : 'cierres'}${bar.isPeak ? ' (hora pico)' : ''}`;
+                const valLabel = bar.count > 0
+                    ? `<text x="${centerX.toFixed(1)}" y="${(baselineY - h - 5).toFixed(1)}" text-anchor="middle" class="contr-hourly-val${bar.isPeak ? ' is-peak' : ''}">${bar.count}</text>`
+                    : '';
+
+                return `
+                    <g class="contr-hourly-bar-group${bar.isPeak ? ' is-peak' : ''}${bar.isCurrent ? ' is-current' : ''}" tabindex="0" role="button" aria-label="${escapeHtmlSafe(tooltip)}" data-tooltip="${escapeHtmlSafe(tooltip)}">
+                        <rect class="contr-hourly-bar" x="${x}" y="${y}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${fill}" />
+                        ${valLabel}
+                        <text x="${centerX.toFixed(1)}" y="${(baselineY + 15).toFixed(1)}" text-anchor="middle" class="contr-hourly-axis${bar.isCurrent ? ' is-current' : ''}">${bar.label}</text>
+                    </g>
+                `;
+            }).join('');
+
+            bodyHtml = `
+                <div class="contr-hourly-wrap">
+                    <svg class="contr-hourly-svg" viewBox="0 0 ${svgWidth} ${svgHeight}" role="img" aria-label="Ritmo de cierres por hora: ${hourly.totalClosures} cierres en total">
+                        <line x1="${padLeft}" y1="${baselineY}" x2="${svgWidth - padRight}" y2="${baselineY}" stroke="var(--border-default, #dfe5ef)" stroke-width="1" />
+                        ${barsSvg}
+                    </svg>
+                </div>
+            `;
+        }
+
+        return `
+            <section class="contr-chart-card contr-chart-card--hourly" aria-label="Ritmo de Cierres por Hora">
+                <header class="contr-chart-header">
+                    <div class="contr-chart-title-group">
+                        <h3 class="contr-chart-title">Ritmo de Cierres por Hora</h3>
+                        ${subtitleHtml}
+                    </div>
+                </header>
+                <div class="contr-chart-body contr-hourly-body">
+                    ${bodyHtml}
+                </div>
+            </section>
+        `;
+    }
+
+    /**
+     * Genera el HTML completo de los 4 gráficos (función pura útil para pruebas y render).
+     */
+    function buildContractorChartsHtml({
+        entries = [],
+        allCompanyOmsRecords = [],
+        recordsMap = null,
+        activeFilters = {},
+        showAllTechs = false,
+        techLimit = 8,
+        currentHour
+    } = {}) {
+        const workload = buildTechWorkloadChartData(entries, { showAll: showAllTechs, limit: techLimit });
+        const coverage = buildCoverageDonutData(allCompanyOmsRecords, recordsMap);
+        const plazoMatrix = buildDeadlineUrgencyMatrix(allCompanyOmsRecords, recordsMap);
+        const hourly = buildHourlyClosureData(entries, { currentHour });
+
+        return `
+            <div class="contr-charts-row contr-charts-row--primary">
+                ${renderWorkloadCardHtml(workload, activeFilters, showAllTechs, techLimit)}
+                ${renderCoverageCardHtml(coverage, activeFilters)}
+            </div>
+            <div class="contr-charts-row contr-charts-row--secondary">
+                ${renderPlazoCardHtml(plazoMatrix, activeFilters)}
+                ${renderHourlyCardHtml(hourly)}
+            </div>
+        `;
+    }
+
+    // -------------------------------------------------------------------------
+    // Tooltip instantáneo y Spotlight Hover
+    // -------------------------------------------------------------------------
+
+    function ensureTooltipEl() {
+        if (typeof document === 'undefined' || !document.body) return null;
+        if (_tooltipEl && document.body.contains(_tooltipEl)) return _tooltipEl;
+        const existing = document.getElementById('contractorChartTooltip');
+        if (existing) {
+            _tooltipEl = existing;
+            return _tooltipEl;
+        }
+        const el = document.createElement('div');
+        el.id = 'contractorChartTooltip';
+        el.className = 'contr-chart-tooltip';
+        el.setAttribute('role', 'tooltip');
+        document.body.appendChild(el);
+        _tooltipEl = el;
+        return _tooltipEl;
+    }
+
+    function positionTooltip(el, clientX, clientY, anchorEl) {
+        if (!el || typeof window === 'undefined') return;
+        let x = clientX;
+        let y = clientY;
+        if ((!Number.isFinite(x) || !Number.isFinite(y)) && anchorEl && typeof anchorEl.getBoundingClientRect === 'function') {
+            const rect = anchorEl.getBoundingClientRect();
+            x = rect.left + rect.width / 2;
+            y = rect.top;
+        }
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+
+        const pad = 10;
+        const rect = typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : { width: 160, height: 32 };
+        const vw = window.innerWidth || 1280;
+        const left = Math.max(pad, Math.min(vw - (rect.width || 160) - pad, x - (rect.width || 160) / 2));
+        const top = Math.max(pad, y - (rect.height || 32) - 10);
+
+        el.style.left = `${Math.round(left)}px`;
+        el.style.top = `${Math.round(top)}px`;
+    }
+
+    function showTooltip(text, clientX, clientY, anchorEl) {
+        const el = ensureTooltipEl();
+        if (!el || !text) return;
+        if (_tooltipHideTimer) {
+            clearTimeout(_tooltipHideTimer);
+            _tooltipHideTimer = null;
+        }
+        el.textContent = text;
+        if (_tooltipWasVisible) {
+            el.classList.add('is-instant');
+        } else {
+            el.classList.remove('is-instant');
+        }
+        el.classList.add('is-visible');
+        _tooltipWasVisible = true;
+        positionTooltip(el, clientX, clientY, anchorEl);
+    }
+
+    function hideTooltip() {
+        if (!_tooltipEl) return;
+        _tooltipEl.classList.remove('is-visible');
+        if (_tooltipHideTimer) clearTimeout(_tooltipHideTimer);
+        _tooltipHideTimer = setTimeout(() => {
+            _tooltipWasVisible = false;
+            if (_tooltipEl) _tooltipEl.classList.remove('is-instant');
+            _tooltipHideTimer = null;
+        }, 180);
+    }
+
+    function setSpotlight(target, active) {
+        if (!target || typeof target.closest !== 'function') return;
+        const container = target.closest('.contr-stacked-track, .contr-donut-svg, .contr-hourly-svg');
+        if (!container) return;
+        if (active) {
+            container.classList.add('has-hover');
+            target.classList.add('is-hovered');
+        } else {
+            target.classList.remove('is-hovered');
+            if (!container.querySelector('.is-hovered')) {
+                container.classList.remove('has-hover');
+            }
+        }
+    }
+
+    function bindGridEventsOnce(gridEl) {
+        if (!gridEl || typeof gridEl.addEventListener !== 'function') return;
+        if (gridEl.__contrChartsBound) return;
+        gridEl.__contrChartsBound = true;
+
+        const handleActivation = (target) => {
+            if (!target || typeof target.closest !== 'function') return;
+            const state = _gridStateMap ? _gridStateMap.get(gridEl) : null;
+            if (!state) return;
+
+            const toggleMoreBtn = target.closest('[data-action="toggle-all-techs"]');
+            if (toggleMoreBtn) {
+                state.showAllTechs = !state.showAllTechs;
+                renderContractorCharts({
+                    ...state.lastParams,
+                    showAllTechs: state.showAllTechs
+                });
+                return;
+            }
+
+            const filterTarget = target.closest('[data-filter-type]');
+            if (filterTarget && typeof state.onFilterSelect === 'function') {
+                const type = filterTarget.getAttribute('data-filter-type') || '';
+                const value = filterTarget.getAttribute('data-filter-value') || '';
+                const estado = filterTarget.getAttribute('data-filter-estado') || '';
+                state.onFilterSelect({ type, value, estado });
+            }
+        };
+
+        gridEl.addEventListener('click', (evt) => {
+            handleActivation(evt.target);
+        });
+
+        gridEl.addEventListener('keydown', (evt) => {
+            if (evt.key === 'Enter' || evt.key === ' ') {
+                const interactive = evt.target && typeof evt.target.closest === 'function'
+                    ? evt.target.closest('[data-filter-type], [data-action="toggle-all-techs"]')
+                    : null;
+                if (interactive) {
+                    evt.preventDefault();
+                    handleActivation(interactive);
+                }
+            }
+        });
+
+        gridEl.addEventListener('pointerover', (evt) => {
+            const tipTarget = evt.target && typeof evt.target.closest === 'function'
+                ? evt.target.closest('[data-tooltip]')
+                : null;
+            if (!tipTarget) return;
+            setSpotlight(tipTarget, true);
+            showTooltip(tipTarget.getAttribute('data-tooltip'), evt.clientX, evt.clientY, tipTarget);
+        });
+
+        gridEl.addEventListener('pointermove', (evt) => {
+            if (!_tooltipEl || !_tooltipEl.classList.contains('is-visible')) return;
+            const tipTarget = evt.target && typeof evt.target.closest === 'function'
+                ? evt.target.closest('[data-tooltip]')
+                : null;
+            if (tipTarget) {
+                positionTooltip(_tooltipEl, evt.clientX, evt.clientY, tipTarget);
+            }
+        });
+
+        gridEl.addEventListener('pointerout', (evt) => {
+            const tipTarget = evt.target && typeof evt.target.closest === 'function'
+                ? evt.target.closest('[data-tooltip]')
+                : null;
+            if (!tipTarget) return;
+            const nextTip = evt.relatedTarget && typeof evt.relatedTarget.closest === 'function'
+                ? evt.relatedTarget.closest('[data-tooltip]')
+                : null;
+            setSpotlight(tipTarget, false);
+            if (!nextTip || !gridEl.contains(nextTip)) {
+                hideTooltip();
+            }
+        });
+
+        gridEl.addEventListener('focusin', (evt) => {
+            const tipTarget = evt.target && typeof evt.target.closest === 'function'
+                ? evt.target.closest('[data-tooltip]')
+                : null;
+            if (!tipTarget) return;
+            setSpotlight(tipTarget, true);
+            showTooltip(tipTarget.getAttribute('data-tooltip'), NaN, NaN, tipTarget);
+        });
+
+        gridEl.addEventListener('focusout', (evt) => {
+            const tipTarget = evt.target && typeof evt.target.closest === 'function'
+                ? evt.target.closest('[data-tooltip]')
+                : null;
+            if (!tipTarget) return;
+            setSpotlight(tipTarget, false);
+            hideTooltip();
+        });
+    }
+
+    /**
+     * Renderiza los 4 gráficos interactivos dentro de `gridEl` (`#contratistaChartsGrid`).
+     */
+    function renderContractorCharts({
+        gridEl,
+        entries = [],
+        allCompanyOmsRecords = [],
+        recordsMap = null,
+        activeFilters = {},
+        onFilterSelect = null,
+        showAllTechs,
+        techLimit = 8,
+        currentHour
+    } = {}) {
+        if (!gridEl) return '';
+
+        const prevState = _gridStateMap ? _gridStateMap.get(gridEl) : null;
+        const resolvedShowAll = typeof showAllTechs === 'boolean'
+            ? showAllTechs
+            : Boolean(prevState && prevState.showAllTechs);
+
+        const html = buildContractorChartsHtml({
+            entries,
+            allCompanyOmsRecords,
+            recordsMap,
+            activeFilters,
+            showAllTechs: resolvedShowAll,
+            techLimit,
+            currentHour
+        });
+
+        gridEl.innerHTML = html;
+
+        if (_gridStateMap) {
+            _gridStateMap.set(gridEl, {
+                showAllTechs: resolvedShowAll,
+                onFilterSelect,
+                lastParams: {
+                    gridEl,
+                    entries,
+                    allCompanyOmsRecords,
+                    recordsMap,
+                    activeFilters,
+                    onFilterSelect,
+                    techLimit,
+                    currentHour
+                }
+            });
+        }
+
+        bindGridEventsOnce(gridEl);
+        return html;
+    }
+
+    /**
+     * Conecta `#btnToggleContratistaCharts` para colapsar/expandir `#contratistaChartsGrid`
+     * persistiendo el estado en `sessionStorage['oms_contractor_charts_collapsed']`.
+     */
+    function initChartsCollapseToggle() {
+        if (typeof document === 'undefined') return false;
+        const btn = document.getElementById('btnToggleContratistaCharts');
+        const grid = document.getElementById('contratistaChartsGrid');
+        if (!btn || !grid) return false;
+
+        const applyState = (collapsed) => {
+            grid.classList.toggle('is-collapsed', collapsed);
+            grid.hidden = collapsed;
+            grid.style.display = collapsed ? 'none' : '';
+            btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+            btn.classList.toggle('is-collapsed', collapsed);
+            btn.textContent = collapsed ? '📊 Mostrar gráficos' : '📊 Ocultar gráficos';
+        };
+
+        let initialCollapsed = true;
+        try {
+            if (typeof sessionStorage !== 'undefined') {
+                const stored = sessionStorage.getItem(COLLAPSE_STORAGE_KEY);
+                initialCollapsed = stored === null ? true : stored === '1';
+            }
+        } catch (_) {
+            initialCollapsed = true;
+        }
+        applyState(initialCollapsed);
+
+        if (_collapseBoundBtn === btn) return true;
+        _collapseBoundBtn = btn;
+
+        btn.addEventListener('click', () => {
+            const nextCollapsed = !grid.classList.contains('is-collapsed');
+            applyState(nextCollapsed);
+            try {
+                if (typeof sessionStorage !== 'undefined') {
+                    sessionStorage.setItem(COLLAPSE_STORAGE_KEY, nextCollapsed ? '1' : '0');
+                }
+            } catch (_) {
+                // ignore storage errors in restricted environments
+            }
+        });
+
+        return true;
+    }
+
+    return {
+        SIN_TECNICO_KEY,
+        SIN_TECNICO_LABEL,
+        STATE_PALETTE,
+        COLLAPSE_STORAGE_KEY,
+        buildTechWorkloadChartData,
+        buildCoverageDonutData,
+        buildDeadlineUrgencyMatrix,
+        buildHourlyClosureData,
+        buildContractorChartsHtml,
+        renderContractorCharts,
+        initChartsCollapseToggle
+    };
+}));
+
+
+;/* --- End: assets/js/components/contractorChartsManager.js --- */
 
 /* --- Begin: assets/js/services/sedBitacoraService.js --- */
 /**
