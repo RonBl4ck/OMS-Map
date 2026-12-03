@@ -173,6 +173,14 @@
         return [];
     }
 
+    function getBitacoraFallaBadgeClass(falla) {
+        const norm = String(falla || '').toUpperCase();
+        if (norm.includes('SECCIONADOR')) return 'hp-bit-falla-badge--seccionador';
+        if (norm.includes('FUSIBLE')) return 'hp-bit-falla-badge--fusible';
+        if (norm.includes('RED MONTADA')) return 'hp-bit-falla-badge--red-montada';
+        return 'hp-bit-falla-badge--otro';
+    }
+
     function updateBitacoraFilterChipsUi() {
         const chips = document.querySelectorAll('.hp-bit-filter-chip');
         chips.forEach(btn => {
@@ -183,6 +191,11 @@
 
     function setHistorialPluzViewMode(mode) {
         currentViewMode = mode === 'BITACORA_SED' ? 'BITACORA_SED' : 'TICKETS';
+
+        const shell = document.getElementById('hpShellContainer');
+        if (shell) {
+            shell.setAttribute('data-hp-mode', currentViewMode);
+        }
 
         const btnTickets = document.getElementById('btnHpModeTickets');
         const btnBitacora = document.getElementById('btnHpModeBitacora');
@@ -200,10 +213,10 @@
         const ticketFilterGroup = document.getElementById('hpTicketFilterGroup');
         const bitacoraFilterGroup = document.getElementById('hpBitacoraFilterGroup');
         if (ticketFilterGroup) {
-            ticketFilterGroup.style.display = currentViewMode === 'TICKETS' ? 'flex' : 'none';
+            ticketFilterGroup.classList.toggle('is-hidden', currentViewMode !== 'TICKETS');
         }
         if (bitacoraFilterGroup) {
-            bitacoraFilterGroup.style.display = currentViewMode === 'BITACORA_SED' ? 'flex' : 'none';
+            bitacoraFilterGroup.classList.toggle('is-hidden', currentViewMode !== 'BITACORA_SED');
         }
 
         const input = document.getElementById('inputFilterHistorialPluz');
@@ -222,15 +235,13 @@
         if (sedContainer && sedText) {
             if (activeSed) {
                 sedText.textContent = activeSed;
-                sedContainer.style.display = 'inline-flex';
-            } else {
-                sedContainer.style.display = 'none';
             }
+            sedContainer.classList.toggle('is-visible', Boolean(activeSed));
         }
 
         const btnClearSearch = document.getElementById('btnClearSearchInput');
         if (btnClearSearch) {
-            btnClearSearch.style.display = query ? 'inline-block' : 'none';
+            btnClearSearch.classList.toggle('is-visible', Boolean(query));
         }
     }
 
@@ -365,11 +376,11 @@
 
         if (!filteredGroups.length) {
             container.innerHTML = `
-                <div style="text-align: center; padding: 48px 20px; color: #64748b; background: white; border-radius: 10px; border: 1px dashed #cbd5e1;">
-                    <div style="font-size: 32px; margin-bottom: 8px;">⚡</div>
-                    <div style="font-size: 15px; font-weight: 700; color: #1e293b;">No se encontraron registros en Bitácora Permanente SED</div>
-                    <div style="font-size: 12px; margin-top: 4px; color: #64748b;">Prueba ajustando la búsqueda por SED, llave, ticket o cambiando el filtro de tipo de falla.</div>
-                    ${(query || activeSed || activeFalla !== 'ALL') ? `<button type="button" onclick="clearHistorialPluzSearch()" style="margin-top: 12px; background: #b45309; color: white; border: none; padding: 6px 14px; border-radius: 6px; font-size: 11px; font-weight: 700; cursor: pointer;">Restablecer filtros</button>` : ''}
+                <div class="hp-empty-state">
+                    <div class="hp-empty-icon">⚡</div>
+                    <div class="hp-empty-title">No se encontraron registros en Bitácora Permanente SED</div>
+                    <div class="hp-empty-desc">Prueba ajustando la búsqueda por SED, llave, ticket o cambiando el filtro de tipo de falla.</div>
+                    ${(query || activeSed || activeFalla !== 'ALL') ? `<button type="button" class="hp-empty-reset-btn" onclick="clearHistorialPluzSearch()">Restablecer filtros</button>` : ''}
                 </div>
             `;
             return;
@@ -385,23 +396,22 @@
 
             return `
                 <div class="hp-bit-card" id="hpBitCard_${safeSed}">
-                    <div class="hp-bit-card-header" onclick="toggleHistorialBitacoraCard('${safeSed}')" role="button" aria-expanded="${isExpanded}">
+                    <div class="hp-bit-card-header" id="hpBitHeader_${safeSed}" tabindex="0" onclick="toggleHistorialBitacoraCard('${safeSed}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleHistorialBitacoraCard('${safeSed}');}" role="button" aria-expanded="${isExpanded}">
                         <div class="hp-card-title-row">
-                            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                            <div class="hp-card-title-group">
                                 <span class="hp-bit-sed-title">⚡ SED ${safeSed}</span>
                                 <span class="hp-bit-count-pill">${g.count} ${g.count === 1 ? 'registro' : 'registros'}</span>
                                 ${aliVal ? `<span class="hp-bit-ali-pill">🔌 Ali: ${escapeHtml(aliVal)}</span>` : ''}
                                 ${latestLlave ? `<span class="hp-bit-llave-badge">🔑 ${escapeHtml(latestLlave)}</span>` : ''}
                             </div>
                             <span class="hp-chevron">
-                                <span class="hp-chevron-text" id="hpBitChevron_${safeSed}" data-count="${g.count}">
-                                    ${isExpanded ? '▲ Contraer' : `▼ Historial (${g.count})`}
-                                </span>
+                                <span class="hp-chevron-icon" aria-hidden="true">▾</span>
+                                <span class="hp-chevron-text" id="hpBitChevron_${safeSed}" data-count="${g.count}">${isExpanded ? 'Contraer' : `Historial (${g.count})`}</span>
                             </span>
                         </div>
                         <div class="hp-card-meta-row">
-                            ${latestFecha ? `<span>🕒 Último registro: <b>${escapeHtml(latestFecha)}</b></span>` : ''}
-                            ${g.latest?.ticket ? `<span>🎫 Último ticket: <b>#${escapeHtml(g.latest.ticket)}</b></span>` : ''}
+                            ${latestFecha ? `<span>🕒 Último registro: <b class="hp-meta-mono">${escapeHtml(latestFecha)}</b></span>` : ''}
+                            ${g.latest?.ticket ? `<span>🎫 Último ticket: <b class="hp-meta-mono">#${escapeHtml(g.latest.ticket)}</b></span>` : ''}
                             <button type="button" class="hp-sed-pill" onclick="event.stopPropagation(); filterHistorialPluzBySed('${safeSed}')" title="Filtrar por esta SED">
                                 🏢 Filtrar SED
                             </button>
@@ -422,16 +432,14 @@
                                                 <div class="hp-bit-entry-meta">
                                                     ${entry.ticket ? `<span class="hp-bit-ticket-pill">🎫 #${escapeHtml(entry.ticket)}</span>` : ''}
                                                     ${entry.llave ? `<span class="hp-bit-llave-badge">🔑 LLAVE ${escapeHtml(entry.llave)}</span>` : ''}
-                                                    ${fallas.map(f => `<span class="hp-bit-falla-badge">${escapeHtml(f)}</span>`).join('')}
+                                                    ${fallas.map(f => `<span class="hp-bit-falla-badge ${getBitacoraFallaBadgeClass(f)}">${escapeHtml(f)}</span>`).join('')}
                                                 </div>
-                                                <span style="font-size: 11px; color: #64748b; font-weight: 600;">
-                                                    🕒 ${escapeHtml(entry.fecha || '')}
-                                                </span>
+                                                <span class="hp-timeline-timestamp">🕒 ${escapeHtml(entry.fecha || '')}</span>
                                             </div>
                                             ${entry.descripcion ? `<div class="hp-bit-entry-desc">${escapeHtml(entry.descripcion)}</div>` : ''}
                                             <div class="hp-bit-entry-footer">
                                                 <span>👤 Registrado por: <b>${escapeHtml(entry.usuario || 'PLUZ')}</b></span>
-                                                ${entry.alimentador ? `<span>⚡ Alimentador: <b>${escapeHtml(entry.alimentador)}</b></span>` : ''}
+                                                ${entry.alimentador ? `<span>⚡ Alimentador: <b class="hp-meta-mono">${escapeHtml(entry.alimentador)}</b></span>` : ''}
                                             </div>
                                         </div>
                                     `;
@@ -576,11 +584,11 @@
 
         if (!filtered.length) {
             container.innerHTML = `
-                <div style="text-align: center; padding: 48px 20px; color: #64748b; background: white; border-radius: 10px; border: 1px dashed #cbd5e1;">
-                    <div style="font-size: 32px; margin-bottom: 8px;">🔍</div>
-                    <div style="font-size: 15px; font-weight: 700; color: #1e293b;">No se encontraron registros de supervisión</div>
-                    <div style="font-size: 12px; margin-top: 4px; color: #64748b;">Prueba ajustando el texto de búsqueda o cambiando el filtro de criticidad o SED.</div>
-                    ${(query || activeSed) ? `<button type="button" onclick="clearHistorialPluzSearch()" style="margin-top: 12px; background: #0284c7; color: white; border: none; padding: 6px 14px; border-radius: 6px; font-size: 11px; font-weight: 700; cursor: pointer;">Restablecer filtros</button>` : ''}
+                <div class="hp-empty-state">
+                    <div class="hp-empty-icon">🔍</div>
+                    <div class="hp-empty-title">No se encontraron registros de supervisión</div>
+                    <div class="hp-empty-desc">Prueba ajustando el texto de búsqueda o cambiando el filtro de criticidad o SED.</div>
+                    ${(query || activeSed) ? `<button type="button" class="hp-empty-reset-btn" onclick="clearHistorialPluzSearch()">Restablecer filtros</button>` : ''}
                 </div>
             `;
             return;
@@ -625,18 +633,17 @@
             return `
                 <div class="hp-ticket-card ${cardModifierClass}" id="hpCard_${cleanTicket}">
                     <!-- Cabecera de la tarjeta del ticket (clic para expandir/contraer con retroalimentación física) -->
-                    <div class="hp-card-header" onclick="toggleHistorialPluzCard('${cleanTicket}')" role="button" aria-expanded="${isExpanded}">
+                    <div class="hp-card-header" id="hpHeader_${cleanTicket}" tabindex="0" onclick="toggleHistorialPluzCard('${cleanTicket}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleHistorialPluzCard('${cleanTicket}');}" role="button" aria-expanded="${isExpanded}">
                         <div class="hp-card-title-row">
                             <span class="hp-ticket-id">
                                 🎫 #${cleanTicket}
                             </span>
-                            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                            <div class="hp-card-badges-row">
                                 <span class="sup-status-badge ${opBadgeClass}">⚙️ ${escapeHtml(opEst)}</span>
                                 ${critEst ? `<span class="sup-status-badge ${critBadgeClass}">${escapeHtml(critEst)}</span>` : ''}
                                 <span class="hp-chevron">
-                                    <span class="hp-chevron-text" id="hpChevron_${cleanTicket}" data-count="${history.length}">
-                                        ${isExpanded ? '▲ Contraer' : `▼ Historial (${history.length})`}
-                                    </span>
+                                    <span class="hp-chevron-icon" aria-hidden="true">▾</span>
+                                    <span class="hp-chevron-text" id="hpChevron_${cleanTicket}" data-count="${history.length}">${isExpanded ? 'Contraer' : `Historial (${history.length})`}</span>
                                 </span>
                             </div>
                         </div>
@@ -646,12 +653,12 @@
                                 <button type="button" class="hp-sed-pill" onclick="event.stopPropagation(); filterHistorialPluzBySed('${escapeHtml(sedVal)}')" title="Filtrar por esta SED">
                                     🏢 SED: ${escapeHtml(sedVal)}
                                 </button>
-                            ` : `<span style="font-size: 10.5px; color: #94a3b8; font-weight: 600;">(Sin SED)</span>`}
+                            ` : `<span class="hp-meta-muted">(Sin SED)</span>`}
                             
-                            <span>🕒 Inicio: <b>${escapeHtml(horaIni)}</b></span>
-                            ${alimentador !== '--' ? `<span>⚡ Ali: <b>${escapeHtml(alimentador)}</b></span>` : ''}
-                            ${empresa !== '--' ? `<span style="background: #f1f5f9; padding: 2px 7px; border-radius: 4px; font-weight: 700; color: #334155;">🏢 ${escapeHtml(empresa)}</span>` : ''}
-                            ${jcVal ? `<span style="font-weight: 700; color: #1e293b; background: #e2e8f0; padding: 2px 7px; border-radius: 4px;">JC: ${escapeHtml(jcVal)}</span>` : ''}
+                            <span>🕒 Inicio: <b class="hp-meta-mono">${escapeHtml(horaIni)}</b></span>
+                            ${alimentador !== '--' ? `<span>⚡ Ali: <b class="hp-meta-mono">${escapeHtml(alimentador)}</b></span>` : ''}
+                            ${empresa !== '--' ? `<span class="hp-meta-pill-empresa">🏢 ${escapeHtml(empresa)}</span>` : ''}
+                            ${jcVal ? `<span class="hp-meta-pill-jc">JC: ${escapeHtml(jcVal)}</span>` : ''}
                             ${jcPhone ? `<span class="hp-jc-phone-pill"><span>📞 ${escapeHtml(jcPhone.display)}</span><button type="button" class="sup-jc-copy-btn sup-jc-copy-btn-xs" onclick="event.stopPropagation(); if(typeof OperaLogService!=='undefined') OperaLogService.copyPhoneNumber('${escapeHtml(jcPhone.digits)}', this);" title="Copiar celular" aria-label="Copiar celular">📋</button></span>` : ''}
                         </div>
                     </div>
@@ -661,10 +668,10 @@
                         <div class="hp-card-collapse-inner">
                             <div class="hp-card-body-content">
                                 <div class="hp-card-actions-bar">
-                                    <div style="font-size: 11px; font-weight: 800; color: #475569; text-transform: uppercase; letter-spacing: 0.4px;">
+                                    <div class="hp-timeline-section-title">
                                         📜 Línea de tiempo de actualizaciones (${history.length} registros)
                                     </div>
-                                    <div style="display: flex; gap: 8px;">
+                                    <div class="hp-timeline-actions">
                                         <button type="button" class="hp-btn-primary" onclick="event.stopPropagation(); openSupervisorModal('${cleanTicket}')">
                                             <span>➕</span>
                                             <span>Agregar Novedad</span>
@@ -693,20 +700,20 @@
                                             <div class="hp-timeline-item">
                                                 <div class="hp-timeline-bullet"></div>
                                                 <div class="hp-timeline-box">
-                                                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-wrap: wrap; gap: 4px;">
-                                                        <div style="display: flex; align-items: center; gap: 6px;">
-                                                            <span class="sup-status-badge ${hOpClass}" style="font-size: 10px; padding: 2px 7px;">⚙️ ${escapeHtml(hOp)}</span>
-                                                            ${hCrit ? `<span class="sup-status-badge ${hCritClass}" style="font-size: 10px; padding: 2px 7px;">${escapeHtml(hCrit)}</span>` : ''}
-                                                            ${hJc ? `<span style="font-size: 10.5px; font-weight: 700; color: #1e293b;">JC: ${escapeHtml(hJc)}</span>` : ''}
+                                                    <div class="hp-timeline-row-header">
+                                                        <div class="hp-timeline-row-badges">
+                                                            <span class="sup-status-badge sup-status-badge--sm ${hOpClass}">⚙️ ${escapeHtml(hOp)}</span>
+                                                            ${hCrit ? `<span class="sup-status-badge sup-status-badge--sm ${hCritClass}">${escapeHtml(hCrit)}</span>` : ''}
+                                                            ${hJc ? `<span class="hp-timeline-jc">JC: ${escapeHtml(hJc)}</span>` : ''}
                                                             ${hJcPhone ? `<span class="hp-jc-phone-pill"><span>📞 ${escapeHtml(hJcPhone.display)}</span><button type="button" class="sup-jc-copy-btn sup-jc-copy-btn-xs" onclick="event.stopPropagation(); if(typeof OperaLogService!=='undefined') OperaLogService.copyPhoneNumber('${escapeHtml(hJcPhone.digits)}', this);" title="Copiar celular" aria-label="Copiar celular">📋</button></span>` : ''}
-                                                            ${h.finEstimado ? `<span style="font-size: 10px; font-weight: 700; color: #b45309; background: #fef3c7; border: 1px solid #fde68a; padding: 1px 6px; border-radius: 4px;">⏱️ Fin Est: ${escapeHtml(h.finEstimado)}</span>` : ''}
+                                                            ${h.finEstimado ? `<span class="hp-timeline-fin-est">⏱️ Fin Est: ${escapeHtml(h.finEstimado)}</span>` : ''}
                                                         </div>
-                                                        <span style="font-size: 10.5px; color: #64748b; font-weight: 600;">
+                                                        <span class="hp-timeline-timestamp">
                                                             🕒 ${escapeHtml(h.fecha || '')} • por <b>${escapeHtml(h.usuario || 'PLUZ')}</b>
                                                         </span>
                                                     </div>
-                                                    ${hOpDet ? `<div style="font-size: 11.5px; color: #1e293b; line-height: 1.45; margin-bottom: 4px;"><b>Operativo:</b> ${escapeHtml(hOpDet)}</div>` : ''}
-                                                    ${hCritDet && !/^n\/?a$/i.test(hCritDet) ? `<div style="font-size: 11.5px; color: #9d174d; line-height: 1.45;"><b>Criticidad:</b> ${escapeHtml(hCritDet)}</div>` : ''}
+                                                    ${hOpDet ? `<div class="hp-timeline-detail-op"><b>Operativo:</b> ${escapeHtml(hOpDet)}</div>` : ''}
+                                                    ${hCritDet && !/^n\/?a$/i.test(hCritDet) ? `<div class="hp-timeline-detail-crit"><b>Criticidad:</b> ${escapeHtml(hCritDet)}</div>` : ''}
                                                 </div>
                                             </div>
                                         `;
@@ -731,14 +738,18 @@
         } else {
             expandedTickets.delete(clean);
         }
+        const headerEl = document.getElementById(`hpHeader_${clean}`);
         const collapseEl = document.getElementById(`hpCollapse_${clean}`);
         const chevronEl = document.getElementById(`hpChevron_${clean}`);
+        if (headerEl) {
+            headerEl.setAttribute('aria-expanded', String(willExpand));
+        }
         if (collapseEl) {
             collapseEl.classList.toggle('expanded', willExpand);
         }
         if (chevronEl) {
             const count = chevronEl.getAttribute('data-count') || '';
-            chevronEl.textContent = willExpand ? '▲ Contraer' : `▼ Historial (${count})`;
+            chevronEl.textContent = willExpand ? 'Contraer' : `Historial (${count})`;
         }
     }
 
@@ -754,14 +765,18 @@
         } else {
             expandedBitacoraSeds.delete(clean);
         }
+        const headerEl = document.getElementById(`hpBitHeader_${clean}`);
         const collapseEl = document.getElementById(`hpBitCollapse_${clean}`);
         const chevronEl = document.getElementById(`hpBitChevron_${clean}`);
+        if (headerEl) {
+            headerEl.setAttribute('aria-expanded', String(willExpand));
+        }
         if (collapseEl) {
             collapseEl.classList.toggle('expanded', willExpand);
         }
         if (chevronEl) {
             const count = chevronEl.getAttribute('data-count') || '';
-            chevronEl.textContent = willExpand ? '▲ Contraer' : `▼ Historial (${count})`;
+            chevronEl.textContent = willExpand ? 'Contraer' : `Historial (${count})`;
         }
     }
 
@@ -793,12 +808,15 @@
                 }
             });
             updateExpandAllButtonUi();
+            document.querySelectorAll('.hp-card-header, .hp-bit-card-header').forEach(header => {
+                header.setAttribute('aria-expanded', String(isAllBitacoraExpanded));
+            });
             document.querySelectorAll('.hp-card-collapse-wrapper').forEach(wrapper => {
                 wrapper.classList.toggle('expanded', isAllBitacoraExpanded);
             });
             document.querySelectorAll('.hp-chevron-text').forEach(span => {
                 const count = span.getAttribute('data-count') || '';
-                span.textContent = isAllBitacoraExpanded ? '▲ Contraer' : `▼ Historial (${count})`;
+                span.textContent = isAllBitacoraExpanded ? 'Contraer' : `Historial (${count})`;
             });
             return;
         }
@@ -815,12 +833,15 @@
             }
         });
         updateExpandAllButtonUi();
+        document.querySelectorAll('.hp-card-header, .hp-bit-card-header').forEach(header => {
+            header.setAttribute('aria-expanded', String(isAllExpanded));
+        });
         document.querySelectorAll('.hp-card-collapse-wrapper').forEach(wrapper => {
             wrapper.classList.toggle('expanded', isAllExpanded);
         });
         document.querySelectorAll('.hp-chevron-text').forEach(span => {
             const count = span.getAttribute('data-count') || '';
-            span.textContent = isAllExpanded ? '▲ Contraer' : `▼ Historial (${count})`;
+            span.textContent = isAllExpanded ? 'Contraer' : `Historial (${count})`;
         });
     }
 

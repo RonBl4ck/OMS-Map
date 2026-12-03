@@ -552,18 +552,18 @@
                                 </div>
                                 ${jcVal ? `<div style="font-size:11px; color:#0f172a; margin-bottom:3px; line-height:1.3;"><b>👷 JC:</b> ${escapeHtml(jcVal)}</div>` : ''}
                                 ${opDet ? `<div style="font-size:11px; color:#334155; margin-bottom:3px; line-height:1.3; font-style:italic;"><b>Op:</b> "${escapeHtml(opDet)}"</div>` : ''}
-                                ${critDet ? `<div style="font-size:11px; color:#9d174d; margin-bottom:4px; line-height:1.3; font-style:italic;"><b>Crit:</b> "${escapeHtml(critDet)}"</div>` : ''}
-                                <div style="display:flex; justify-content:space-between; align-items:center; font-size:10px; color:#64748b;">
-                                    <span>🕒 ${escapeHtml(supLatest.fecha || '')}</span>
-                                    <button type="button" onclick="openSupervisorModal('${escapeHtml(loc.ticket)}')" style="border:none; background:none; color:#0284c7; font-weight:700; cursor:pointer; text-decoration:underline; padding:0;">Historial (${countHist}) / ✏️ Editar</button>
+                                ${critDet ? `<div class="oms-popup__sup-line oms-popup__sup-line--crit"><b>Crit:</b> "${escapeHtml(critDet)}"</div>` : ''}
+                                <div class="oms-popup__card-foot">
+                                    <span class="oms-popup__sup-date">🕒 ${escapeHtml(supLatest.fecha || '')}</span>
+                                    <button type="button" onclick="openSupervisorModal('${escapeHtml(loc.ticket)}')" class="oms-popup__link-btn">Historial (${countHist}) / ✏️ Editar</button>
                                 </div>
                             </div>
                         `;
                     } else {
                         supCardHtml = `
-                            <div style="margin-top: 8px; padding: 6px 8px; background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 6px; display:flex; justify-content:space-between; align-items:center;">
-                                <span style="font-size:11px; color:#64748b;">🛡️ Sin notas PLUZ</span>
-                                <button type="button" onclick="openSupervisorModal('${escapeHtml(loc.ticket)}')" style="background:#0284c7; color:white; border:none; border-radius:4px; padding:3px 8px; font-size:10px; font-weight:700; cursor:pointer;">➕ Reportar Novedad</button>
+                            <div class="oms-popup__card oms-popup__card--sup-empty">
+                                <span class="oms-popup__sup-empty-label">🛡️ Sin notas PLUZ</span>
+                                <button type="button" onclick="openSupervisorModal('${escapeHtml(loc.ticket)}')" class="hp-btn-primary">➕ Reportar Novedad</button>
                             </div>
                         `;
                     }
@@ -572,9 +572,9 @@
                 const popupHtml = (typeof window !== 'undefined' && window.MapPopups && typeof window.MapPopups.renderIncidentPopup === 'function')
                     ? window.MapPopups.renderIncidentPopup(loc)
                     : `
-                    <div style="font-family: Arial, sans-serif; font-size: 12px; min-width: 265px; line-height: 1.5;">
-                        <div style="display:flex; justify-content:space-between; align-items:center; border-bottom: 2px solid #3c5a9f; padding-bottom:4px; margin-bottom:6px;">
-                            <h4 style="margin:0; color:#3c5a9f; font-size:13px; font-weight:700;">${loc.emoji} Ticket: ${escapeHtml(loc.ticket)}</h4>
+                    <div class="oms-popup">
+                        <div class="oms-popup__header">
+                            <h4 class="oms-popup__title">${loc.emoji} Ticket: ${escapeHtml(loc.ticket)}</h4>
                             <span class="status-badge ${stateClass}">${escapeHtml(loc.estado)}</span>
                         </div>
                         <div class="popup-sla-banner ${loc.sla.statusClass}">
@@ -586,13 +586,13 @@
                         <b>Falla:</b> ${escapeHtml(loc.falla)}<br>
                         <b>SED Llave:</b> ${escapeHtml(loc.sed)} ${sedBadgeHtml}<br>
                         <b>Alimentador:</b> ${escapeHtml(loc.alimentador || 'N/A')}<br>
-                        <b>Suministro:</b> ${escapeHtml(loc.suministro)} ${loc.suministro_count > 0 ? `<span style="font-size:10px; font-weight:bold; color:#0d9488; background:#ccfbf1; padding:1px 6px; border-radius:4px;">(7D: ${loc.suministro_count} fallas)</span>` : ''}<br>
-                        <b>Llamadas:</b> ${escapeHtml(llamadasLabel)} ${numLlamadas >= 7 ? `<span style="font-size:10px; font-weight:bold; color:#be123c; background:#ffe4e6; border:1px solid #fecdd3; padding:1px 6px; border-radius:4px;">📞 ≥7 LLAMADAS</span>` : ''}<br>
+                        <b>Suministro:</b> ${escapeHtml(loc.suministro)} ${loc.suministro_count > 0 ? `<span class="oms-popup__badge oms-popup__badge--info">(7D: ${loc.suministro_count} fallas)</span>` : ''}<br>
+                        <b>Llamadas:</b> ${escapeHtml(llamadasLabel)} ${numLlamadas >= 7 ? `<span class="oms-popup__badge oms-popup__badge--critical">📞 ≥7 LLAMADAS</span>` : ''}<br>
                         <b>Fecha Inicio:</b> ${escapeHtml(loc.fecha_inicio)}<br>
                         <b>Dirección:</b> ${escapeHtml(loc.direccion)}<br>
                         <b>Distrito:</b> ${escapeHtml(loc.distrito)}
                         ${supCardHtml}
-                        <div style="margin-top: 10px; display: flex; gap: 6px; justify-content: center; align-items: center; flex-wrap: wrap;">
+                        <div class="oms-popup__actions">
                             ${(isAdmin && (loc.es_sed_critica || loc.es_top_critica)) ? `
                             <button type="button" onclick="openCriticalSedPanel('${escapeHtml(loc.sed)}')" style="
                                 display: inline-flex;
@@ -1417,20 +1417,20 @@
                 const popupContent = (typeof window !== 'undefined' && window.MapPopups && typeof window.MapPopups.renderSedPopup === 'function')
                     ? window.MapPopups.renderSedPopup({ ...group, strokeColor, count })
                     : `
-                    <div style="font-family: Arial, sans-serif; font-size: 12px; min-width: 230px; line-height: 1.4;">
-                        <div style="border-bottom: 2px solid ${strokeColor}; padding-bottom: 4px; margin-bottom: 6px;">
-                            <h4 style="margin:0; color: ${strokeColor}; font-size: 13px; font-weight: 700;">
+                    <div class="oms-popup">
+                        <div class="oms-popup__header" style="border-bottom-color: ${strokeColor};">
+                            <h4 class="oms-popup__title" style="color: ${strokeColor};">
                                 📐 Zona aproximada SED: ${escapeHtml(group.sed)}
                             </h4>
                         </div>
                         <b>Tickets activos:</b> ${count}<br>
                         <b>Alimentador:</b> ${escapeHtml(group.alimentador || 'N/A')}<br>
                         <b>Empresa:</b> ${escapeHtml(group.empresa || 'N/A')}<br>
-                        ${isCritical ? `<div style="margin-top:4px; font-size:10.5px; font-weight:bold; color:#b91c1c; background:#fee2e2; padding:2px 6px; border-radius:4px; border:1px solid #fca5a5;">🚨 SED CRÍTICA / REINCIDENTE (${group.sed_count} fallas en 7D)</div>` : ''}
-                        <div style="margin-top: 6px; border-top: 1px solid #e2e8f0; padding-top: 4px; max-height: 120px; overflow-y: auto;">
+                        ${isCritical ? `<div class="oms-popup__badge oms-popup__badge--critical">🚨 SED CRÍTICA / REINCIDENTE (${group.sed_count} fallas en 7D)</div>` : ''}
+                        <div class="oms-popup__card">
                             <b>Tickets:</b>
-                            <ul style="margin: 2px 0; padding-left: 16px; font-size: 11px;">
-                                ${group.tickets.map(t => `<li>Ticket <b>${escapeHtml(t.ticket)}</b> - ${escapeHtml(t.falla)} (${escapeHtml(t.sla ? t.sla.label : '')})</li>`).join('')}
+                            <ul>
+                                ${group.tickets.map(t => `<li>Ticket <b class="oms-popup__mono">${escapeHtml(t.ticket)}</b> - ${escapeHtml(t.falla)} (${escapeHtml(t.sla ? t.sla.label : '')})</li>`).join('')}
                             </ul>
                         </div>
                     </div>

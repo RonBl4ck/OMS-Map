@@ -155,7 +155,9 @@
             document.querySelectorAll('th[data-call-sort]').forEach(header => {
                 const key = header.dataset.callSort;
                 const label = header.dataset.label;
-                const icon = key === currentLlamadasSortCol ? (currentLlamadasSortDir === 'asc' ? ' ▲' : ' ▼') : ' <span style="opacity: .3; font-size: 9px;">↕</span>';
+                const icon = key === currentLlamadasSortCol
+                    ? ` <span class="calls-sort-icon calls-sort-icon--active" aria-hidden="true">${currentLlamadasSortDir === 'asc' ? '▲' : '▼'}</span>`
+                    : ' <span class="calls-sort-icon" aria-hidden="true">↕</span>';
                 header.innerHTML = `${label}${icon}`;
             });
         }
@@ -268,7 +270,7 @@
             let mapActionHtml = '';
             if (mapMatch) {
                 mapActionHtml = `
-                    <div style="margin-top: 10px;">
+                    <div class="call-detail-action-wrap">
                         <button type="button" class="call-map-action-btn" onclick="navigateToTicketOnMap('${escapeHtml(ticketStr || odmStr)}')">
                             📍 Localizar en Mapa en Vivo (SED ${escapeHtml(mapMatch.sed || 'N/A')})
                         </button>
@@ -276,7 +278,7 @@
                 `;
             } else {
                 mapActionHtml = `
-                    <div style="margin-top: 10px;">
+                    <div class="call-detail-action-wrap">
                         <span class="call-map-status-pill">⏱️ Estado: ${escapeHtml(row.estado || 'Atendido')} (No activo en mapa actual)</span>
                     </div>
                 `;
@@ -316,9 +318,9 @@
 
             body.innerHTML = `
                 <div class="call-detail-summary">
-                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+                    <div class="call-detail-summary-top">
                         <span class="call-pressure call-pressure--${pressure.key}">${totalCalls} ${totalCalls === 1 ? 'llamada recibida' : 'llamadas recibidas'} · ${pressure.label}</span>
-                        ${ticketStr ? `<span style="font-size: 11px; font-weight: 700; color: #64748b;">Ticket: ${escapeHtml(ticketStr)}</span>` : ''}
+                        ${ticketStr ? `<span class="call-detail-ticket-meta">Ticket: ${escapeHtml(ticketStr)}</span>` : ''}
                     </div>
                     ${mapActionHtml}
                 </div>
@@ -354,7 +356,7 @@
                 if (!overlay.classList.contains('open')) {
                     overlay.style.display = 'none';
                 }
-            }, 260);
+            }, 220);
         }
         function populateCallsStatusFilter() {
             const states = [...new Set(llamadasRecords.map(row => row.estado).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));

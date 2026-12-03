@@ -449,14 +449,17 @@
             const filterInput = document.getElementById("inputFilterTable");
             const query = filterInput ? filterInput.value.trim().toLowerCase() : "";
             const isPluz = typeof isCurrentUserAdmin === 'function' && isCurrentUserAdmin();
+            const isContractorSup = Boolean(window.ContractorSupervisionService && typeof window.ContractorSupervisionService.canEditContractorSupervision === 'function' && window.ContractorSupervisionService.canEditContractorSupervision());
 
             const thSupOp = document.getElementById("thSupervisorOperativoCol");
             const thSupCrit = document.getElementById("thSupervisorCriticoCol");
+            const thContractorSup = document.getElementById("thContractorSupCol");
             const lblFilterQC = document.getElementById("lblFilterQuanticoCritico");
             const lblFilterOverdue = document.getElementById("lblFilterOverdue");
 
             if (thSupOp) thSupOp.style.display = isPluz ? "" : "none";
             if (thSupCrit) thSupCrit.style.display = isPluz ? "" : "none";
+            if (thContractorSup) thContractorSup.style.display = isContractorSup ? "" : "none";
             if (lblFilterQC) lblFilterQC.style.display = isPluz ? "inline-flex" : "none";
             if (lblFilterOverdue) lblFilterOverdue.style.display = isPluz ? "inline-flex" : "none";
 
@@ -507,6 +510,11 @@
                         const supB = typeof getSupervisorDataForTicket === 'function' ? getSupervisorDataForTicket(b.ticket) : null;
                         valA = (supA && supA.latest) ? (supA.latest.estadoCritico || '') : '';
                         valB = (supB && supB.latest) ? (supB.latest.estadoCritico || '') : '';
+                    } else if (currentSortCol === 'contractorSup') {
+                        const cA = typeof getContractorDataForTicket === 'function' ? getContractorDataForTicket(a.ticket) : null;
+                        const cB = typeof getContractorDataForTicket === 'function' ? getContractorDataForTicket(b.ticket) : null;
+                        valA = (cA && cA.latest) ? (cA.latest.estado || '') : '';
+                        valB = (cB && cB.latest) ? (cB.latest.estado || '') : '';
                     } else if (currentSortCol === 'hora_inicio') {
                         valA = a.hora_inicio || a.fecha_inicio || '';
                         valB = b.hora_inicio || b.fecha_inicio || '';
@@ -543,7 +551,7 @@
 
             if (filtered.length === 0) {
                 const emptyMsg = query ? "No hay casos pendientes que coincidan con la búsqueda." : "No hay casos pendientes.";
-                const colSpanCount = isPluz ? 13 : 11;
+                const colSpanCount = isPluz ? 13 : (isContractorSup ? 12 : 11);
                 tableBody.innerHTML = `<tr><td colspan="${colSpanCount}" class="td-empty-cell">${emptyMsg}</td></tr>`;
                 return;
             }
@@ -564,8 +572,12 @@
 
                 let supOperativoTdHtml = '';
                 let supCriticoTdHtml = '';
+                let contractorSupTdHtml = '';
                 if (isPluz) {
                     const supData = (typeof getSupervisorDataForTicket === 'function') ? getSupervisorDataForTicket(r.ticket) : null;
+                    const contractorIndicatorHtml = (window.ContractorSupervisionService && typeof window.ContractorSupervisionService.renderPluzContractorIndicatorHtml === 'function')
+                        ? window.ContractorSupervisionService.renderPluzContractorIndicatorHtml(r.ticket)
+                        : '';
                     if (supData && supData.latest) {
                         const supLatest = supData.latest;
                         const countHist = (supData.history && Array.isArray(supData.history)) ? supData.history.length : 1;
@@ -584,6 +596,7 @@
                             <td data-label="Estado (PLUZ)" class="td-cell-sup">
                                 <div class="sup-cell-top">
                                     <span class="sup-status-badge ${opBadgeClass}">${escapeHtml(opEstado)}</span>
+                                    ${contractorIndicatorHtml}
                                     <button type="button" class="btn-sup-action" onclick="openSupervisorModal('${escapeHtml(r.ticket)}')" title="Historial (${countHist}) - Clic para actualizar" aria-label="Actualizar estado operativo">
                                         🔄
                                     </button>
@@ -629,9 +642,12 @@
                     } else {
                         supOperativoTdHtml = `
                             <td data-label="Estado (PLUZ)" class="td-cell-sup">
-                                <button type="button" class="btn-sup-new" onclick="openSupervisorModal('${escapeHtml(r.ticket)}')" title="Registrar novedad de supervisión PLUZ">
-                                    ➕ Registrar
-                                </button>
+                                <div class="sup-cell-top">
+                                    <button type="button" class="btn-sup-new" onclick="openSupervisorModal('${escapeHtml(r.ticket)}')" title="Registrar novedad de supervisión PLUZ">
+                                        ➕ Registrar
+                                    </button>
+                                    ${contractorIndicatorHtml}
+                                </div>
                             </td>
                         `;
                         supCriticoTdHtml = `
@@ -640,6 +656,8 @@
                             </td>
                         `;
                     }
+                } else if (isContractorSup && window.ContractorSupervisionService && typeof window.ContractorSupervisionService.renderContractorTableCellHtml === 'function') {
+                    contractorSupTdHtml = window.ContractorSupervisionService.renderContractorTableCellHtml(r);
                 }
 
                 const hasReincidente = Boolean(r.suministro_reincidente || (r.suministro_count >= 2));
@@ -678,6 +696,7 @@
                         <td data-label="Afectación" class="td-cell-mono td-cell-center">${escapeHtml(r.afectacion)}</td>
                         ${supOperativoTdHtml}
                         ${supCriticoTdHtml}
+                        ${contractorSupTdHtml}
                     </tr>
                 `;
             }).join("");
@@ -1727,6 +1746,16 @@
                 heroEl.style.display = "none";
             }
 
+            // Tarjeta solo lectura de reporte del Contratista (si existe y feature activa)
+            const contractorCardEl = document.getElementById("supContractorReportCard");
+            if (contractorCardEl) {
+                const cardHtml = (window.ContractorSupervisionService && typeof window.ContractorSupervisionService.renderPluzModalContractorCardHtml === 'function')
+                    ? window.ContractorSupervisionService.renderPluzModalContractorCardHtml(cleanTicket)
+                    : '';
+                contractorCardEl.innerHTML = cardHtml;
+                contractorCardEl.style.display = cardHtml ? "block" : "none";
+            }
+
             // Heredar JC, estados seleccionados y detalle de criticidad previo (la nueva novedad operativa sí inicia limpia, nunca 'N/A')
             if (inJc) inJc.value = clean(supLatest ? supLatest.jefeCuadrilla : '');
             if (typeof ModalsManager !== 'undefined' && typeof ModalsManager.syncSupervisorOperaLogContext === 'function') {
@@ -1812,7 +1841,7 @@
 
             if (history.length === 0) {
                 container.innerHTML = `
-                    <div style="text-align: center; padding: 25px 12px; color: #94a3b8; font-size: 11px; background: #fff; border-radius: 6px; border: 1px dashed #cbd5e1;">
+                    <div class="sup-tl-empty">
                         🛡️ Aún no hay registros de supervisión para el ticket #${escapeHtml(ticket)}.<br>
                         Selecciona un estado y escribe una novedad arriba para comenzar la bitácora.
                     </div>
@@ -1846,35 +1875,35 @@
 
                 return `
                     <div class="sup-timeline-card ${cardModifier}${isLatest ? ' is-latest-entry' : ''}">
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-wrap: wrap; gap: 4px;">
-                            <div style="display: flex; align-items: center; gap: 4px; flex-wrap: wrap;">
+                        <div class="sup-tl-head">
+                            <div class="sup-tl-badges">
                                 ${isLatest ? '<span class="sup-timeline-latest-badge">📌 ÚLTIMA</span>' : ''}
                                 <span class="sup-status-badge ${opBadgeClass}">⚙️ ${escapeHtml(opEst)}</span>
                                 ${critEst ? `<span class="sup-status-badge ${critBadgeClass}">⚡ ${escapeHtml(critEst)}</span>` : ''}
                             </div>
-                            <span style="font-size: 11px; color: #64748b; font-weight: 600;">🕒 ${escapeHtml(entry.fecha || '')}</span>
+                            <span class="sup-tl-date">🕒 ${escapeHtml(entry.fecha || '')}</span>
                         </div>
                         ${jcVal ? `
-                            <div style="font-size: 11px; color: #0f172a; margin-bottom: 3px; font-weight: 700;">
-                                JC: <span style="font-weight: 600; color: #1e293b;">${escapeHtml(jcVal)}</span>
+                            <div class="sup-tl-jc">
+                                JC: <span class="sup-tl-jc-val">${escapeHtml(jcVal)}</span>
                             </div>
                         ` : ''}
                         ${entry.finEstimado ? `
-                            <div style="font-size: 10.5px; color: #b45309; margin-bottom: 3px; font-weight: 600;">
+                            <div class="sup-tl-eta">
                                 ⏱️ Fin Estimado: <span>${escapeHtml(formatShortDate(entry.finEstimado) || entry.finEstimado)}</span>
                             </div>
                         ` : ''}
                         ${opDet ? `
-                            <div style="font-size: 11px; color: #1e293b; line-height: 1.35; margin-bottom: 4px;">
+                            <div class="sup-tl-detail">
                                 <b>Operativo:</b> ${escapeHtml(opDet)}
                             </div>
                         ` : ''}
                         ${critDet ? `
-                            <div style="font-size: 11px; color: #9d174d; line-height: 1.35; margin-bottom: 4px;">
+                            <div class="sup-tl-detail sup-tl-detail--crit">
                                 <b>Criticidad:</b> ${escapeHtml(critDet)}
                             </div>
                         ` : ''}
-                        <div style="font-size: 9.5px; color: #94a3b8; text-align: right;">
+                        <div class="sup-tl-author">
                             Registrado por: <b>${escapeHtml(entry.usuario || 'PLUZ')}</b>
                         </div>
                     </div>
@@ -1995,17 +2024,17 @@
 
                     heroEl.innerHTML = `
                         <div class="sup-hero-card ${borderClass}">
-                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-wrap: wrap; gap: 4px;">
-                                <div style="display: flex; align-items: center; gap: 6px;">
-                                    <span style="font-size: 11px; font-weight: 800; color: #0f172a; text-transform: uppercase; letter-spacing: 0.3px;">📌 Última Novedad:</span>
+                            <div class="sup-tl-head">
+                                <div class="sup-tl-badges">
+                                    <span class="sup-hero-label">📌 Última Novedad:</span>
                                     <span class="sup-status-badge ${opBadgeClass}">⚙️ ${escapeHtml(opEst)}</span>
                                     ${critEst ? `<span class="sup-status-badge ${critBadgeClass}">${escapeHtml(critEst)}</span>` : ''}
                                 </div>
-                                <span style="font-size: 10px; color: #64748b; font-weight: 600;">🕒 ${escapeHtml(supLatest.fecha || '')} • por <b>${escapeHtml(supLatest.usuario || 'PLUZ')}</b></span>
+                                <span class="sup-tl-date">🕒 ${escapeHtml(supLatest.fecha || '')} • por <b>${escapeHtml(supLatest.usuario || 'PLUZ')}</b></span>
                             </div>
-                            ${jcVal ? `<div class="sup-hero-jc-row"><span>JC: <span style="font-weight: 600; color: #1e293b;">${escapeHtml(jcVal)}</span></span><span id="supHeroJcMeta" class="sup-hero-jc-meta"></span></div>` : ''}
-                            ${opDet ? `<div style="font-size: 11px; color: #334155; line-height: 1.35; margin-bottom: 3px;"><b>Operativo:</b> ${escapeHtml(opDet)}</div>` : ''}
-                            ${critDet && !/^n\/?a$/i.test(critDet) ? `<div style="font-size: 11px; color: #9d174d; line-height: 1.35;"><b>Criticidad:</b> ${escapeHtml(critDet)}</div>` : ''}
+                            ${jcVal ? `<div class="sup-hero-jc-row"><span>JC: <span class="sup-tl-jc-val">${escapeHtml(jcVal)}</span></span><span id="supHeroJcMeta" class="sup-hero-jc-meta"></span></div>` : ''}
+                            ${opDet ? `<div class="sup-tl-detail"><b>Operativo:</b> ${escapeHtml(opDet)}</div>` : ''}
+                            ${critDet && !/^n\/?a$/i.test(critDet) ? `<div class="sup-tl-detail sup-tl-detail--crit"><b>Criticidad:</b> ${escapeHtml(critDet)}</div>` : ''}
                         </div>
                     `;
                     heroEl.style.display = "block";
@@ -2442,8 +2471,8 @@
                         if (resolved.mode === 'exact' || resolved.mode === 'auto') operaLogMatchedCount++;
 
                         const omsBadge = inOms
-                            ? `<span style="display: inline-block; background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; border-radius: 3px; padding: 0 4px; font-size: 9px; font-weight: 700;">OMS ✓</span>`
-                            : `<span style="display: inline-block; background: #f1f5f9; color: #64748b; border: 1px solid #cbd5e1; border-radius: 3px; padding: 0 4px; font-size: 9px;">no en vista</span>`;
+                            ? `<span class="bulk-jc-tag bulk-jc-tag-exact">OMS ✓</span>`
+                            : `<span class="bulk-emp-pill">no en vista</span>`;
                         const empBadge = empVal
                             ? `<span class="bulk-emp-pill">${escapeHtml(empVal)}</span>`
                             : '';
@@ -2908,7 +2937,7 @@
             if (totalCountEl) totalCountEl.textContent = String(layers.length);
 
             if (layers.length === 0) {
-                listContainer.innerHTML = `<div style="text-align: center; padding: 24px 10px; color: #64748b; font-size: 12px;">No hay capas registradas aún. Crea una a la izquierda (ej. <b>DAN</b>).</div>`;
+                listContainer.innerHTML = `<div class="sed-layers-empty">No hay capas registradas aún. Crea una a la izquierda (ej. <b>DAN</b>).</div>`;
                 return;
             }
 
@@ -2916,21 +2945,22 @@
                 const activeCount = countActiveTicketsForSedList(layer.seds);
                 const previewSeds = layer.seds.slice(0, 6).join(', ') + (layer.seds.length > 6 ? ` (+${layer.seds.length - 6} más)` : '');
                 const safeName = escapeHtml(layer.name);
+                const ticketBadgeCls = activeCount > 0 ? 'sed-layer-badge sed-layer-badge--active' : 'sed-layer-badge sed-layer-badge--muted';
                 return `
-                    <div style="border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; background: #f8fafc;">
-                        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-                            <div style="display: flex; align-items: center; gap: 6px;">
-                                <span style="font-size: 13px; font-weight: 800; color: #0f172a;">🗂️ ${safeName}</span>
-                                <span style="font-size: 10.5px; font-weight: 700; background: #e0f2fe; color: #0369a1; padding: 1px 7px; border-radius: 999px;">${layer.seds.length} SEDs</span>
-                                <span style="font-size: 10.5px; font-weight: 700; background: ${activeCount > 0 ? '#fef3c7' : '#f1f5f9'}; color: ${activeCount > 0 ? '#b45309' : '#64748b'}; padding: 1px 7px; border-radius: 999px;">🎫 ${activeCount} tickets</span>
+                    <div class="sed-layer-item">
+                        <div class="sed-layer-item-top">
+                            <div class="sed-layer-meta">
+                                <span class="sed-layer-name">🗂️ ${safeName}</span>
+                                <span class="sed-layer-badge">${layer.seds.length} SEDs</span>
+                                <span class="${ticketBadgeCls}">🎫 ${activeCount} tickets</span>
                             </div>
-                            <div style="display: flex; gap: 4px;">
-                                <button type="button" onclick="applySedLayerFilterQuick('${safeName}')" style="background: #0284c7; color: #fff; border: none; border-radius: 5px; padding: 4px 8px; font-size: 11px; font-weight: 700; cursor: pointer;" title="Aplicar filtro con esta capa">🔍 Filtrar</button>
-                                <button type="button" onclick="editSedLayerByName('${safeName}')" style="background: #e2e8f0; color: #1e293b; border: none; border-radius: 5px; padding: 4px 8px; font-size: 11px; font-weight: 700; cursor: pointer;" title="Editar lista de SEDs">✏️ Editar</button>
-                                <button type="button" onclick="deleteSedLayerByName('${safeName}')" style="background: #fee2e2; color: #b91c1c; border: none; border-radius: 5px; padding: 4px 8px; font-size: 11px; font-weight: 700; cursor: pointer;" title="Eliminar capa">🗑️</button>
+                            <div class="sed-layer-actions">
+                                <button type="button" class="ops-btn ops-btn-primary ops-btn-sm" onclick="applySedLayerFilterQuick('${safeName}')" title="Aplicar filtro con esta capa">🔍 Filtrar</button>
+                                <button type="button" class="ops-btn ops-btn-secondary ops-btn-sm" onclick="editSedLayerByName('${safeName}')" title="Editar lista de SEDs">✏️ Editar</button>
+                                <button type="button" class="ops-btn ops-btn-danger ops-btn-sm" onclick="deleteSedLayerByName('${safeName}')" title="Eliminar capa">🗑️</button>
                             </div>
                         </div>
-                        <div style="font-size: 11px; color: #475569; margin-top: 5px; font-family: monospace; word-break: break-all;">${escapeHtml(previewSeds)}</div>
+                        <div class="sed-layer-seds-preview">${escapeHtml(previewSeds)}</div>
                     </div>
                 `;
             }).join('');

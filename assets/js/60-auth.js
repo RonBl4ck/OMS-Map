@@ -391,6 +391,12 @@ function updateUserBadge() {
     if (tabLlamadas) tabLlamadas.style.display = isAdmin ? '' : 'none';
     const tabHistorialPluz = document.getElementById('tabHistorialPluz');
     if (tabHistorialPluz) tabHistorialPluz.style.display = isAdmin ? '' : 'none';
+    const tabContratista = document.getElementById('tabContratista');
+    if (tabContratista) {
+        const showContrTab = Boolean(typeof window !== 'undefined' && window.CONTRACTOR_SUPERVISION_ACTIVE);
+        tabContratista.hidden = !showContrTab;
+        tabContratista.style.display = showContrTab ? '' : 'none';
+    }
     const tabSeguimientoDia = document.getElementById('tabSeguimientoDia');
     if (tabSeguimientoDia) tabSeguimientoDia.style.display = '';
     const btnSubnavCallsFromSeg = document.getElementById('btnSubnavCallsFromSeg');
@@ -470,6 +476,9 @@ async function loadData() {
     try {
         // 1. Revisar si config-data está en caché (TTL 15 min), evitando invocar Serverless si es reciente
         let cfg = getSessionCache('oms_config_data_' + userRole, 15 * 60 * 1000);
+        if (cfg && (cfg.contractor_supervision_active === undefined || (cfg.contractor_supervision_active && !cfg.sheets_url_contractor_supervisor))) {
+            cfg = null;
+        }
         if (isAdmin && cfg && (!cfg.sheets_url_suministros_importantes || cfg.operalog_gas_url === undefined || cfg.sheets_url_creacion_odm === undefined)) {
             cfg = null;
         }
@@ -507,6 +516,28 @@ async function loadData() {
             GOOGLE_SHEET_SED_CRITICAS_URL = (isAdmin && cfg.sheets_url_sed_criticas) ? cfg.sheets_url_sed_criticas : "";
             GOOGLE_SHEET_SUMINISTROS_IMPORTANTES_URL = (isAdmin && cfg.sheets_url_suministros_importantes) ? cfg.sheets_url_suministros_importantes : "";
             GOOGLE_SHEET_SUPERVISOR_URL = (isAdmin && cfg.sheets_url_supervisor) ? cfg.sheets_url_supervisor : "";
+            CONTRACTOR_SUPERVISION_ACTIVE = Boolean(cfg.contractor_supervision_active);
+            CONTRACTOR_SUPERVISION_ENABLED = Array.isArray(cfg.contractor_supervision_enabled) ? cfg.contractor_supervision_enabled : [];
+            GOOGLE_SHEET_CONTRACTOR_SUPERVISOR_URL = (CONTRACTOR_SUPERVISION_ACTIVE && cfg.sheets_url_contractor_supervisor) ? String(cfg.sheets_url_contractor_supervisor).trim() : "";
+            if (typeof window !== 'undefined') {
+                window.CONTRACTOR_SUPERVISION_ACTIVE = CONTRACTOR_SUPERVISION_ACTIVE;
+                window.CONTRACTOR_SUPERVISION_ENABLED = CONTRACTOR_SUPERVISION_ENABLED;
+                window.GOOGLE_SHEET_CONTRACTOR_SUPERVISOR_URL = GOOGLE_SHEET_CONTRACTOR_SUPERVISOR_URL;
+            }
+            if (typeof omsStore !== 'undefined' && typeof omsStore.setState === 'function') {
+                omsStore.setState({
+                    CONTRACTOR_SUPERVISION_ACTIVE,
+                    CONTRACTOR_SUPERVISION_ENABLED,
+                    GOOGLE_SHEET_CONTRACTOR_SUPERVISOR_URL
+                });
+            }
+            if (typeof document !== 'undefined') {
+                const tabContratista = document.getElementById('tabContratista');
+                if (tabContratista) {
+                    tabContratista.hidden = !CONTRACTOR_SUPERVISION_ACTIVE;
+                    tabContratista.style.display = CONTRACTOR_SUPERVISION_ACTIVE ? '' : 'none';
+                }
+            }
             GOOGLE_SHEET_CREACION_ODM_URL = (isAdmin && cfg.sheets_url_creacion_odm) ? cfg.sheets_url_creacion_odm : "";
             if (typeof window !== 'undefined') window.GOOGLE_SHEET_CREACION_ODM_URL = GOOGLE_SHEET_CREACION_ODM_URL;
             const operalogGasUrl = (isAdmin && cfg.operalog_gas_url) ? String(cfg.operalog_gas_url).trim() : "";
@@ -775,8 +806,61 @@ async function loadData() {
             }
         })();
 
+        const contractorSupervisorPromise = (async () => {
+            if (CONTRACTOR_SUPERVISION_ACTIVE && GOOGLE_SHEET_CONTRACTOR_SUPERVISOR_URL) {
+                let cSupCsv = getSessionCache('oms_contractor_supervisor_csv', OMS_CACHE_TTL_MS);
+                if (!cSupCsv) {
+                    let cSupUrl = GOOGLE_SHEET_CONTRACTOR_SUPERVISOR_URL;
+                    if (cSupUrl.includes('docs.google.com/spreadsheets') && !cSupUrl.includes('gviz/tq') && !cSupUrl.includes('/pub')) {
+                        const match = cSupUrl.match(/\/d\/([a-zA-Z0-9-_]+)/);
+                        if (match) {
+                            cSupUrl = `https://docs.google.com/spreadsheets/d/${match[1]}/gviz/tq?tqx=out:csv&sheet=SEGUIMIENTO_CONTRATISTA`;
+                        }
+                    }
+                    if (cSupUrl.includes('docs.google.com')) {
+                        cSupUrl += (cSupUrl.includes('?') ? '&' : '?') + '_nocache=' + Date.now();
+                    }
+
+                    try {
+                        const resp = await fetchWithTimeout(cSupUrl, {}, 12000);
+                        if (resp && resp.ok) {
+                            cSupCsv = await resp.text();
+                            setSessionCache('oms_contractor_supervisor_csv', cSupCsv);
+                        }
+                    } catch (e) {
+                        console.warn("⚠️ fetchWithTimeout falló para SEGUIMIENTO_CONTRATISTA:", e);
+                    }
+                }
+
+                if (cSupCsv) {
+                    await new Promise((resolve) => {
+                        Papa.parse(cSupCsv, {
+                            header: true,
+                            skipEmptyLines: true,
+                            complete: function(results) {
+                                if (typeof ContractorSupervisionService !== 'undefined' && typeof ContractorSupervisionService.buildContractorMapFromRows === 'function') {
+                                    ContractorSupervisionService.buildContractorMapFromRows(
+                                        results.data || [],
+                                        typeof contractorRecordsMap !== 'undefined' ? contractorRecordsMap : null
+                                    );
+                                }
+                                console.log(`👷 [Supervisión Contratista] ${typeof contractorRecordsMap !== 'undefined' ? contractorRecordsMap.size : 0} tickets con reporte contratista cargados.`);
+                                resolve();
+                            },
+                            error: function(err) {
+                                console.warn("⚠️ No se pudo cargar SEGUIMIENTO_CONTRATISTA:", err);
+                                resolve();
+                            }
+                        });
+                    });
+                }
+            } else if (typeof contractorRecordsMap !== 'undefined' && contractorRecordsMap.clear) {
+                contractorRecordsMap.clear();
+            }
+        })();
+
         await Promise.allSettled([sedsCriticasPromise, supervisorPromise]);
-        await Promise.allSettled([sedLayersPromise, suministrosImportantesPromise]);
+        await Promise.allSettled([sedLayersPromise, suministrosImportantesPromise, contractorSupervisorPromise]);
 
         // 3. Carga de Ejecutados (para alimentar el historial de 7 días y análisis, segmentado por contratista)
         if (GOOGLE_SHEET_EJECUTADOS_URL) {
@@ -949,6 +1033,7 @@ async function refreshLiveOmsData(options = {}) {
         if (storage) {
             storage.removeItem('oms_seds_criticas_csv');
             storage.removeItem('oms_supervisor_csv');
+            storage.removeItem('oms_contractor_supervisor_csv');
             if (!options.silent) {
                 storage.removeItem('oms_config_data_sed_layers');
             }
@@ -957,6 +1042,9 @@ async function refreshLiveOmsData(options = {}) {
         const loadFn = (typeof loadData === 'function') ? loadData : (typeof window !== 'undefined' ? window.loadData : null);
         if (typeof loadFn === 'function') {
             await loadFn();
+        }
+        if (typeof window !== 'undefined' && typeof window.renderContratistaView === 'function') {
+            window.renderContratistaView();
         }
 
         if (!options.silent) {

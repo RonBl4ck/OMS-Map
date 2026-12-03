@@ -42,5 +42,5 @@ test('la búsqueda por dirección usa siempre un radio de 500 metros', () => {
 test('el panel contraído se reduce a un control compacto y los iconos móviles quedan centrados', () => {
   assert.match(mapCss, /\.address-result-box\.is-collapsed\s*\{[^}]*width:\s*fit-content/);
   assert.match(mapCss, /\.address-result-box\.is-collapsed \.address-result-heading > div\s*\{\s*display:\s*none/);
-  assert.match(modernCss, /#btnOpenConfig, #btnLogout\s*\{[^}]*width:\s*44px[^}]*height:\s*44px[^}]*padding:\s*0 !important[^}]*font-size:\s*20px !important[^}]*line-height:\s*44px !important/);
+  assert.match(modernCss, /#btnOpenConfig, #btnLogout\s*\{[^}]*width:\s*44px[^}]*height:\s*44px[^}]*padding:\s*0[^}]*font-size:\s*18px[^}]*line-height:\s*1/);
 });

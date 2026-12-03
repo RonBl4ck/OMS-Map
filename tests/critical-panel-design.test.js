@@ -32,7 +32,7 @@ test('40-drawers-charts.css garantiza touch targets móviles en Critical Toast',
 
   assert.match(mobileSection, /\.critical-toast-btn-close\s*\{[^}]*min-height:\s*44px/i, 'Botón cerrar toast en móvil debe tener min-height: 44px');
   assert.match(mobileSection, /\.critical-toast-btn-close\s*\{[^}]*min-width:\s*44px/i, 'Botón cerrar toast en móvil debe tener min-width: 44px');
-  assert.match(mobileSection, /\.critical-toast-btn-action\s*\{[^}]*min-height:\s*40px/i, 'Botón acción toast en móvil debe tener min-height: 40px');
+  assert.match(mobileSection, /\.critical-toast-btn-action\s*\{[^}]*min-height:\s*44px/i, 'Botón acción toast en móvil debe tener min-height: 44px');
 });
 
 test('35-critical-panel.js usa paleta PLUZ en Chart.js y no inyecta #0284c7/#ef4444 en leyenda', () => {

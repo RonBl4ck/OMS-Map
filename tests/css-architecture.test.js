@@ -118,8 +118,8 @@ test('10-layout.css implementa el shell, navegación superior, tabs y responsive
   assert.match(layout, /\.tab-btn\.active\s*\{/, 'Debe definir estilo para tab activo');
   assert.match(layout, /\.app-data-status/, 'Debe definir .app-data-status');
   assert.match(layout, /\.td-oms-full-view/, 'Debe definir .td-oms-full-view');
-  assert.match(layout, /@media\s*\(max-width:\s*900px\)/, 'Debe incluir breakpoint de 900px');
-  assert.match(layout, /@media\s*\(max-width:\s*620px\)/, 'Debe incluir breakpoint móvil de 620px');
+  assert.match(layout, /@media\s*\(max-width:\s*1024px\)/, 'Debe incluir breakpoint tablet de 1024px');
+  assert.match(layout, /@media\s*\(max-width:\s*640px\)/, 'Debe incluir breakpoint móvil de 640px');
 });
 
 test('20-map-leaflet.css contiene MarkerCluster, controles y animaciones en mapa', () => {

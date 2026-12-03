@@ -17,9 +17,11 @@
     // Paleta oficial PLUZ (DESIGN.md - Official Palette Rule)
     const PALETTE = {
         ingresos: '#3c5a9f',            // Azul PLUZ (--pluz-blue)
+        ingresosBorder: '#2e4885',      // Azul PLUZ hover (--pluz-blue-hover)
         ingresosAlpha: 'rgba(60, 90, 159, 0.88)',
         ingresosLight: '#edf2fa',       // --pluz-blue-subtle
         cierres: '#6cab5e',             // Verde PLUZ (--pluz-green)
+        cierresBorder: '#4e8a42',       // Verde PLUZ borde/profundo
         cierresAlpha: 'rgba(108, 171, 94, 0.88)',
         cierresLight: '#eef7ec',        // --pluz-green-subtle
         cierresBosque: '#4e8a42',       // Verde profundo para backlog
@@ -33,7 +35,9 @@
         waterfallFinal: '#111c38',      // Azul oscuro PLUZ (--pluz-dark)
         cardBg: '#ffffff',
         border: '#dfe5ef',              // --border-default
+        gridLine: '#edf0f5',            // Líneas de grilla Chart.js
         textMain: '#17213a',            // --ink-primary
+        textSecondary: '#475569',       // --ink-secondary
         textMuted: '#64748b'            // --ink-muted
     };
 
@@ -69,879 +73,7 @@
      * Inyecta los estilos CSS optimizados con micro-interacciones Emil Kowalski.
      */
     function injectStyles() {
-        if (typeof document === 'undefined') return;
-        const styleId = 'seguimiento-dia-styles';
-        if (document.getElementById(styleId)) return;
-
-        const css = `
-            /* Seguimiento y Productividad Diaria - Emil Kowalski UI Styles */
-            .segdia-root {
-                --ease-spring: cubic-bezier(0.23, 1, 0.32, 1);
-                --anim-fast: 180ms var(--ease-spring);
-                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-                color: ${PALETTE.textMain};
-                display: flex;
-                flex-direction: column;
-                gap: 16px;
-                width: 100%;
-                box-sizing: border-box;
-                padding: 4px;
-            }
-
-            .segdia-root *, .segdia-root *::before, .segdia-root *::after {
-                box-sizing: border-box;
-            }
-
-            
-            /* Filtro interactivo de horario y corte acumulado */
-            .segdia-time-filter {
-                display: inline-flex;
-                align-items: center;
-                gap: 8px;
-                background: #f8fafc;
-                border: 1px solid #cbd5e1;
-                border-radius: 8px;
-                padding: 4px 10px;
-            }
-
-            .segdia-range-sublabel {
-                font-size: 12px;
-                font-weight: 600;
-                color: #475569;
-                margin: 0 1px 0 2px;
-                user-select: none;
-            }
-
-            .segdia-time-select {
-                appearance: none;
-                -webkit-appearance: none;
-                -moz-appearance: none;
-                background: #ffffff url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='%2364748b'%3e%3cpath fill-rule='evenodd' d='M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z' clip-rule='evenodd'/%3e%3c/svg%3e") no-repeat right 7px center / 13px;
-                border: 1px solid #cbd5e1;
-                border-radius: 8px;
-                padding: 5px 24px 5px 10px;
-                font-size: 12px;
-                font-weight: 600;
-                color: #1e293b;
-                font-variant-numeric: tabular-nums;
-                cursor: pointer;
-                outline: none;
-                transition: border-color 0.15s ease, box-shadow 0.15s ease;
-                min-width: 76px;
-            }
-
-            .segdia-time-select:hover {
-                border-color: #94a3b8;
-            }
-
-            .segdia-time-select:focus {
-                border-color: var(--pluz-blue, #3c5a9f);
-                box-shadow: 0 0 0 3px rgba(60, 90, 159, 0.16);
-                background-color: #ffffff;
-            }
-
-            .segdia-btn-now {
-                appearance: none;
-                border: 1px solid var(--border-default, #dfe5ef);
-                outline: none;
-                background: var(--surface-subtle, #f1f5f9);
-                color: var(--pluz-blue, #3c5a9f);
-                font-size: 12px;
-                font-weight: 700;
-                padding: 5px 11px;
-                border-radius: 6px;
-                cursor: pointer;
-                display: inline-flex;
-                align-items: center;
-                gap: 5px;
-                transition: transform 140ms var(--ease-spring), background-color 140ms ease, border-color 140ms ease, color 140ms ease;
-                user-select: none;
-            }
-
-            .segdia-btn-now:hover {
-                background: var(--pluz-blue-subtle, #edf2fa);
-                border-color: var(--pluz-blue, #3c5a9f);
-            }
-
-            .segdia-btn-now:active {
-                transform: scale(0.97);
-            }
-
-            .segdia-btn-now.is-active {
-                background: var(--pluz-blue, #3c5a9f);
-                color: #ffffff;
-                border-color: var(--pluz-blue, #3c5a9f);
-            }
-
-            .segdia-btn-24h {
-                appearance: none;
-                outline: none;
-                background: #ffffff;
-                border: 1px solid var(--border-default, #dfe5ef);
-                color: #475569;
-                font-size: 12px;
-                font-weight: 700;
-                padding: 5px 10px;
-                border-radius: 6px;
-                cursor: pointer;
-                display: inline-flex;
-                align-items: center;
-                gap: 4px;
-                transition: transform 140ms var(--ease-spring), background-color 140ms ease, border-color 140ms ease, color 140ms ease;
-                user-select: none;
-            }
-
-            .segdia-btn-24h:hover {
-                background: var(--surface-subtle, #f1f5f9);
-                color: var(--ink-primary, #17213a);
-                border-color: #cbd5e1;
-            }
-
-            .segdia-btn-24h:active {
-                transform: scale(0.97);
-            }
-
-            /* Números tabulares */
-            .segdia-tabular,
-            .segdia-kpi-val,
-            .segdia-badge-val,
-            .segdia-table td.is-num {
-                font-variant-numeric: tabular-nums;
-                letter-spacing: -0.02em;
-            }
-
-            /* Barra superior sticky de herramientas y filtros (Flat-by-default + Quiet Filter Rule) */
-            .segdia-toolbar {
-                position: sticky;
-                top: 0;
-                z-index: 15;
-                display: flex;
-                flex-wrap: wrap;
-                align-items: center;
-                justify-content: space-between;
-                gap: 10px 12px;
-                background: var(--surface-card, #ffffff);
-                border: 1px solid var(--border-default, #dfe5ef);
-                border-radius: 10px;
-                padding: 10px 14px;
-            }
-
-            .segdia-filters {
-                display: flex;
-                align-items: center;
-                gap: 8px;
-                flex-wrap: wrap;
-                width: 100%;
-            }
-
-            .segdia-filter-group {
-                display: inline-flex;
-                align-items: center;
-                gap: 6px;
-            }
-
-            .segdia-filter-label {
-                font-size: 11px;
-                font-weight: 700;
-                text-transform: uppercase;
-                letter-spacing: 0.04em;
-                color: var(--ink-muted, #64748b);
-                white-space: nowrap;
-            }
-
-            .segdia-select,
-            .segdia-input {
-                appearance: none;
-                background: var(--surface-subtle, #f1f5f9);
-                border: 1px solid var(--border-default, #dfe5ef);
-                border-radius: 6px;
-                padding: 6px 10px;
-                font-size: 12px;
-                font-weight: 600;
-                color: var(--ink-primary, #17213a);
-                outline: none;
-                transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
-            }
-
-            .segdia-select:hover,
-            .segdia-input:hover {
-                border-color: #cbd5e1;
-                background: #ffffff;
-            }
-
-            .segdia-select:focus,
-            .segdia-input:focus {
-                border-color: var(--pluz-blue, #3c5a9f);
-                background: #ffffff;
-                box-shadow: 0 0 0 3px rgba(60, 90, 159, 0.14);
-            }
-
-            /* Multi-select integrado en barra global (Quiet Filter Rule + Origin-aware popover) */
-            .segdia-multiselect-wrap {
-                min-width: 168px;
-                max-width: 240px;
-            }
-
-            .segdia-multiselect-wrap .custom-multiselect {
-                width: 100%;
-            }
-
-            .segdia-multiselect-wrap .multiselect-btn {
-                height: 31px;
-                padding: 5px 24px 5px 10px;
-                font-size: 12px;
-                font-weight: 600;
-                background: var(--surface-subtle, #f1f5f9);
-                border: 1px solid var(--border-default, #dfe5ef);
-                border-radius: 6px;
-                color: var(--ink-primary, #17213a);
-                transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease, transform 140ms var(--ease-spring);
-            }
-
-            .segdia-multiselect-wrap .multiselect-btn:hover {
-                background: #ffffff;
-                border-color: #cbd5e1;
-            }
-
-            .segdia-multiselect-wrap .multiselect-btn:active {
-                transform: scale(0.98);
-            }
-
-            .segdia-multiselect-wrap.is-filtered .multiselect-btn {
-                background: var(--pluz-blue-subtle, #edf2fa);
-                border-color: var(--pluz-blue, #3c5a9f);
-                color: var(--pluz-blue, #3c5a9f);
-            }
-
-            .segdia-multiselect-wrap .multiselect-dropdown-menu {
-                transform-origin: top left;
-                border-radius: 10px;
-                border: 1px solid var(--border-default, #dfe5ef);
-                box-shadow: 0 8px 24px rgba(17, 28, 56, 0.14);
-                animation: segdiaPopoverIn 160ms var(--ease-spring);
-            }
-
-            @keyframes segdiaPopoverIn {
-                from { opacity: 0; transform: scale(0.96) translateY(-2px); }
-                to { opacity: 1; transform: scale(1) translateY(0); }
-            }
-
-            .segdia-btn-reset-global {
-                appearance: none;
-                background: #ffffff;
-                border: 1px solid var(--border-default, #dfe5ef);
-                color: #475569;
-                font-size: 11.5px;
-                font-weight: 600;
-                padding: 5px 10px;
-                border-radius: 6px;
-                cursor: pointer;
-                margin-left: auto;
-                transition: transform 140ms var(--ease-spring), background-color 140ms ease, color 140ms ease, border-color 140ms ease;
-            }
-
-            .segdia-btn-reset-global:hover {
-                background: var(--plazo-overdue-subtle, #fdecee);
-                border-color: var(--plazo-overdue, #e63946);
-                color: var(--plazo-overdue, #e63946);
-            }
-
-            .segdia-btn-reset-global:active {
-                transform: scale(0.97);
-            }
-
-            .segdia-btn {
-                appearance: none;
-                border: 1px solid var(--border-default, #dfe5ef);
-                outline: none;
-                background: var(--surface-subtle, #f1f5f9);
-                color: var(--ink-primary, #17213a);
-                font-size: 12px;
-                font-weight: 600;
-                padding: 6px 12px;
-                border-radius: 6px;
-                cursor: pointer;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                gap: 6px;
-                transition: transform 140ms var(--ease-spring), background-color 140ms ease, color 140ms ease, border-color 140ms ease;
-                user-select: none;
-            }
-
-            .segdia-btn:hover {
-                background: #e2e8f0;
-                border-color: #cbd5e1;
-            }
-
-            .segdia-btn:active {
-                transform: scale(0.97);
-            }
-
-            .segdia-btn-primary {
-                background: var(--pluz-blue, #3c5a9f);
-                border-color: var(--pluz-blue, #3c5a9f);
-                color: #ffffff;
-            }
-
-            .segdia-btn-primary:hover {
-                background: var(--pluz-blue-hover, #2e4885);
-                border-color: var(--pluz-blue-hover, #2e4885);
-                color: #ffffff;
-            }
-
-            .segdia-btn-sm {
-                padding: 4px 10px;
-                font-size: 11px;
-                border-radius: 6px;
-            }
-
-            /* Botón Icono Compacto */
-            .segdia-btn-icon {
-                appearance: none;
-                border: 1px solid var(--border-default, #dfe5ef);
-                outline: none;
-                background: #ffffff;
-                color: #334155;
-                font-size: 13px;
-                padding: 4px 8px;
-                border-radius: 6px;
-                cursor: pointer;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                transition: transform 140ms var(--ease-spring), background-color 140ms ease, border-color 140ms ease;
-            }
-
-            .segdia-btn-icon:hover {
-                background: var(--surface-subtle, #f1f5f9);
-                border-color: #cbd5e1;
-                color: var(--ink-primary, #17213a);
-            }
-
-            .segdia-btn-icon:active {
-                transform: scale(0.95);
-            }
-
-            /* Bento Grid de Tarjetas KPI (Flat-by-Default Rule, sin barra lateral decorativa) */
-            .segdia-bento-kpis {
-                display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-                gap: 12px;
-            }
-
-            .segdia-kpi-card {
-                background: var(--surface-card, #ffffff);
-                border: 1px solid var(--border-default, #dfe5ef);
-                border-radius: 10px;
-                padding: 14px 16px;
-                display: flex;
-                flex-direction: column;
-                justify-content: space-between;
-                transition: border-color 150ms ease;
-            }
-
-            .segdia-kpi-card:hover {
-                border-color: #cbd5e1;
-            }
-
-            .segdia-kpi-head {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                margin-bottom: 6px;
-            }
-
-            .segdia-kpi-label {
-                font-size: 11px;
-                font-weight: 700;
-                text-transform: uppercase;
-                letter-spacing: 0.04em;
-                color: var(--ink-muted, #64748b);
-            }
-
-            .segdia-kpi-dot {
-                width: 8px;
-                height: 8px;
-                border-radius: 9999px;
-                flex-shrink: 0;
-            }
-
-            .segdia-kpi-card.is-ingresos .segdia-kpi-dot { background: var(--pluz-blue, #3c5a9f); }
-            .segdia-kpi-card.is-cierres .segdia-kpi-dot { background: var(--pluz-green, #6cab5e); }
-            .segdia-kpi-card.is-balance .segdia-kpi-dot { background: var(--plazo-warning, #d97706); }
-            .segdia-kpi-card.is-ttr .segdia-kpi-dot { background: var(--pluz-dark, #111c38); }
-
-            .segdia-kpi-val {
-                font-size: 26px;
-                font-weight: 800;
-                line-height: 1.1;
-                color: var(--ink-primary, #17213a);
-            }
-
-            .segdia-kpi-sub {
-                display: flex;
-                align-items: center;
-                gap: 6px;
-                margin-top: 8px;
-                font-size: 11.5px;
-                font-weight: 500;
-                color: ${PALETTE.textMuted};
-                flex-wrap: wrap;
-            }
-
-            /* Acordeones desplegables (Emil Kowalski: CSS Grid 0fr -> 1fr, 200ms ease-out) */
-            .segdia-accordion {
-                background: var(--surface-card, #ffffff);
-                border: 1px solid var(--border-default, #dfe5ef);
-                border-radius: 10px;
-                overflow: hidden;
-            }
-
-            .segdia-accordion-trigger {
-                width: 100%;
-                appearance: none;
-                border: none;
-                background: transparent;
-                padding: 13px 16px;
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: 12px;
-                cursor: pointer;
-                text-align: left;
-                color: var(--ink-primary, #17213a);
-                transition: background-color 140ms ease;
-            }
-
-            .segdia-accordion-trigger:hover {
-                background: var(--surface-canvas, #f8f9fa);
-            }
-
-            .segdia-accordion-left {
-                display: flex;
-                align-items: center;
-                gap: 10px;
-                flex-wrap: wrap;
-                min-width: 0;
-            }
-
-            .segdia-accordion-chevron {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                width: 22px;
-                height: 22px;
-                border-radius: 6px;
-                background: var(--surface-subtle, #f1f5f9);
-                color: var(--ink-secondary, #475569);
-                flex-shrink: 0;
-                transition: transform 180ms var(--ease-spring), background-color 140ms ease, color 140ms ease;
-            }
-
-            .segdia-accordion.is-open .segdia-accordion-chevron {
-                transform: rotate(90deg);
-                background: var(--pluz-blue-subtle, #edf2fa);
-                color: var(--pluz-blue, #3c5a9f);
-            }
-
-            .segdia-accordion-title {
-                margin: 0;
-                font-size: 14.5px;
-                font-weight: 700;
-                color: var(--ink-primary, #17213a);
-                letter-spacing: -0.01em;
-            }
-
-            .segdia-accordion-meta {
-                display: inline-flex;
-                align-items: center;
-                gap: 6px;
-                flex-wrap: wrap;
-                font-size: 11.5px;
-                font-weight: 600;
-                color: var(--ink-muted, #64748b);
-                font-variant-numeric: tabular-nums;
-            }
-
-            .segdia-accordion-count {
-                display: inline-flex;
-                align-items: center;
-                padding: 2px 8px;
-                border-radius: 9999px;
-                background: var(--pluz-blue-subtle, #edf2fa);
-                color: var(--pluz-blue, #3c5a9f);
-                font-size: 11.5px;
-                font-weight: 700;
-                font-variant-numeric: tabular-nums;
-            }
-
-            .segdia-accordion-count.is-green {
-                background: var(--pluz-green-subtle, #eef7ec);
-                color: #2f6b25;
-            }
-
-            .segdia-accordion-scope {
-                font-size: 11px;
-                font-weight: 600;
-                color: var(--ink-muted, #64748b);
-                background: var(--surface-subtle, #f1f5f9);
-                padding: 2px 8px;
-                border-radius: 6px;
-            }
-
-            .segdia-accordion-panel {
-                display: grid;
-                grid-template-rows: 0fr;
-                opacity: 0;
-                transition: grid-template-rows 200ms var(--ease-spring), opacity 180ms ease;
-            }
-
-            .segdia-accordion.is-open .segdia-accordion-panel {
-                grid-template-rows: 1fr;
-                opacity: 1;
-            }
-
-            .segdia-accordion-inner {
-                overflow: hidden;
-            }
-
-            .segdia-accordion-content {
-                padding: 0 16px 16px;
-                border-top: 1px solid var(--border-default, #dfe5ef);
-                display: flex;
-                flex-direction: column;
-                gap: 12px;
-            }
-
-            .segdia-closed-subbar {
-                display: flex;
-                flex-wrap: wrap;
-                align-items: center;
-                gap: 8px;
-                padding-top: 12px;
-            }
-
-            .segdia-closed-subbar .segdia-closed-ms {
-                min-width: 145px;
-                flex: 0 1 170px;
-            }
-
-            .segdia-closed-subbar .segdia-closed-search {
-                flex: 1 1 220px;
-                min-width: 200px;
-            }
-
-            @media (prefers-reduced-motion: reduce) {
-                .segdia-accordion-panel,
-                .segdia-accordion-chevron,
-                .segdia-multiselect-wrap .multiselect-dropdown-menu {
-                    transition: none !important;
-                    animation: none !important;
-                }
-            }
-
-            .segdia-pill {
-                display: inline-flex;
-                align-items: center;
-                gap: 4px;
-                padding: 2px 7px;
-                border-radius: 999px;
-                font-size: 10.5px;
-                font-weight: 600;
-            }
-
-            .segdia-pill.pill-green {
-                background: ${PALETTE.cierresLight};
-                color: #065f46;
-            }
-
-            .segdia-pill.pill-amber {
-                background: ${PALETTE.backlogLight};
-                color: #92400e;
-            }
-
-            .segdia-pill.pill-red {
-                background: ${PALETTE.criticoLight};
-                color: #991b1b;
-            }
-
-            .segdia-pill.pill-blue {
-                background: ${PALETTE.ingresosLight};
-                color: #1e40af;
-            }
-
-            /* Sección de Gráficos Bento */
-            .segdia-charts-grid {
-                display: grid;
-                grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
-                gap: 12px;
-            }
-
-            @media (max-width: 980px) {
-                .segdia-charts-grid {
-                    grid-template-columns: 1fr;
-                }
-            }
-
-            .segdia-card {
-                background: #ffffff;
-                border: 1px solid ${PALETTE.border};
-                border-radius: 12px;
-                padding: 16px;
-                box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
-                display: flex;
-                flex-direction: column;
-                gap: 12px;
-                position: relative;
-            }
-
-            .segdia-card-header {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                flex-wrap: wrap;
-                gap: 8px;
-            }
-
-            .segdia-card-title {
-                font-size: 13.5px;
-                font-weight: 700;
-                color: #0f172a;
-                margin: 0;
-            }
-
-            .segdia-card-desc {
-                font-size: 11.5px;
-                color: ${PALETTE.textMuted};
-                margin: 0;
-            }
-
-            .segdia-chart-wrapper {
-                position: relative;
-                width: 100%;
-                min-height: 250px;
-                max-height: 280px;
-            }
-
-            /* Switch superior de recurrencia SEDs / Suministros */
-            .segdia-recurrence-tabs {
-                display: inline-flex;
-                background: #f1f5f9;
-                padding: 3px;
-                border-radius: 9px;
-                gap: 3px;
-                border: 1px solid #e2e8f0;
-            }
-
-            .segdia-tab-pill {
-                appearance: none;
-                border: none;
-                outline: none;
-                background: transparent;
-                color: #64748b;
-                font-size: 12px;
-                font-weight: 600;
-                padding: 6px 14px;
-                border-radius: 7px;
-                cursor: pointer;
-                transition: all var(--anim-fast);
-                user-select: none;
-                display: inline-flex;
-                align-items: center;
-                gap: 6px;
-            }
-
-            .segdia-tab-pill:hover {
-                color: #0f172a;
-            }
-
-            .segdia-tab-pill:active {
-                transform: scale(0.97);
-            }
-
-            .segdia-tab-pill.active {
-                background: #ffffff;
-                color: #0f172a;
-                box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-            }
-
-            /* Badge de conteo de pendientes */
-            .segdia-badge-pendientes {
-                display: inline-flex;
-                align-items: center;
-                gap: 4px;
-                padding: 2.5px 8.5px;
-                border-radius: 999px;
-                font-size: 11px;
-                font-weight: 600;
-                white-space: nowrap;
-                transition: background-color var(--anim-fast);
-            }
-
-            .segdia-badge-pendientes.is-active {
-                background: rgba(239, 68, 68, 0.12);
-                color: #b91c1c;
-                border: 1px solid rgba(239, 68, 68, 0.25);
-            }
-
-            .segdia-badge-pendientes.is-zero {
-                background: #f1f5f9;
-                color: #64748b;
-                border: 1px solid #e2e8f0;
-            }
-
-            /* Tabla de recurrencia */
-            .segdia-table-container {
-                overflow-x: auto;
-                border: 1px solid ${PALETTE.border};
-                border-radius: 10px;
-                background: #ffffff;
-            }
-
-            .segdia-table {
-                width: 100%;
-                border-collapse: collapse;
-                text-align: left;
-                font-size: 12px;
-            }
-
-            .segdia-table th {
-                background: #f8fafc;
-                color: ${PALETTE.textMuted};
-                font-weight: 600;
-                font-size: 11px;
-                text-transform: uppercase;
-                letter-spacing: 0.04em;
-                padding: 9px 12px;
-                border-bottom: 1px solid ${PALETTE.border};
-                white-space: nowrap;
-            }
-
-            .segdia-table td {
-                padding: 10px 12px;
-                border-bottom: 1px solid #f1f5f9;
-                color: #1e293b;
-                vertical-align: middle;
-            }
-
-            .segdia-table tr:last-child td {
-                border-bottom: none;
-            }
-
-            .segdia-table tr:hover td {
-                background: #f8fafc;
-            }
-
-            .segdia-code-badge {
-                font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-                font-weight: 700;
-                background: #f1f5f9;
-                color: #0f172a;
-                padding: 2px 6px;
-                border-radius: 4px;
-                font-size: 11.5px;
-            }
-
-            .segdia-empty-state {
-                display: flex;
-                flex-direction: column;
-                align-items: center;
-                justify-content: center;
-                padding: 40px 20px;
-                text-align: center;
-                gap: 8px;
-                color: ${PALETTE.textMuted};
-            }
-
-            .segdia-empty-icon {
-                font-size: 28px;
-                opacity: 0.7;
-            }
-
-            .segdia-empty-title {
-                font-size: 14px;
-                font-weight: 600;
-                color: #334155;
-            }
-
-            .segdia-empty-text {
-                font-size: 12px;
-                max-width: 380px;
-            }
-
-            .segdia-btn-toggle-closures {
-                background: #f1f5f9;
-                color: #1e40af;
-                border: 1px solid #cbd5e1;
-                border-radius: 6px;
-                font-size: 11px;
-                font-weight: 600;
-                padding: 3px 8px;
-                cursor: pointer;
-                transition: all var(--anim-fast);
-            }
-            .segdia-btn-toggle-closures:hover {
-                background: #e2e8f0;
-                color: #1d4ed8;
-            }
-            .segdia-closures-row {
-                transition: all var(--anim-fast);
-            }
-            .segdia-table-nested th, .segdia-table-nested td {
-                padding: 6px 8px;
-                text-align: left;
-            }
-
-            /* Píldoras interactivas de Tickets Vigentes */
-            .segdia-pending-tickets-group {
-                display: flex;
-                flex-wrap: wrap;
-                gap: 5px;
-                align-items: center;
-            }
-            .segdia-ticket-pill {
-                display: inline-flex;
-                align-items: center;
-                gap: 4px;
-                background: #fee2e2;
-                color: #991b1b;
-                border: 1px solid #fca5a5;
-                border-radius: 6px;
-                padding: 3px 8px;
-                font-size: 11.5px;
-                font-weight: 700;
-                font-variant-numeric: tabular-nums;
-                cursor: pointer;
-                text-decoration: none;
-                transition: all var(--anim-fast);
-                outline: none;
-                user-select: none;
-                line-height: 1.25;
-                box-shadow: 0 1px 2px rgba(239, 68, 68, 0.1);
-            }
-            .segdia-ticket-pill:hover {
-                background: #fecaca;
-                color: #7f1d1d;
-                border-color: #f87171;
-                transform: translateY(-1px) scale(1.04);
-                box-shadow: 0 2px 5px rgba(239, 68, 68, 0.25);
-            }
-            .segdia-ticket-pill:active {
-                transform: scale(0.96);
-            }
-            .segdia-empty-dash {
-                color: #94a3b8;
-                font-weight: 600;
-                font-size: 13px;
-                user-select: none;
-            }
-        `;
-
-        const style = document.createElement('style');
-        style.id = styleId;
-        style.textContent = css;
-        document.head.appendChild(style);
+        // Estilos consolidados en assets/css/20-dashboard.css (tokens PLUZ + Emil Kowalski)
     }
 
     /**
@@ -2107,7 +1239,7 @@
                             label: 'Ingresos',
                             data: ingresosData,
                             backgroundColor: PALETTE.ingresos,
-                            borderColor: '#2563EB',
+                            borderColor: PALETTE.ingresosBorder,
                             borderWidth: 1,
                             borderRadius: 4,
                             barPercentage: 0.8,
@@ -2117,7 +1249,7 @@
                             label: 'Cierres',
                             data: cierresData,
                             backgroundColor: PALETTE.cierres,
-                            borderColor: '#059669',
+                            borderColor: PALETTE.cierresBorder,
                             borderWidth: 1,
                             borderRadius: 4,
                             barPercentage: 0.8,
@@ -2140,11 +1272,11 @@
                                 usePointStyle: true,
                                 pointStyle: 'circle',
                                 font: { size: 11, weight: '600' },
-                                color: '#475569'
+                                color: PALETTE.textSecondary
                             }
                         },
                         tooltip: {
-                            backgroundColor: 'rgba(15, 23, 42, 0.94)',
+                            backgroundColor: 'rgba(17, 28, 56, 0.95)',
                             titleColor: '#f8fafc',
                             bodyColor: '#e2e8f0',
                             borderColor: 'rgba(255, 255, 255, 0.12)',
@@ -2166,13 +1298,13 @@
                     scales: {
                         x: {
                             grid: { display: false },
-                            ticks: { color: '#64748b', font: { size: 10.5 } }
+                            ticks: { color: PALETTE.textMuted, font: { size: 11 } }
                         },
                         y: {
                             beginAtZero: true,
                             grace: '14%',
-                            grid: { color: '#f1f5f9' },
-                            ticks: { color: '#64748b', font: { size: 10.5 }, precision: 0 }
+                            grid: { color: PALETTE.gridLine },
+                            ticks: { color: PALETTE.textMuted, font: { size: 11 }, precision: 0 }
                         }
                     }
                 },
@@ -2185,7 +1317,7 @@
                             if (!meta || meta.hidden) return;
 
                             ctx.save();
-                            ctx.font = '700 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+                            ctx.font = '700 11px Inter, system-ui, -apple-system, sans-serif';
                             ctx.textAlign = 'center';
                             ctx.textBaseline = 'bottom';
 
@@ -2197,7 +1329,7 @@
                                 const x = bar.x;
                                 const y = Math.min(bar.y, bar.base) - 3;
 
-                                ctx.fillStyle = datasetIdx === 0 ? '#1D4ED8' : '#047857';
+                                ctx.fillStyle = datasetIdx === 0 ? PALETTE.ingresosBorder : PALETTE.cierresBosque;
                                 ctx.fillText(text, x, y);
                             });
                             ctx.restore();
@@ -2221,7 +1353,7 @@
                             label: 'Cierres en la Semana',
                             data: dataB,
                             backgroundColor: PALETTE.cierres,
-                            borderColor: '#059669',
+                            borderColor: PALETTE.cierresBorder,
                             borderWidth: 1,
                             borderRadius: 4,
                             barPercentage: 0.75
@@ -2236,7 +1368,7 @@
                     plugins: {
                         legend: { display: false },
                         tooltip: {
-                            backgroundColor: 'rgba(15, 23, 42, 0.94)',
+                            backgroundColor: 'rgba(17, 28, 56, 0.95)',
                             titleColor: '#f8fafc',
                             bodyColor: '#e2e8f0',
                             borderColor: 'rgba(255, 255, 255, 0.12)',
@@ -2253,12 +1385,12 @@
                     scales: {
                         x: {
                             beginAtZero: true,
-                            grid: { color: '#f1f5f9' },
-                            ticks: { color: '#64748b', font: { size: 10.5 }, precision: 0 }
+                            grid: { color: PALETTE.gridLine },
+                            ticks: { color: PALETTE.textMuted, font: { size: 11 }, precision: 0 }
                         },
                         y: {
                             grid: { display: false },
-                            ticks: { color: '#334155', font: { size: 11, weight: '600' } }
+                            ticks: { color: PALETTE.textMain, font: { size: 11, weight: '600' } }
                         }
                     }
                 }
@@ -2291,7 +1423,7 @@
                                 label: 'Ingresos del Día',
                                 data: ingData,
                                 backgroundColor: PALETTE.ingresosAlpha,
-                                borderColor: PALETTE.ingresos,
+                                borderColor: PALETTE.ingresosBorder,
                                 borderWidth: 1,
                                 borderRadius: 4,
                                 barPercentage: 0.8,
@@ -2301,7 +1433,7 @@
                                 label: 'Cierres del Día',
                                 data: cieData,
                                 backgroundColor: PALETTE.cierresAlpha,
-                                borderColor: PALETTE.cierres,
+                                borderColor: PALETTE.cierresBorder,
                                 borderWidth: 1,
                                 borderRadius: 4,
                                 barPercentage: 0.8,
@@ -2324,11 +1456,11 @@
                                     usePointStyle: true,
                                     pointStyle: 'circle',
                                     font: { size: 11, weight: '600' },
-                                    color: '#475569'
+                                    color: PALETTE.textSecondary
                                 }
                             },
                             tooltip: {
-                                backgroundColor: 'rgba(15, 23, 42, 0.94)',
+                                backgroundColor: 'rgba(17, 28, 56, 0.95)',
                                 titleColor: '#f8fafc',
                                 bodyColor: '#e2e8f0',
                                 borderColor: 'rgba(255, 255, 255, 0.12)',
@@ -2350,15 +1482,15 @@
                             x: {
                                 grid: { display: false },
                                 ticks: {
-                                    color: '#334155',
+                                    color: PALETTE.textMain,
                                     font: { size: 11, weight: '600' }
                                 }
                             },
                             y: {
                                 beginAtZero: true,
                                 grace: '8%',
-                                grid: { color: '#f1f5f9' },
-                                ticks: { color: '#64748b', font: { size: 10.5 }, precision: 0 }
+                                grid: { color: PALETTE.gridLine },
+                                ticks: { color: PALETTE.textMuted, font: { size: 11 }, precision: 0 }
                             }
                         }
                     },
@@ -2375,14 +1507,14 @@
                                     const text = String(val);
                                     const barHeight = Math.abs(bar.base - bar.y);
                                     ctx.save();
-                                    ctx.font = '600 10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+                                    ctx.font = '600 11px Inter, system-ui, -apple-system, sans-serif';
                                     ctx.textAlign = 'center';
                                     if (barHeight >= 18) {
                                         ctx.fillStyle = '#ffffff';
                                         ctx.textBaseline = 'middle';
                                         ctx.fillText(text, bar.x, (bar.y + bar.base) / 2);
                                     } else {
-                                        ctx.fillStyle = '#334155';
+                                        ctx.fillStyle = PALETTE.textMain;
                                         ctx.textBaseline = 'bottom';
                                         ctx.fillText(text, bar.x, bar.y - 3);
                                     }
@@ -2419,7 +1551,7 @@
                                 label: 'Ingresos del Día',
                                 data: ingHourly,
                                 backgroundColor: PALETTE.ingresosAlpha,
-                                borderColor: PALETTE.ingresos,
+                                borderColor: PALETTE.ingresosBorder,
                                 borderWidth: 1,
                                 borderRadius: 4,
                                 barPercentage: 0.85,
@@ -2429,7 +1561,7 @@
                                 label: 'Cierres del Día',
                                 data: cieHourly,
                                 backgroundColor: PALETTE.cierresAlpha,
-                                borderColor: PALETTE.cierres,
+                                borderColor: PALETTE.cierresBorder,
                                 borderWidth: 1,
                                 borderRadius: 4,
                                 barPercentage: 0.85,
@@ -2452,11 +1584,11 @@
                                     usePointStyle: true,
                                     pointStyle: 'circle',
                                     font: { size: 11, weight: '600' },
-                                    color: '#475569'
+                                    color: PALETTE.textSecondary
                                 }
                             },
                             tooltip: {
-                                backgroundColor: 'rgba(15, 23, 42, 0.94)',
+                                backgroundColor: 'rgba(17, 28, 56, 0.95)',
                                 titleColor: '#f8fafc',
                                 bodyColor: '#e2e8f0',
                                 borderColor: 'rgba(255, 255, 255, 0.12)',
@@ -2478,8 +1610,8 @@
                             x: {
                                 grid: { display: false },
                                 ticks: {
-                                    color: '#64748b',
-                                    font: { size: 10.5 },
+                                    color: PALETTE.textMuted,
+                                    font: { size: 11 },
                                     maxRotation: 0,
                                     autoSkip: true,
                                     maxTicksLimit: 12
@@ -2487,8 +1619,8 @@
                             },
                             y: {
                                 beginAtZero: true,
-                                grid: { color: '#f1f5f9' },
-                                ticks: { color: '#64748b', font: { size: 10.5 }, precision: 0 }
+                                grid: { color: PALETTE.gridLine },
+                                ticks: { color: PALETTE.textMuted, font: { size: 11 }, precision: 0 }
                             }
                         }
                     }
@@ -2530,18 +1662,18 @@
                             label: 'Flujo de Inventario',
                             data: waterfallData,
                             backgroundColor: [
-                                PALETTE.waterfallInicial,  // Inicial: Gris azulado #64748B
-                                PALETTE.ingresos,          // Nuevos (+): Azul #3B82F6
-                                PALETTE.cierres,           // Cierres Intradía (-): Verde esmeralda #10B981
-                                PALETTE.cierresBosque,     // Cierres Backlog (-): Verde bosque #059669
-                                PALETTE.waterfallFinal     // Final: Azul pizarra #1E293B
+                                PALETTE.waterfallInicial,  // Inicial: Gris azulado (--ink-muted)
+                                PALETTE.ingresos,          // Nuevos (+): Azul PLUZ (--pluz-blue)
+                                PALETTE.cierres,           // Cierres Intradía (-): Verde PLUZ (--pluz-green)
+                                PALETTE.cierresBosque,     // Cierres Backlog (-): Verde profundo PLUZ
+                                PALETTE.waterfallFinal     // Final: Azul oscuro PLUZ (--pluz-dark)
                             ],
                             borderColor: [
-                                '#475569',
-                                '#2563EB',
-                                '#059669',
-                                '#047857',
-                                '#0F172A'
+                                PALETTE.textSecondary,
+                                PALETTE.ingresosBorder,
+                                PALETTE.cierresBorder,
+                                PALETTE.cierresBosque,
+                                PALETTE.waterfallFinal
                             ],
                             borderWidth: 1,
                             borderRadius: 4,
@@ -2556,7 +1688,7 @@
                     plugins: {
                         legend: { display: false },
                         tooltip: {
-                            backgroundColor: 'rgba(15, 23, 42, 0.94)',
+                            backgroundColor: 'rgba(17, 28, 56, 0.95)',
                             titleColor: '#f8fafc',
                             bodyColor: '#e2e8f0',
                             borderColor: 'rgba(255, 255, 255, 0.12)',
@@ -2594,17 +1726,17 @@
                         x: {
                             grid: { display: false },
                             ticks: {
-                                color: '#334155',
+                                color: PALETTE.textMain,
                                 font: { size: 11, weight: '600' }
                             }
                         },
                         y: {
                             beginAtZero: true,
                             grace: '8%',
-                            grid: { color: '#f1f5f9' },
+                            grid: { color: PALETTE.gridLine },
                             ticks: {
-                                color: '#64748b',
-                                font: { size: 10.5 },
+                                color: PALETTE.textMuted,
+                                font: { size: 11 },
                                 precision: 0
                             }
                         }
@@ -2618,7 +1750,7 @@
                         if (!meta || !meta.data) return;
 
                         ctx.save();
-                        ctx.font = '700 11.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+                        ctx.font = '700 11.5px Inter, system-ui, -apple-system, sans-serif';
                         ctx.textAlign = 'center';
 
                         meta.data.forEach((bar, idx) => {
@@ -2635,7 +1767,7 @@
                                 ctx.textBaseline = 'middle';
                                 ctx.fillText(text, bar.x, centerY);
                             } else {
-                                ctx.fillStyle = '#1e293b';
+                                ctx.fillStyle = PALETTE.textMain;
                                 ctx.textBaseline = 'bottom';
                                 ctx.fillText(text, bar.x, topY - 4);
                             }
@@ -2677,11 +1809,11 @@
             const closuresCount = hasClosures ? item.closures.length : 0;
             const frText = item.fallaReal || item.falla_real || '-';
             const fallaRealBadge = (frText && frText !== '-')
-                ? `<span class="segdia-pill pill-amber" style="font-size: 11px;">⚡ ${escapeHtml(frText)}</span>`
-                : `<span style="color: #94a3b8; font-size: 11px;">-</span>`;
+                ? `<span class="segdia-pill pill-amber">⚡ ${escapeHtml(frText)}</span>`
+                : `<span class="segdia-muted-dash">-</span>`;
 
             const closuresBtn = hasClosures ? `
-                <button type="button" class="segdia-btn-icon segdia-btn-toggle-closures" data-suministro="${escapeHtml(item.suministro)}" title="Ver ${closuresCount} cierres anteriores" style="margin-right: 4px;">
+                <button type="button" class="segdia-btn-icon segdia-btn-toggle-closures segdia-btn-closures-gap" data-suministro="${escapeHtml(item.suministro)}" title="Ver ${closuresCount} cierres anteriores">
                     🔍 Cierres (${closuresCount})
                 </button>
             ` : '';
@@ -2689,24 +1821,24 @@
             const mainRow = `
                 <tr class="segdia-row-suministro" data-suministro="${escapeHtml(item.suministro)}">
                     <td>
-                        <span class="segdia-code-badge" style="color: #1e40af; background: ${PALETTE.ingresosLight};">
+                        <span class="segdia-code-badge segdia-code-badge--sum">
                             ${escapeHtml(item.suministro)}
                         </span>
                     </td>
                     <td>
-                        <div style="font-weight: 600; color: #1e293b;">SED: ${escapeHtml(item.sed)}</div>
-                        <div style="font-size: 11px; color: ${PALETTE.textMuted};">${escapeHtml(item.distrito)}</div>
+                        <div class="segdia-loc-primary">SED: ${escapeHtml(item.sed)}</div>
+                        <div class="segdia-loc-secondary">${escapeHtml(item.distrito)}</div>
                     </td>
                     <td>
                         ${fallaRealBadge}
                     </td>
-                    <td class="is-num" style="text-align: center;">
-                        <span class="segdia-badge-val" style="font-size: 13px; font-weight: 700; color: #0f172a;">${item.total7D}</span>
+                    <td class="is-num segdia-events-cell">
+                        <span class="segdia-badge-val">${item.total7D}</span>
                     </td>
                     <td>
                         ${pendingHtml}
                     </td>
-                    <td style="text-align: right; white-space: nowrap;">
+                    <td class="segdia-actions-cell">
                         ${closuresBtn}
                         <button type="button" class="segdia-btn-icon segdia-btn-focus-sed" data-sed="${escapeHtml(item.sed)}" data-suministro="${escapeHtml(item.suministro)}" title="Ubicar en mapa">
                             📍
@@ -2718,35 +1850,35 @@
             let detailRow = '';
             if (hasClosures) {
                 detailRow = `
-                    <tr id="closures-row-${escapeHtml(item.suministro)}" class="segdia-closures-row" style="display: none; background: #f8fafc;">
-                        <td colspan="6" style="padding: 10px 16px;">
-                            <div class="segdia-closures-container" style="border: 1px solid #cbd5e1; border-radius: 8px; background: #ffffff; padding: 10px 14px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
-                                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                                    <span style="font-weight: 700; font-size: 12px; color: #0f172a;">
+                    <tr id="closures-row-${escapeHtml(item.suministro)}" class="segdia-closures-row" hidden>
+                        <td colspan="6" class="segdia-closures-td">
+                            <div class="segdia-closures-container">
+                                <div class="segdia-closures-head">
+                                    <span class="segdia-closures-title">
                                         📋 Historial de Cierres Anteriores — Suministro #${escapeHtml(item.suministro)} (${closuresCount} ${closuresCount === 1 ? 'cierre' : 'cierres'})
                                     </span>
                                 </div>
-                                <div style="overflow-x: auto;">
-                                    <table class="segdia-table-nested" style="width: 100%; font-size: 11px; border-collapse: collapse;">
+                                <div class="segdia-closures-scroll">
+                                    <table class="segdia-table-nested">
                                         <thead>
-                                             <tr style="background: #f1f5f9; text-align: left; color: #475569; border-bottom: 1px solid #cbd5e1;">
-                                                <th style="padding: 6px 8px; width: 110px;">Fecha</th>
-                                                <th style="padding: 6px 8px; width: 90px;">Ticket</th>
-                                                <th style="padding: 6px 8px; width: 130px;">Técnico / Empresa</th>
-                                                <th style="padding: 6px 8px; width: 130px;">Falla (OMS)</th>
-                                                <th style="padding: 6px 8px; width: 120px;">Falla Real</th>
-                                                <th style="padding: 6px 8px;">Nota Específica</th>
+                                            <tr>
+                                                <th class="segdia-nested-col-date">Fecha</th>
+                                                <th class="segdia-nested-col-ticket">Ticket</th>
+                                                <th class="segdia-nested-col-tech">Técnico / Empresa</th>
+                                                <th class="segdia-nested-col-fault">Falla (OMS)</th>
+                                                <th class="segdia-nested-col-real">Falla Real</th>
+                                                <th>Nota Específica</th>
                                             </tr>
                                         </thead>
                                         <tbody>
                                             ${item.closures.map(c => `
-                                                <tr style="border-bottom: 1px solid #e2e8f0;">
-                                                    <td style="padding: 6px 8px; white-space: nowrap; font-variant-numeric: tabular-nums;">${escapeHtml(c.fecha)}</td>
-                                                    <td style="padding: 6px 8px; font-weight: 600; color: #1e40af;">#${escapeHtml(c.ticket)}</td>
-                                                    <td style="padding: 6px 8px;">${escapeHtml(c.tecnico)}</td>
-                                                    <td style="padding: 6px 8px;"><span class="segdia-pill pill-blue">${escapeHtml(c.falla)}</span></td>
-                                                    <td style="padding: 6px 8px;"><span class="segdia-pill pill-amber">${escapeHtml(c.falla_real || c.fallaReal)}</span></td>
-                                                    <td style="padding: 6px 8px; color: #334155; font-style: italic; word-break: break-word;">${escapeHtml(c.nota)}</td>
+                                                <tr>
+                                                    <td class="segdia-nested-date">${escapeHtml(c.fecha)}</td>
+                                                    <td class="segdia-nested-ticket">#${escapeHtml(c.ticket)}</td>
+                                                    <td>${escapeHtml(c.tecnico)}</td>
+                                                    <td><span class="segdia-pill pill-blue">${escapeHtml(c.falla)}</span></td>
+                                                    <td><span class="segdia-pill pill-amber">${escapeHtml(c.falla_real || c.fallaReal)}</span></td>
+                                                    <td class="segdia-nested-note">${escapeHtml(c.nota)}</td>
                                                 </tr>
                                             `).join('')}
                                         </tbody>
@@ -2764,11 +1896,11 @@
             const closuresCount = hasClosures ? item.closures.length : 0;
 
             const breakdownBadge = item.fallasRealesBreakdown
-                ? `<span class="segdia-pill pill-amber" style="font-size: 11px; white-space: normal; display: inline-block; max-width: 100%;" title="${escapeHtml(item.fallasRealesBreakdown)}">⚡ ${escapeHtml(item.fallasRealesBreakdown)}</span>`
-                : '<span style="color: #94a3b8; font-size: 11px;">-</span>';
+                ? `<span class="segdia-pill pill-amber segdia-pill--wrap" title="${escapeHtml(item.fallasRealesBreakdown)}">⚡ ${escapeHtml(item.fallasRealesBreakdown)}</span>`
+                : '<span class="segdia-muted-dash">-</span>';
 
             const closuresBtn = hasClosures ? `
-                <button type="button" class="segdia-btn-icon segdia-btn-toggle-closures" data-sed="${escapeHtml(item.sed)}" title="Ver ${closuresCount} atenciones anteriores en SED ${escapeHtml(item.sed)}" style="margin-right: 4px;">
+                <button type="button" class="segdia-btn-icon segdia-btn-toggle-closures segdia-btn-closures-gap" data-sed="${escapeHtml(item.sed)}" title="Ver ${closuresCount} atenciones anteriores en SED ${escapeHtml(item.sed)}">
                     🔍 Cierres (${closuresCount})
                 </button>
             ` : '';
@@ -2779,19 +1911,19 @@
                         <span class="segdia-code-badge">${escapeHtml(item.sed)}</span>
                     </td>
                     <td>
-                        <div style="font-weight: 600; color: #1e293b;">${escapeHtml(item.distrito)}</div>
-                        <div style="font-size: 11px; color: ${PALETTE.textMuted};">CT: ${escapeHtml(item.alimentador)}</div>
+                        <div class="segdia-loc-primary">${escapeHtml(item.distrito)}</div>
+                        <div class="segdia-loc-secondary">CT: ${escapeHtml(item.alimentador)}</div>
                     </td>
                     <td>
                         ${breakdownBadge}
                     </td>
-                    <td class="is-num" style="text-align: center;">
-                        <span class="segdia-badge-val" style="font-size: 13px; font-weight: 700; color: #0f172a;">${item.total7D}</span>
+                    <td class="is-num segdia-events-cell">
+                        <span class="segdia-badge-val">${item.total7D}</span>
                     </td>
                     <td>
                         ${pendingHtml}
                     </td>
-                    <td style="text-align: right; white-space: nowrap;">
+                    <td class="segdia-actions-cell">
                         ${closuresBtn}
                         <button type="button" class="segdia-btn-icon segdia-btn-focus-sed" data-sed="${escapeHtml(item.sed)}" title="Ubicar en mapa">
                             📍
@@ -2803,35 +1935,35 @@
             let detailRow = '';
             if (hasClosures) {
                 detailRow = `
-                    <tr id="closures-row-sed-${escapeHtml(item.sed)}" class="segdia-closures-row" style="display: none; background: #f8fafc;">
-                        <td colspan="6" style="padding: 10px 16px;">
-                            <div class="segdia-closures-container" style="border: 1px solid #cbd5e1; border-radius: 8px; background: #ffffff; padding: 10px 14px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
-                                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                                    <span style="font-weight: 700; font-size: 12px; color: #0f172a;">
+                    <tr id="closures-row-sed-${escapeHtml(item.sed)}" class="segdia-closures-row" hidden>
+                        <td colspan="6" class="segdia-closures-td">
+                            <div class="segdia-closures-container">
+                                <div class="segdia-closures-head">
+                                    <span class="segdia-closures-title">
                                         🏢 Historial de Fallas de Red (7D) — Subestación SED #${escapeHtml(item.sed)} (${closuresCount} ${closuresCount === 1 ? 'evento' : 'eventos'})
                                     </span>
                                 </div>
-                                <div style="overflow-x: auto;">
-                                    <table class="segdia-table-nested" style="width: 100%; font-size: 11px; border-collapse: collapse;">
+                                <div class="segdia-closures-scroll">
+                                    <table class="segdia-table-nested">
                                         <thead>
-                                            <tr style="background: #f1f5f9; text-align: left; color: #475569; border-bottom: 1px solid #cbd5e1;">
-                                                <th style="padding: 6px 8px; width: 110px;">Fecha</th>
-                                                <th style="padding: 6px 8px; width: 90px;">Ticket</th>
-                                                <th style="padding: 6px 8px; width: 130px;">Técnico / Empresa</th>
-                                                <th style="padding: 6px 8px; width: 120px;">Llave / Alim.</th>
-                                                <th style="padding: 6px 8px; width: 120px;">Falla Real</th>
-                                                <th style="padding: 6px 8px;">Nota Específica</th>
+                                            <tr>
+                                                <th class="segdia-nested-col-date">Fecha</th>
+                                                <th class="segdia-nested-col-ticket">Ticket</th>
+                                                <th class="segdia-nested-col-tech">Técnico / Empresa</th>
+                                                <th class="segdia-nested-col-fault">Llave / Alim.</th>
+                                                <th class="segdia-nested-col-real">Falla Real</th>
+                                                <th>Nota Específica</th>
                                             </tr>
                                         </thead>
                                         <tbody>
                                             ${item.closures.map(c => `
-                                                <tr style="border-bottom: 1px solid #e2e8f0;">
-                                                    <td style="padding: 6px 8px; white-space: nowrap; font-variant-numeric: tabular-nums;">${escapeHtml(c.fecha)}</td>
-                                                    <td style="padding: 6px 8px; font-weight: 600; color: #1e40af;">#${escapeHtml(c.ticket)}</td>
-                                                    <td style="padding: 6px 8px;">${escapeHtml(c.tecnico)}</td>
-                                                    <td style="padding: 6px 8px;">${escapeHtml(c.llave || '-')}</td>
-                                                    <td style="padding: 6px 8px;"><span class="segdia-pill pill-amber">${escapeHtml(c.falla_real || c.fallaReal)}</span></td>
-                                                    <td style="padding: 6px 8px; color: #334155; font-style: italic; word-break: break-word;">${escapeHtml(c.nota)}</td>
+                                                <tr>
+                                                    <td class="segdia-nested-date">${escapeHtml(c.fecha)}</td>
+                                                    <td class="segdia-nested-ticket">#${escapeHtml(c.ticket)}</td>
+                                                    <td>${escapeHtml(c.tecnico)}</td>
+                                                    <td>${escapeHtml(c.llave || '-')}</td>
+                                                    <td><span class="segdia-pill pill-amber">${escapeHtml(c.falla_real || c.fallaReal)}</span></td>
+                                                    <td class="segdia-nested-note">${escapeHtml(c.nota)}</td>
                                                 </tr>
                                             `).join('')}
                                         </tbody>
@@ -2967,32 +2099,32 @@
                                     <span>Recién cerrados</span>
                                     <span id="closedRecentChipCount" class="closed-recent-chip-count">0</span>
                                 </button>
-                                <button type="button" id="btnClosedMarkReviewed" class="segdia-btn segdia-btn-sm" style="display:none;" title="Limpiar contador de recién cerrados">
+                                <button type="button" id="btnClosedMarkReviewed" class="segdia-btn segdia-btn-sm" hidden title="Limpiar contador de recién cerrados">
                                     ✓ Marcar revisados
                                 </button>
                                 <input id="inputFilterCerrados" class="segdia-input segdia-closed-search" placeholder="Buscar Ticket, ODM, técnico, SED o nota…" autocomplete="off" aria-label="Buscar en seguimiento de cerrados">
                                 <button type="button" id="btnResetClosedFilters" class="segdia-btn segdia-btn-sm" title="Limpiar filtros locales de cerrados">Limpiar</button>
-                                <button type="button" id="btnExportCerrados" class="segdia-btn segdia-btn-sm" style="background:var(--pluz-green,#6cab5e);border-color:var(--pluz-green,#6cab5e);color:#fff;" title="Exportar cerrados visibles a Excel">
+                                <button type="button" id="btnExportCerrados" class="segdia-btn segdia-btn-sm segdia-btn-export" title="Exportar cerrados visibles a Excel">
                                     Exportar Excel
                                 </button>
                             </div>
-                            <div id="closedStatus" style="font-size:11.5px;color:var(--ink-muted,#64748b);font-variant-numeric:tabular-nums;">Cargando cierres…</div>
-                            <div class="tech-table-scroll" style="overflow:auto;max-height:540px;border:1px solid var(--border-default,#dfe5ef);border-radius:8px;">
-                                <table class="tech-table closed-table" style="width:100%;border-collapse:collapse;font-size:12px;">
+                            <div id="closedStatus" class="segdia-closed-status">Cargando cierres…</div>
+                            <div class="tech-table-scroll segdia-closed-table-wrap">
+                                <table class="tech-table closed-table">
                                     <thead>
-                                        <tr style="background:var(--pluz-dark,#111c38);color:#fff;position:sticky;top:0;z-index:4;">
-                                            <th style="width:128px;" data-closed-sort="fin" data-label="Cierre / Dur." onclick="sortCerradosTable('fin')" title="Ordenar por hora de cierre">Cierre / Dur. <span>▼</span></th>
-                                            <th style="width:158px;" data-closed-sort="ticket" data-label="Ticket / Estado" onclick="sortCerradosTable('ticket')" title="Ordenar por Ticket">Ticket / Estado <span>↕</span></th>
-                                            <th style="width:148px;" data-closed-sort="tecnico" data-label="Quién cerró" onclick="sortCerradosTable('tecnico')" title="Ordenar por Técnico">Quién cerró <span>↕</span></th>
-                                            <th style="width:185px;" data-closed-sort="sed" data-label="SED / Zona" onclick="sortCerradosTable('sed')" title="Ordenar por SED">SED / Zona <span>↕</span></th>
-                                            <th style="width:170px;" data-closed-sort="tipo" data-label="Falla" onclick="sortCerradosTable('tipo')" title="Ordenar por tipo de falla">Falla <span>↕</span></th>
-                                            <th style="min-width:260px;">Nota declarada</th>
+                                        <tr class="segdia-closed-thead-row">
+                                            <th class="segdia-col-cierre" data-closed-sort="fin" data-label="Cierre / Dur." onclick="sortCerradosTable('fin')" title="Ordenar por hora de cierre">Cierre / Dur. <span>▼</span></th>
+                                            <th class="segdia-col-ticket" data-closed-sort="ticket" data-label="Ticket / Estado" onclick="sortCerradosTable('ticket')" title="Ordenar por Ticket">Ticket / Estado <span>↕</span></th>
+                                            <th class="segdia-col-tech" data-closed-sort="tecnico" data-label="Quién cerró" onclick="sortCerradosTable('tecnico')" title="Ordenar por Técnico">Quién cerró <span>↕</span></th>
+                                            <th class="segdia-col-sed" data-closed-sort="sed" data-label="SED / Zona" onclick="sortCerradosTable('sed')" title="Ordenar por SED">SED / Zona <span>↕</span></th>
+                                            <th class="segdia-col-fault" data-closed-sort="tipo" data-label="Falla" onclick="sortCerradosTable('tipo')" title="Ordenar por tipo de falla">Falla <span>↕</span></th>
+                                            <th class="segdia-col-note">Nota declarada</th>
                                         </tr>
                                     </thead>
                                     <tbody id="cerradosTableBody"></tbody>
                                 </table>
                             </div>
-                            <div id="closedLoadMoreWrap" style="display:none;justify-content:center;">
+                            <div id="closedLoadMoreWrap" class="segdia-load-more-wrap" hidden>
                                 <button type="button" id="btnClosedLoadMore" class="segdia-btn segdia-btn-primary segdia-btn-sm">Mostrar más</button>
                             </div>
                         </div>
@@ -3034,7 +2166,7 @@
                             <button type="button" id="btnSegdia24h" class="segdia-btn-24h" title="Restablecer jornada completa (24 horas)">24h</button>
                         </div>
 
-                        <button type="button" id="btnSegdiaResetGlobal" class="segdia-btn-reset-global" style="display:none;" title="Restablecer todos los filtros globales">Limpiar filtros</button>
+                        <button type="button" id="btnSegdiaResetGlobal" class="segdia-btn-reset-global" hidden title="Restablecer todos los filtros globales">Limpiar filtros</button>
                     </div>
                 </div>
 
@@ -3262,7 +2394,7 @@
 
         const btnReset = document.getElementById('btnSegdiaResetGlobal');
         if (btnReset) {
-            btnReset.style.display = hasActiveGlobalFilters(isAdmin) ? 'inline-flex' : 'none';
+            btnReset.hidden = !hasActiveGlobalFilters(isAdmin);
         }
     }
 
@@ -3380,17 +2512,24 @@
         const cardDescB = isWeek ? 'Producción acumulada de contratistas en los últimos 7 días' : 'Flujo de inventario: Inicial, Nuevos, Intradía, Backlog y Remanente final';
 
         // 1. Renderizar KPIs + Gráficos
+        const isInitialEmpty = pendientes.length === 0 && ejecutados.length === 0;
+        const kpiLoadingAttr = isInitialEmpty ? ' data-loading-kpi' : '';
+        const kpiIngresosVal = isInitialEmpty ? '—' : productivity.ingresosTotal;
+        const kpiCierresVal = isInitialEmpty ? '—' : productivity.cierresTotal;
+        const kpiBalanceVal = isInitialEmpty ? '—' : balanceDisplay;
+        const kpiTtrVal = isInitialEmpty ? '—' : (productivity.ttrPromedioHoras > 0 ? productivity.ttrPromedioHoras + 'h' : '--');
+        const hasChartData = productivity.ingresosTotal > 0 || productivity.cierresTotal > 0;
+
         const metricsMount = document.getElementById('segdiaMetricsMount');
         if (metricsMount) {
             metricsMount.innerHTML = `
-                <div style="display:flex;flex-direction:column;gap:14px;">
+                <div class="segdia-metrics-stack">
                     <div class="segdia-bento-kpis">
                         <div class="segdia-kpi-card is-ingresos">
                             <div class="segdia-kpi-head">
                                 <span class="segdia-kpi-label">${isWeek ? 'Ingresos (7 Días)' : 'Ingresos del Día'}</span>
-                                <span class="segdia-kpi-dot" aria-hidden="true"></span>
                             </div>
-                            <div class="segdia-kpi-val">${productivity.ingresosTotal}</div>
+                            <div class="segdia-kpi-val"${kpiLoadingAttr}>${kpiIngresosVal}</div>
                             <div class="segdia-kpi-sub">
                                 <span class="segdia-pill pill-blue">Nuevos tickets</span>
                                 <span>${isWeek ? 'semana móvil 7D' : 'registrados en fecha'}</span>
@@ -3400,9 +2539,8 @@
                         <div class="segdia-kpi-card is-cierres">
                             <div class="segdia-kpi-head">
                                 <span class="segdia-kpi-label">${isWeek ? 'Cierres (7 Días)' : 'Cierres del Día'}</span>
-                                <span class="segdia-kpi-dot" aria-hidden="true"></span>
                             </div>
-                            <div class="segdia-kpi-val">${productivity.cierresTotal}</div>
+                            <div class="segdia-kpi-val"${kpiLoadingAttr}>${kpiCierresVal}</div>
                             <div class="segdia-kpi-sub">
                                 <span class="segdia-pill pill-green">${productivity.pctIntradia}% intradía</span>
                                 <span class="segdia-pill pill-amber">${productivity.pctBacklog}% backlog</span>
@@ -3412,9 +2550,8 @@
                         <div class="segdia-kpi-card is-balance">
                             <div class="segdia-kpi-head">
                                 <span class="segdia-kpi-label">Balance Neto</span>
-                                <span class="segdia-kpi-dot" aria-hidden="true"></span>
                             </div>
-                            <div class="segdia-kpi-val">${balanceDisplay}</div>
+                            <div class="segdia-kpi-val"${kpiLoadingAttr}>${kpiBalanceVal}</div>
                             <div class="segdia-kpi-sub">
                                 <span class="segdia-pill ${balanceColorClass}">${balanceText}</span>
                             </div>
@@ -3423,9 +2560,8 @@
                         <div class="segdia-kpi-card is-ttr">
                             <div class="segdia-kpi-head">
                                 <span class="segdia-kpi-label">TTR Promedio</span>
-                                <span class="segdia-kpi-dot" aria-hidden="true"></span>
                             </div>
-                            <div class="segdia-kpi-val">${productivity.ttrPromedioHoras > 0 ? productivity.ttrPromedioHoras + 'h' : '--'}</div>
+                            <div class="segdia-kpi-val"${kpiLoadingAttr}>${kpiTtrVal}</div>
                             <div class="segdia-kpi-sub">
                                 <span>Horas promedio de resolución</span>
                             </div>
@@ -3441,7 +2577,9 @@
                                 </div>
                             </div>
                             <div class="segdia-chart-wrapper">
-                                <canvas id="chartSeguimientoA"></canvas>
+                                ${hasChartData
+                                    ? '<canvas id="chartSeguimientoA"></canvas>'
+                                    : '<div class="segdia-chart-empty">Sin movimientos registrados para el filtro seleccionado.</div>'}
                             </div>
                         </div>
 
@@ -3453,7 +2591,9 @@
                                 </div>
                             </div>
                             <div class="segdia-chart-wrapper">
-                                <canvas id="chartSeguimientoB"></canvas>
+                                ${hasChartData
+                                    ? '<canvas id="chartSeguimientoB"></canvas>'
+                                    : '<div class="segdia-chart-empty">Sin movimientos registrados para el filtro seleccionado.</div>'}
                             </div>
                         </div>
                     </div>
@@ -3470,10 +2610,10 @@
         const recBody = document.getElementById('segdiaRecurrenceBodyMount');
         if (recBody) {
             recBody.innerHTML = `
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-top:12px;">
-                    <div style="display:flex;gap:8px;align-items:center;flex:1;min-width:240px;">
-                        <input type="text" id="inputSearchRecurrent" class="segdia-input" style="flex:1;max-width:380px;" placeholder="${isSuministrosTab ? 'Buscar suministro, código SED o distrito…' : 'Buscar por código SED, distrito o alimentador…'}" value="${escapeHtml(state.searchQuery7D)}">
-                        <span style="font-size:11.5px;color:${PALETTE.textMuted};font-variant-numeric:tabular-nums;">
+                <div class="segdia-recurrence-toolbar">
+                    <div class="segdia-recurrence-search-wrap">
+                        <input type="text" id="inputSearchRecurrent" class="segdia-input segdia-recurrence-search" placeholder="${isSuministrosTab ? 'Buscar suministro, código SED o distrito…' : 'Buscar por código SED, distrito o alimentador…'}" value="${escapeHtml(state.searchQuery7D)}">
+                        <span class="segdia-recurrence-counter">
                             Mostrando <b>${displayedItems.length}</b> de <b>${filteredItems.length}</b>
                         </span>
                     </div>
@@ -3488,12 +2628,12 @@
                         <table class="segdia-table">
                             <thead>
                                 <tr>
-                                    <th style="width: 105px;">${isSuministrosTab ? 'Suministro' : 'SED'}</th>
-                                    <th style="width: 195px;">${isSuministrosTab ? 'SED Asignada / Distrito' : 'Ubicación / CT'}</th>
-                                    <th style="min-width: 240px;">${isSuministrosTab ? 'Falla Real' : 'Fallas Reales'}</th>
-                                    <th style="width: 85px; text-align: center;">Eventos 7D</th>
-                                    <th style="width: 255px;">Pendientes</th>
-                                    <th style="width: 135px; text-align: right;">Acción</th>
+                                    <th class="segdia-col-code">${isSuministrosTab ? 'Suministro' : 'SED'}</th>
+                                    <th class="segdia-col-loc">${isSuministrosTab ? 'SED Asignada / Distrito' : 'Ubicación / CT'}</th>
+                                    <th class="segdia-col-fallas">${isSuministrosTab ? 'Falla Real' : 'Fallas Reales'}</th>
+                                    <th class="segdia-col-events">Eventos 7D</th>
+                                    <th class="segdia-col-pending">Pendientes</th>
+                                    <th class="segdia-col-actions">Acción</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -3509,7 +2649,7 @@
                 </div>
 
                 ${filteredItems.length > state.limit7D ? `
-                    <div style="display:flex;justify-content:center;margin-top:4px;">
+                    <div class="segdia-expand-wrap">
                         <button type="button" id="btnToggleExpandRecurrent" class="segdia-btn segdia-btn-sm">
                             ${state.expanded7D ? 'Mostrar solo Top 20' : `Ver todos (${filteredItems.length} registros)`}
                         </button>
@@ -3589,11 +2729,11 @@
                     if (targetId) {
                         const row = document.getElementById(targetId);
                         if (row) {
-                            const isHidden = row.style.display === 'none';
-                            row.style.display = isHidden ? 'table-row' : 'none';
+                            const isOpening = row.hidden;
+                            row.hidden = !isOpening;
                             const matchNum = toggleBtn.title.match(/\d+/);
                             const numStr = matchNum ? ` (${matchNum[0]})` : '';
-                            toggleBtn.textContent = isHidden ? '▲ Ocultar' : `🔍 Cierres${numStr}`;
+                            toggleBtn.textContent = isOpening ? '▲ Ocultar' : `🔍 Cierres${numStr}`;
                         }
                     }
                     return;
@@ -3683,12 +2823,12 @@
             <table class="segdia-table">
                 <thead>
                     <tr>
-                        <th style="width: 105px;">${isSuministrosTab ? 'Suministro' : 'SED'}</th>
-                        <th style="width: 195px;">${isSuministrosTab ? 'SED Asignada / Distrito' : 'Ubicación / CT'}</th>
-                        <th style="min-width: 240px;">${isSuministrosTab ? 'Falla Real' : 'Fallas Reales'}</th>
-                        <th style="width: 85px; text-align: center;">Eventos 7D</th>
-                        <th style="width: 255px;">Pendientes</th>
-                        <th style="width: 135px; text-align: right;">Acción</th>
+                        <th class="segdia-col-code">${isSuministrosTab ? 'Suministro' : 'SED'}</th>
+                        <th class="segdia-col-loc">${isSuministrosTab ? 'SED Asignada / Distrito' : 'Ubicación / CT'}</th>
+                        <th class="segdia-col-fallas">${isSuministrosTab ? 'Falla Real' : 'Fallas Reales'}</th>
+                        <th class="segdia-col-events">Eventos 7D</th>
+                        <th class="segdia-col-pending">Pendientes</th>
+                        <th class="segdia-col-actions">Acción</th>
                     </tr>
                 </thead>
                 <tbody>

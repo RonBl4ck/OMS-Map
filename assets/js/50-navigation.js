@@ -14,6 +14,9 @@
         const tabCreacionOrdenes = document.getElementById('tabCreacionOrdenes');
         const tabTecnicos = document.getElementById('tabTecnicos');
         const tecnicosOverlay = document.getElementById('tecnicosModalOverlay');
+        const tabContratista = document.getElementById('tabContratista');
+        const contratistaOverlay = document.getElementById('contratistaOverlay');
+        const btnCloseContratista = document.getElementById('btnCloseContratista');
         const tabHistorialPluz = document.getElementById('tabHistorialPluz');
         const tabLlamadas = document.getElementById('tabLlamadas');
         const tabMapaEl = document.getElementById("tabMapa");
@@ -24,6 +27,7 @@
             { tab: tabTdOms, panel: fullViewOverlay, name: 'indicators' },
             { tab: tabSeguimientoDia, panel: seguimientoDiaOverlay, name: 'productivity' },
             { tab: tabTecnicos, panel: tecnicosOverlay, name: 'tracking' },
+            { tab: tabContratista, panel: contratistaOverlay, name: 'contratista' },
             { tab: tabHistorialPluz, panel: historialPluzOverlay, name: 'historialPluz' },
             { tab: tabLlamadas, panel: llamadasOverlay, name: 'calls' },
             { tab: tabCreacionOrdenes, panel: creacionOrdenesOverlay, name: 'orderCreation' }
@@ -127,6 +131,17 @@
                 renderHistorialPluz();
             }
         }
+        function showContratistaView() {
+            const isEnabled = (typeof window !== 'undefined' && window.CONTRACTOR_SUPERVISION_ACTIVE === true) ||
+                (typeof ContractorSupervisionService !== 'undefined' &&
+                 typeof ContractorSupervisionService.isFeatureEnabledForCurrentUser === 'function' &&
+                 ContractorSupervisionService.isFeatureEnabledForCurrentUser());
+            if (!isEnabled) return;
+            selectPrimaryView('contratista');
+            if (typeof window.renderContratistaView === 'function') {
+                window.renderContratistaView();
+            }
+        }
 
         selectPrimaryView('map');
 
@@ -138,12 +153,14 @@
         if (tabLlamadas) tabLlamadas.addEventListener('click', showLlamadasView);
         if (tabCreacionOrdenes) tabCreacionOrdenes.addEventListener('click', showCreacionOrdenesView);
         if (tabTecnicos) tabTecnicos.addEventListener('click', showTecnicosView);
+        if (tabContratista) tabContratista.addEventListener('click', showContratistaView);
         if (tabMapaEl) tabMapaEl.addEventListener("click", showMapView);
         if (btnCloseModal) btnCloseModal.addEventListener("click", showMapView);
         if (btnCloseLlamadas) btnCloseLlamadas.addEventListener('click', showMapView);
         if (btnCloseHistorialPluz) btnCloseHistorialPluz.addEventListener('click', showMapView);
         if (btnCloseSeguimientoDia) btnCloseSeguimientoDia.addEventListener('click', showMapView);
         if (btnCloseCreacionOrdenes) btnCloseCreacionOrdenes.addEventListener('click', showMapView);
+        if (btnCloseContratista) btnCloseContratista.addEventListener('click', showMapView);
 
         // Sub-navegación segmentada (Arquitectura B)
         document.getElementById('btnSubnavPlazos')?.addEventListener('click', showDashboardView);
@@ -164,12 +181,21 @@
 
         if (typeof window !== 'undefined') {
             window.showHistorialPluzView = showHistorialPluzView;
+            window.showContratistaView = showContratistaView;
             window.showCerradosView = showCerradosView;
             window.showSeguimientoDiaView = showSeguimientoDiaView;
             window.showCreacionOrdenesView = showCreacionOrdenesView;
         }
         const mobileActionsTrigger = document.getElementById('btnMobileActions');
         const mobileActionsMenu = document.getElementById('mobileActionsMenu');
+        const syncMobileActionsSummary = () => {
+            const pendEl = document.getElementById('mobileActionsPendCount');
+            const timeEl = document.getElementById('mobileActionsUpdateTime');
+            const navCount = document.getElementById('topNavCount')?.textContent?.trim() || '—';
+            const navTime = document.getElementById('topNavTime')?.textContent?.trim() || '🕒 --:--';
+            if (pendEl) pendEl.textContent = `Pend. BT: ${navCount}`;
+            if (timeEl) timeEl.textContent = navTime;
+        };
         const closeMobileActions = () => {
             if (!mobileActionsTrigger || !mobileActionsMenu) return;
             mobileActionsTrigger.setAttribute('aria-expanded', 'false');
@@ -179,8 +205,12 @@
             event.stopPropagation();
             const willOpen = mobileActionsMenu?.hidden;
             if (!mobileActionsMenu) return;
+            if (willOpen) syncMobileActionsSummary();
             mobileActionsMenu.hidden = !willOpen;
             mobileActionsTrigger.setAttribute('aria-expanded', String(willOpen));
+        });
+        document.getElementById('btn-mobile-refresh-oms')?.addEventListener('click', () => {
+            document.getElementById('btnRefreshLiveOms')?.click();
         });
         mobileActionsMenu?.addEventListener('click', closeMobileActions);
         document.addEventListener('click', event => {

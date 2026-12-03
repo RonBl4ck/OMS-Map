@@ -37,9 +37,13 @@
         var GOOGLE_SHEET_SED_CRITICAS_URL = (typeof omsStore !== 'undefined') ? (omsStore.get('GOOGLE_SHEET_SED_CRITICAS_URL') || "") : "";
         var GOOGLE_SHEET_SUMINISTROS_IMPORTANTES_URL = (typeof omsStore !== 'undefined') ? (omsStore.get('GOOGLE_SHEET_SUMINISTROS_IMPORTANTES_URL') || "") : "";
         var GOOGLE_SHEET_SUPERVISOR_URL = (typeof omsStore !== 'undefined') ? (omsStore.get('GOOGLE_SHEET_SUPERVISOR_URL') || "") : "";
+        var GOOGLE_SHEET_CONTRACTOR_SUPERVISOR_URL = (typeof omsStore !== 'undefined') ? (omsStore.get('GOOGLE_SHEET_CONTRACTOR_SUPERVISOR_URL') || "") : "";
+        var CONTRACTOR_SUPERVISION_ACTIVE = (typeof omsStore !== 'undefined') ? Boolean(omsStore.get('CONTRACTOR_SUPERVISION_ACTIVE')) : false;
+        var CONTRACTOR_SUPERVISION_ENABLED = (typeof omsStore !== 'undefined' && Array.isArray(omsStore.get('CONTRACTOR_SUPERVISION_ENABLED'))) ? omsStore.get('CONTRACTOR_SUPERVISION_ENABLED') : [];
         var GOOGLE_SHEET_CREACION_ODM_URL = (typeof omsStore !== 'undefined') ? (omsStore.get('GOOGLE_SHEET_CREACION_ODM_URL') || "") : "";
         var supervisorRecordsMap = (typeof omsStore !== 'undefined' && omsStore.get('supervisorRecordsMap')) || new Map();
         var supervisorRecordsBySedMap = (typeof omsStore !== 'undefined' && omsStore.get('supervisorRecordsBySedMap')) || new Map();
+        var contractorRecordsMap = (typeof omsStore !== 'undefined' && omsStore.get('contractorRecordsMap')) || new Map();
         var suministrosImportantesMap = (typeof omsStore !== 'undefined' && omsStore.get('suministrosImportantesMap')) || new Map();
 
         function normalizeSuministroCode(val) {
@@ -68,6 +72,10 @@
         if (typeof window !== 'undefined') {
             window.supervisorRecordsMap = supervisorRecordsMap;
             window.supervisorRecordsBySedMap = supervisorRecordsBySedMap;
+            window.contractorRecordsMap = contractorRecordsMap;
+            window.GOOGLE_SHEET_CONTRACTOR_SUPERVISOR_URL = GOOGLE_SHEET_CONTRACTOR_SUPERVISOR_URL;
+            window.CONTRACTOR_SUPERVISION_ACTIVE = CONTRACTOR_SUPERVISION_ACTIVE;
+            window.CONTRACTOR_SUPERVISION_ENABLED = CONTRACTOR_SUPERVISION_ENABLED;
             window.suministrosImportantesMap = suministrosImportantesMap;
             window.normalizeSuministroCode = normalizeSuministroCode;
             window.getSuministroImportante = getSuministroImportante;
@@ -141,6 +149,50 @@
             if (!ticket) return null;
             const key = String(ticket).trim().toLowerCase();
             return supervisorRecordsMap.get(key) || null;
+        }
+
+        function getContractorDataForTicket(ticket) {
+            if (typeof window !== 'undefined' && window.ContractorSupervisionService && typeof window.ContractorSupervisionService.getContractorDataForTicket === 'function') {
+                return window.ContractorSupervisionService.getContractorDataForTicket(ticket);
+            }
+            if (!ticket) return null;
+            const key = String(ticket).trim().toLowerCase();
+            return contractorRecordsMap.get(key) || null;
+        }
+
+        function addContractorLogOptimistic(entry) {
+            if (typeof window !== 'undefined' && window.ContractorSupervisionService && typeof window.ContractorSupervisionService.addContractorLogOptimistic === 'function') {
+                return window.ContractorSupervisionService.addContractorLogOptimistic(entry);
+            }
+            if (!entry || !entry.ticket) return;
+            const key = String(entry.ticket).trim().toLowerCase();
+            let data = contractorRecordsMap.get(key);
+            const normalizedEntry = {
+                fecha: cleanSupVal(entry.fecha || entry.fechaActualizacion),
+                ticket: String(entry.ticket).trim(),
+                odm: cleanSupVal(entry.odm),
+                empresa: cleanSupVal(entry.empresa).toUpperCase(),
+                estado: cleanSupVal(entry.estado).toUpperCase(),
+                tecnico: cleanSupVal(entry.tecnico || entry.jc).toUpperCase(),
+                codigo: cleanSupVal(entry.codigo),
+                horaRestauracion: cleanSupVal(entry.horaRestauracion || entry.hora_restauracion),
+                descargo: cleanSupVal(entry.descargo),
+                sed: cleanSupVal(entry.sed),
+                suministro: cleanSupVal(entry.suministro),
+                intervalo: cleanSupVal(entry.intervalo),
+                usuario: cleanSupVal(entry.usuario) || 'CONTRATISTA'
+            };
+            if (!data) {
+                data = { latest: normalizedEntry, history: [normalizedEntry] };
+                contractorRecordsMap.set(key, data);
+            } else {
+                data.latest = normalizedEntry;
+                if (!Array.isArray(data.history)) data.history = [];
+                data.history.unshift(normalizedEntry);
+            }
+            if (typeof omsStore !== 'undefined' && typeof omsStore.setState === 'function') {
+                omsStore.setState({ contractorRecordsMap });
+            }
         }
 
         function getSupervisorLogsForSed(sed) {
@@ -290,6 +342,8 @@
             window.recordMatchesAssignedContractor = recordMatchesAssignedContractor;
             window.cleanSupVal = cleanSupVal;
             window.getSupervisorDataForTicket = getSupervisorDataForTicket;
+            window.getContractorDataForTicket = getContractorDataForTicket;
+            window.addContractorLogOptimistic = addContractorLogOptimistic;
             window.getSupervisorLogsForSed = getSupervisorLogsForSed;
             window.getTicketPluzStatus = getTicketPluzStatus;
             window.getTicketPluzTechnician = getTicketPluzTechnician;
@@ -297,6 +351,7 @@
             window.addSupervisorLogOptimistic = addSupervisorLogOptimistic;
             window.supervisorRecordsMap = supervisorRecordsMap;
             window.supervisorRecordsBySedMap = supervisorRecordsBySedMap;
+            window.contractorRecordsMap = contractorRecordsMap;
             window.getFaultIconSvg = getFaultIconSvg;
             window.getFaultIconHtml = getFaultIconHtml;
         }

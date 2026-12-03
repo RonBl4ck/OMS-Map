@@ -153,7 +153,7 @@
 
         const markReadBtn = document.getElementById('btnClosedMarkReviewed');
         if (markReadBtn) {
-            markReadBtn.style.display = count > 0 ? 'inline-flex' : 'none';
+            markReadBtn.hidden = count === 0;
         }
     }
 
@@ -389,7 +389,9 @@
         document.querySelectorAll('[data-closed-sort]').forEach(header => {
             const key = header.dataset.closedSort;
             const label = header.dataset.label;
-            header.innerHTML = `${escapeHtml(label)} <span style="opacity:${key === currentClosedSortCol ? '1' : '.35'}">${key === currentClosedSortCol ? (currentClosedSortDir === 'asc' ? '▲' : '▼') : '↕'}</span>`;
+            const isActive = key === currentClosedSortCol;
+            const arrow = isActive ? (currentClosedSortDir === 'asc' ? '▲' : '▼') : '↕';
+            header.innerHTML = `${escapeHtml(label)} <span class="closed-sort-icon${isActive ? ' is-active' : ''}" aria-hidden="true">${arrow}</span>`;
         });
     }
 
@@ -522,17 +524,23 @@
         const loadMoreBtn = document.getElementById('btnClosedLoadMore');
         if (loadMoreWrap && loadMoreBtn) {
             const remaining = records.length - visibleSlice.length;
-            loadMoreWrap.style.display = remaining > 0 ? 'flex' : 'none';
+            loadMoreWrap.hidden = remaining <= 0;
             if (remaining > 0) {
                 loadMoreBtn.textContent = `Mostrar más (${remaining} restantes)`;
             }
         }
 
         if (!visibleSlice.length) {
-            const emptyMsg = onlyRecentMode
-                ? 'No hay tickets recién cerrados pendientes de revisión. Desactiva "Recién cerrados" para ver el historial.'
-                : 'No hay tickets cerrados para los filtros seleccionados.';
-            body.innerHTML = `<tr><td colspan="6" style="padding:22px;text-align:center;color:#64748b;">${emptyMsg}</td></tr>`;
+            let emptyTitle = 'Sin coincidencias';
+            let emptyMsg = 'No hay tickets cerrados para los filtros seleccionados.';
+            if (allClosedTickets.length === 0) {
+                emptyTitle = 'Sin cierres cargados';
+                emptyMsg = 'Aún no hay registros de tickets cerrados en la base actual.';
+            } else if (onlyRecentMode) {
+                emptyTitle = 'Sin recién cerrados pendientes';
+                emptyMsg = 'No hay tickets recién cerrados pendientes de revisión. Desactiva "Recién cerrados" para ver el historial.';
+            }
+            body.innerHTML = `<tr><td colspan="6" class="closed-empty-cell"><div class="closed-empty-state"><div class="closed-empty-title">${emptyTitle}</div><div class="closed-empty-desc">${emptyMsg}</div></div></td></tr>`;
             return;
         }
 
@@ -543,7 +551,7 @@
             const fallaMain = row.fallaOms || row.tipo;
             const fallaExtra = row.fallaReal ? `<div class="closed-subtext">Real: ${escapeHtml(row.fallaReal)}</div>` : '';
             const extraLoc = [row.suministro ? `Sum: ${row.suministro}` : '', row.alimentador ? row.alimentador : ''].filter(Boolean).join(' · ');
-            const notaText = row.nota ? escapeHtml(row.nota) : '<span style="color:#94a3b8;font-style:italic;">Sin nota registrada</span>';
+            const notaText = row.nota ? escapeHtml(row.nota) : '<span class="closed-note-empty">Sin nota registrada</span>';
             const newBadge = isNew ? '<span class="closed-new-badge">NUEVO</span>' : '';
             const shortStart = row.inicioDisplay && row.inicioDisplay !== '--'
                 ? row.inicioDisplay.replace(/\/\d{4}\s+/, ' ')
@@ -552,7 +560,7 @@
 
             return `
                 <tr class="${isNew ? 'closed-row-recent' : ''}">
-                    <td data-label="Cierre / Dur." style="white-space:nowrap;">
+                    <td data-label="Cierre / Dur." class="closed-cell-nowrap">
                         <div class="closed-time-cell">
                             ${newBadge}
                             <strong>${escapeHtml(row.finTime)}</strong>
@@ -560,7 +568,7 @@
                         </div>
                         <div class="closed-subtext" title="Inicio: ${escapeHtml(row.inicioDisplay)}">Ini: ${escapeHtml(shortStart)}</div>
                     </td>
-                    <td data-label="Ticket / Estado" style="white-space:nowrap;">
+                    <td data-label="Ticket / Estado" class="closed-cell-nowrap">
                         <div class="closed-ticket-row">
                             <span class="ticket-number">${escapeHtml(row.ticket || '--')}</span>
                             <span class="closed-state-pill ${stateClass}">${escapeHtml(row.estado)}</span>
@@ -570,12 +578,12 @@
                     <td data-label="Quién cerró">
                         <div class="closed-tech-row">
                             <span class="closed-company-tag">${escapeHtml(row.empresa)}</span>
-                            <strong style="color:${isOmsOnly ? '#64748b' : '#17213a'};">${escapeHtml(row.tecnico)}</strong>
+                            <strong class="closed-tech-name${isOmsOnly ? ' closed-tech-name--oms' : ''}">${escapeHtml(row.tecnico)}</strong>
                         </div>
                         <div class="closed-subtext">${escapeHtml(row.skill)}</div>
                     </td>
                     <td data-label="SED / Zona" class="closed-cell-sed">
-                        <div style="font-weight:700;color:#3c5a9f;">${escapeHtml(row.sed)} <span style="color:#64748b;font-weight:500;">· ${escapeHtml(row.zona)}</span></div>
+                        <div class="closed-sed-line">${escapeHtml(row.sed)} <span class="closed-zone-sep">· ${escapeHtml(row.zona)}</span></div>
                         <div class="closed-subtext">${escapeHtml(row.distrito)}${extraLoc ? ` · ${escapeHtml(extraLoc)}` : ''}</div>
                     </td>
                     <td data-label="Falla" class="closed-cell-fault">
@@ -584,7 +592,7 @@
                     </td>
                     <td data-label="Nota declarada" class="closed-note-cell">
                         ${row.nota
-                            ? `<div class="closed-note-text" title="${escapeHtml(row.nota)} (Clic para expandir/contraer)" onclick="this.classList.toggle('is-expanded')">${notaText}</div>`
+                            ? `<div class="closed-note-text" role="button" tabindex="0" aria-expanded="false" title="${escapeHtml(row.nota)} (Clic o Enter para expandir/contraer)">${notaText}</div>`
                             : notaText}
                     </td>
                 </tr>
@@ -722,6 +730,26 @@
                 renderSeguimientoCerrados();
             });
             btnLoadMore._closedBound = true;
+        }
+
+        const tbody = document.getElementById('cerradosTableBody');
+        if (tbody && !tbody._noteBound) {
+            const toggleNote = (noteEl) => {
+                const expanded = noteEl.classList.toggle('is-expanded');
+                noteEl.setAttribute('aria-expanded', String(expanded));
+            };
+            tbody.addEventListener('click', (e) => {
+                const noteEl = e.target.closest('.closed-note-text');
+                if (noteEl) toggleNote(noteEl);
+            });
+            tbody.addEventListener('keydown', (e) => {
+                if (e.key !== 'Enter' && e.key !== ' ') return;
+                const noteEl = e.target.closest('.closed-note-text');
+                if (!noteEl) return;
+                e.preventDefault();
+                toggleNote(noteEl);
+            });
+            tbody._noteBound = true;
         }
     }
 

@@ -1,0 +1,538 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const GAS_SCRIPT_PATH = path.resolve(__dirname, '..', 'scripts', 'google-apps-script-accesos.gs');
+const GAS_SOURCE = fs.readFileSync(GAS_SCRIPT_PATH, 'utf8');
+
+function createMockSheet(name, initialRows = []) {
+  const grid = initialRows.map((row) => row.slice());
+  let frozenRows = 0;
+
+  function ensureSize(maxRow, maxCol) {
+    while (grid.length < maxRow) grid.push([]);
+    for (let r = 0; r < grid.length; r++) {
+      while (grid[r].length < maxCol) grid[r].push('');
+    }
+  }
+
+  function getLastRow() {
+    for (let r = grid.length - 1; r >= 0; r--) {
+      if (grid[r].some((cell) => cell !== '' && cell !== null && cell !== undefined)) {
+        return r + 1;
+      }
+    }
+    return 0;
+  }
+
+  function getLastColumn() {
+    let maxCol = 0;
+    for (let r = 0; r < grid.length; r++) {
+      for (let c = grid[r].length - 1; c >= 0; c--) {
+        if (grid[r][c] !== '' && grid[r][c] !== null && grid[r][c] !== undefined) {
+          if (c + 1 > maxCol) maxCol = c + 1;
+          break;
+        }
+      }
+    }
+    return maxCol;
+  }
+
+  function getRange(row, col, numRows = 1, numCols = 1) {
+    return {
+      getValues() {
+        const out = [];
+        for (let r = 0; r < numRows; r++) {
+          const rowArr = [];
+          const srcRow = grid[row - 1 + r] || [];
+          for (let c = 0; c < numCols; c++) {
+            const val = srcRow[col - 1 + c];
+            rowArr.push(val === undefined ? '' : val);
+          }
+          out.push(rowArr);
+        }
+        return out;
+      },
+      setValues(values) {
+        ensureSize(row - 1 + numRows, col - 1 + numCols);
+        for (let r = 0; r < numRows; r++) {
+          for (let c = 0; c < numCols; c++) {
+            grid[row - 1 + r][col - 1 + c] = values[r][c];
+          }
+        }
+      },
+      clearContent() {
+        for (let r = 0; r < numRows; r++) {
+          if (!grid[row - 1 + r]) continue;
+          for (let c = 0; c < numCols; c++) {
+            if (col - 1 + c < grid[row - 1 + r].length) {
+              grid[row - 1 + r][col - 1 + c] = '';
+            }
+          }
+        }
+      }
+    };
+  }
+
+  return {
+    getName: () => name,
+    getLastRow,
+    getLastColumn,
+    getFrozenRows: () => frozenRows,
+    setFrozenRows(n) {
+      frozenRows = n;
+    },
+    getRange,
+    getDataRange() {
+      const lr = Math.max(getLastRow(), 1);
+      const lc = Math.max(getLastColumn(), 1);
+      return getRange(1, 1, lr, lc);
+    },
+    clearContents() {
+      grid.length = 0;
+    },
+    appendRow(rowArr) {
+      grid.push(rowArr.slice());
+    },
+    _dump() {
+      const lr = getLastRow();
+      const lc = getLastColumn();
+      if (lr === 0 || lc === 0) return [];
+      return getRange(1, 1, lr, lc).getValues();
+    }
+  };
+}
+
+function createMockSpreadsheet(id) {
+  const sheets = new Map();
+  return {
+    id,
+    getSheetByName(name) {
+      return sheets.get(name) || null;
+    },
+    insertSheet(name) {
+      const s = createMockSheet(name);
+      sheets.set(name, s);
+      return s;
+    },
+    _addSheet(name, rows) {
+      const s = createMockSheet(name, rows);
+      sheets.set(name, s);
+      return s;
+    }
+  };
+}
+
+function createGasContext(options = {}) {
+  const activeSs = createMockSpreadsheet('ACTIVE_SS_ID');
+  const externalSpreadsheets = new Map();
+  if (options.externalIds) {
+    for (const id of options.externalIds) {
+      externalSpreadsheets.set(id, createMockSpreadsheet(id));
+    }
+  }
+
+  const openByIdCalls = [];
+  const logs = [];
+  const scriptProps = Object.assign({}, options.scriptProperties || {});
+
+  let lockHeld = false;
+  const lockMock = {
+    tryLock() {
+      lockHeld = true;
+      return true;
+    },
+    hasLock() {
+      return lockHeld;
+    },
+    releaseLock() {
+      lockHeld = false;
+    }
+  };
+
+  const sandbox = {
+    SpreadsheetApp: {
+      getActiveSpreadsheet: () => activeSs,
+      openById(id) {
+        openByIdCalls.push(id);
+        if (!externalSpreadsheets.has(id)) {
+          externalSpreadsheets.set(id, createMockSpreadsheet(id));
+        }
+        return externalSpreadsheets.get(id);
+      }
+    },
+    LockService: {
+      getScriptLock: () => lockMock
+    },
+    PropertiesService: {
+      getScriptProperties: () => ({
+        getProperty(key) {
+          return Object.prototype.hasOwnProperty.call(scriptProps, key) ? scriptProps[key] : null;
+        }
+      })
+    },
+    ContentService: {
+      MimeType: { JSON: 'application/json' },
+      createTextOutput(text) {
+        return {
+          _text: text,
+          _mime: null,
+          setMimeType(m) {
+            this._mime = m;
+            return this;
+          },
+          getContent() {
+            return this._text;
+          }
+        };
+      }
+    },
+    Utilities: {
+      formatDate(date) {
+        const d = new Date(date.getTime() - 5 * 60 * 60 * 1000);
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
+      }
+    },
+    Logger: {
+      log(msg) {
+        logs.push(String(msg));
+      }
+    },
+    Date,
+    JSON,
+    Math,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    RegExp,
+    parseInt,
+    isNaN
+  };
+
+  vm.createContext(sandbox);
+  vm.runInContext(GAS_SOURCE, sandbox, { filename: 'google-apps-script-accesos.gs' });
+
+  return {
+    ctx: sandbox,
+    activeSs,
+    externalSpreadsheets,
+    openByIdCalls,
+    logs
+  };
+}
+
+function postJson(ctx, payload) {
+  const res = ctx.doPost({
+    postData: { contents: JSON.stringify(payload) }
+  });
+  return JSON.parse(res.getContent());
+}
+
+test('upsert_contractor_status inserts ticket with SED/Suministro/Intervalo, updates to EJECUTADO preserving metadata, maintains 1 row, appends Historial_JSON, and deduplicates', () => {
+  const { ctx, activeSs } = createGasContext();
+
+  // 1. Initial insert
+  const insertRes = postJson(ctx, {
+    action: 'upsert_contractor_status',
+    entry: {
+      fechaActualizacion: '2026-12-02 10:00:00',
+      ticket: 'INC-2026-001',
+      odm: 'ODM-9001',
+      empresa: 'alfaco',
+      estado: 'EN EJECUCION',
+      tecnico: 'Carlos Ruiz',
+      sed: 's0412',
+      suministro: '1234567',
+      intervalo: '09:30 - 11:30',
+      usuario: 'ALFACO_SUP'
+    }
+  });
+
+  assert.equal(insertRes.success, true);
+  assert.equal(insertRes.inserted, 1);
+  assert.equal(insertRes.updated, 0);
+  assert.equal(insertRes.skipped, 0);
+
+  const sheet = activeSs.getSheetByName('SEGUIMIENTO_CONTRATISTA');
+  assert.ok(sheet, 'SEGUIMIENTO_CONTRATISTA sheet should be created');
+  assert.equal(sheet.getFrozenRows(), 1, 'Row 1 should be frozen');
+
+  let rows = sheet._dump();
+  assert.equal(rows.length, 2, 'Header + 1 data row');
+  assert.deepEqual(rows[0], [
+    'Fecha_Actualizacion',
+    'Ticket',
+    'ODM',
+    'Empresa',
+    'Estado',
+    'Tecnico',
+    'Codigo',
+    'Hora_Restauracion',
+    'Descargo',
+    'SED',
+    'Suministro',
+    'Intervalo',
+    'Usuario',
+    'Historial_JSON',
+    'Telefono_Tecnico',
+    'Info_Tecnico'
+  ]);
+  assert.equal(rows[1][1], 'INC-2026-001');
+  assert.equal(rows[1][9], 'S0412');
+  assert.equal(rows[1][10], '1234567');
+  assert.equal(rows[1][11], '09:30 - 11:30');
+
+  // 2. Update same ticket (case-insensitive trimmed key) to EJECUTADO without resending SED/Suministro/Intervalo
+  const updateRes = postJson(ctx, {
+    action: 'upsert_contractor_status',
+    entry: {
+      fechaActualizacion: '2026-12-02 11:15:00',
+      ticket: '  inc-2026-001 ',
+      estado: 'EJECUTADO',
+      codigo: 'C-104',
+      horaRestauracion: '2026-12-02 11:10:00',
+      descargo: 'Se repuso fusible NH y normalizo servicio.',
+      usuario: 'ALFACO_OP'
+    }
+  });
+
+  assert.equal(updateRes.success, true);
+  assert.equal(updateRes.inserted, 0);
+  assert.equal(updateRes.updated, 1);
+  assert.equal(updateRes.skipped, 0);
+
+  rows = sheet._dump();
+  assert.equal(rows.length, 2, 'Should still maintain exactly 1 row per ticket');
+  assert.equal(rows[1][2], 'ODM-9001', 'Existing ODM preserved');
+  assert.equal(rows[1][3], 'ALFACO', 'Existing Empresa preserved');
+  assert.equal(rows[1][4], 'EJECUTADO', 'Estado updated');
+  assert.equal(rows[1][5], 'Carlos Ruiz', 'Existing Tecnico preserved');
+  assert.equal(rows[1][6], 'C-104', 'Codigo updated');
+  assert.equal(rows[1][7], '2026-12-02 11:10:00', 'Hora_Restauracion updated');
+  assert.equal(rows[1][8], 'Se repuso fusible NH y normalizo servicio.', 'Descargo updated');
+  assert.equal(rows[1][9], 'S0412', 'Existing SED preserved');
+  assert.equal(rows[1][10], '1234567', 'Existing Suministro preserved');
+  assert.equal(rows[1][11], '09:30 - 11:30', 'Existing Intervalo preserved');
+
+  const hist = JSON.parse(rows[1][13]);
+  assert.equal(hist.length, 2, 'Historial_JSON should contain initial and updated events');
+  assert.equal(hist[0].est, 'EN EJECUCION');
+  assert.equal(hist[0].tec, 'Carlos Ruiz');
+  assert.equal(hist[1].est, 'EJECUTADO');
+  assert.equal(hist[1].cod, 'C-104');
+  assert.equal(hist[1].hr, '2026-12-02 11:10:00');
+  assert.equal(hist[1].d, 'Se repuso fusible NH y normalizo servicio.');
+  assert.equal(hist[1].u, 'ALFACO_OP');
+
+  // 3. Duplicate submission with identical effective state should be skipped
+  const dupRes = postJson(ctx, {
+    action: 'upsert_contractor_status',
+    entry: {
+      fechaActualizacion: '2026-12-02 11:20:00',
+      ticket: 'INC-2026-001',
+      estado: 'EJECUTADO',
+      codigo: 'C-104',
+      horaRestauracion: '2026-12-02 11:10:00',
+      descargo: 'Se repuso fusible NH y normalizo servicio.',
+      usuario: 'ALFACO_OP'
+    }
+  });
+
+  assert.equal(dupRes.success, true);
+  assert.equal(dupRes.skipped, 1);
+  assert.equal(dupRes.updated, 0);
+  const histAfterDup = JSON.parse(sheet._dump()[1][13]);
+  assert.equal(histAfterDup.length, 2, 'Duplicate event must not be appended');
+});
+
+test('upsert_contractor_batch processes multiple entries in one request', () => {
+  const { ctx, activeSs } = createGasContext();
+
+  const res = postJson(ctx, {
+    action: 'upsert_contractor_batch',
+    entries: [
+      { ticket: 'T-100', empresa: 'ALFACO', estado: 'EN EJECUCION', sed: 'S100', suministro: '111' },
+      { ticket: 'T-200', empresa: 'ALFACO', estado: 'C. CAMPO', codigo: 'CC-01', descargo: 'Sin acceso' }
+    ]
+  });
+
+  assert.equal(res.success, true);
+  assert.equal(res.inserted, 2);
+  const rows = activeSs.getSheetByName('SEGUIMIENTO_CONTRATISTA')._dump();
+  assert.equal(rows.length, 3);
+});
+
+test('migrarSeguimientoContratistaCerrados moves closed tickets (C. CAMPO and EN EJECUCION) to separate Spreadsheet via openById while keeping active tickets', () => {
+  const externalId = 'EXTERNAL_CLOSED_SS_ID_123';
+  const { ctx, activeSs, externalSpreadsheets, openByIdCalls } = createGasContext({
+    externalIds: [externalId],
+    scriptProperties: {
+      CLOSED_CONTRACTOR_SPREADSHEET_ID: externalId
+    }
+  });
+
+  // Seed BASE_PENDIENTES with 1 active ticket (using INCIDENCIA column name)
+  activeSs._addSheet('BASE_PENDIENTES', [
+    ['Zona', 'INCIDENCIA', 'Estado'],
+    ['NORTE', 'T-ACTIVE-1', 'PENDIENTE']
+  ]);
+
+  // Seed 3 tickets via upsert_contractor_batch
+  postJson(ctx, {
+    action: 'upsert_contractor_batch',
+    entries: [
+      {
+        fechaActualizacion: '2026-12-02 09:00:00',
+        ticket: 'T-ACTIVE-1',
+        odm: 'ODM-1',
+        empresa: 'ALFACO',
+        estado: 'EN EJECUCION',
+        tecnico: 'Luis',
+        sed: 'S001',
+        suministro: '555001',
+        intervalo: '08:00 - 10:00',
+        usuario: 'ALFACO_1'
+      },
+      {
+        fechaActualizacion: '2026-12-02 09:30:00',
+        ticket: 'T-CLOSED-CC',
+        odm: 'ODM-2',
+        empresa: 'ALFACO',
+        estado: 'C. CAMPO',
+        tecnico: 'Pedro',
+        codigo: 'CC-09',
+        horaRestauracion: '2026-12-02 09:25:00',
+        descargo: 'Cliente ausente en predio',
+        sed: 'S002',
+        suministro: '555002',
+        intervalo: '09:00 - 11:00',
+        usuario: 'ALFACO_2'
+      },
+      {
+        fechaActualizacion: '2026-12-02 09:45:00',
+        ticket: 'T-CLOSED-EJ',
+        odm: 'ODM-3',
+        empresa: 'ALFACO',
+        estado: 'EN EJECUCION',
+        tecnico: 'Mario',
+        codigo: 'E-22',
+        horaRestauracion: '2026-12-02 09:40:00',
+        descargo: 'Trabajo concluido antes de cierre OMS',
+        sed: 'S003',
+        suministro: '555003',
+        intervalo: '09:15 - 11:15',
+        usuario: 'ALFACO_3'
+      }
+    ]
+  });
+
+  const result = ctx.migrarSeguimientoContratistaCerrados();
+
+  assert.equal(result.migrated, 2);
+  assert.equal(result.kept, 1);
+  assert.equal(result.targetSpreadsheetId, externalId);
+  assert.deepEqual(openByIdCalls, [externalId]);
+
+  // Active sheet keeps only T-ACTIVE-1
+  const activeRows = activeSs.getSheetByName('SEGUIMIENTO_CONTRATISTA')._dump();
+  assert.equal(activeRows.length, 2, 'Header + 1 active row remaining');
+  assert.equal(activeRows[1][1], 'T-ACTIVE-1');
+
+  // External spreadsheet has SEGUIMIENTO_CONTRATISTA_CERRADOS with 2 migrated rows + Fecha_Migracion
+  const extSs = externalSpreadsheets.get(externalId);
+  const closedSheet = extSs.getSheetByName('SEGUIMIENTO_CONTRATISTA_CERRADOS');
+  assert.ok(closedSheet, 'Closed sheet must exist in external spreadsheet');
+
+  const closedRows = closedSheet._dump();
+  assert.equal(closedRows.length, 3, 'Header + 2 migrated rows');
+  assert.equal(closedRows[0][16], 'Fecha_Migracion');
+
+  const ccRow = closedRows.find((r) => r[1] === 'T-CLOSED-CC');
+  assert.ok(ccRow, 'C. CAMPO closed ticket migrated');
+  assert.equal(ccRow[4], 'C. CAMPO');
+  assert.equal(ccRow[6], 'CC-09');
+  assert.equal(ccRow[7], '2026-12-02 09:25:00');
+  assert.equal(ccRow[8], 'Cliente ausente en predio');
+  assert.equal(ccRow[9], 'S002');
+  assert.equal(ccRow[10], '555002');
+  assert.equal(ccRow[11], '09:00 - 11:00');
+  assert.match(ccRow[16], /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/, 'Fecha_Migracion populated');
+
+  const ejRow = closedRows.find((r) => r[1] === 'T-CLOSED-EJ');
+  assert.ok(ejRow, 'EN EJECUCION closed ticket migrated');
+  assert.equal(ejRow[4], 'EN EJECUCION');
+  assert.equal(ejRow[6], 'E-22');
+  assert.equal(ejRow[7], '2026-12-02 09:40:00');
+  assert.equal(ejRow[8], 'Trabajo concluido antes de cierre OMS');
+  assert.equal(ejRow[9], 'S003');
+  assert.equal(ejRow[10], '555003');
+  assert.equal(ejRow[11], '09:15 - 11:15');
+  assert.match(ejRow[16], /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/, 'Fecha_Migracion populated');
+});
+
+test('migrarSeguimientoContratistaCerrados safety guard aborts when BASE_PENDIENTES is empty or missing', () => {
+  const externalId = 'EXTERNAL_CLOSED_SS_ID_456';
+  const { ctx, activeSs, externalSpreadsheets, openByIdCalls, logs } = createGasContext({
+    externalIds: [externalId],
+    scriptProperties: {
+      CLOSED_CONTRACTOR_SPREADSHEET_ID: externalId
+    }
+  });
+
+  // Empty BASE_PENDIENTES (header only, 0 active tickets)
+  activeSs._addSheet('BASE_PENDIENTES', [['Ticket', 'Estado']]);
+
+  postJson(ctx, {
+    action: 'upsert_contractor_status',
+    entry: {
+      ticket: 'T-KEEP-SAFE',
+      empresa: 'ALFACO',
+      estado: 'EN EJECUCION',
+      sed: 'S999'
+    }
+  });
+
+  const result = ctx.migrarSeguimientoContratistaCerrados();
+
+  assert.equal(result.migrated, 0);
+  assert.equal(result.kept, 1);
+  assert.equal(openByIdCalls.length, 0, 'Should not open external spreadsheet when aborted');
+  assert.equal(activeSs.getSheetByName('SEGUIMIENTO_CONTRATISTA')._dump().length, 2, 'Row must remain untouched');
+  assert.equal(externalSpreadsheets.get(externalId).getSheetByName('SEGUIMIENTO_CONTRATISTA_CERRADOS'), null);
+  assert.ok(logs.some((l) => l.includes('BASE_PENDIENTES')), 'Should log a safety warning');
+});
+
+test('migrarSeguimientoContratistaCerrados falls back safely to active spreadsheet when CLOSED_CONTRACTOR_SPREADSHEET_ID is not configured', () => {
+  const { ctx, activeSs, openByIdCalls, logs } = createGasContext();
+  ctx.CLOSED_CONTRACTOR_SPREADSHEET_ID = '';
+
+  activeSs._addSheet('BASE_PENDIENTES', [
+    ['Nro_Ticket'],
+    ['T-ALIVE']
+  ]);
+
+  postJson(ctx, {
+    action: 'upsert_contractor_batch',
+    entries: [
+      { ticket: 'T-ALIVE', empresa: 'ALFACO', estado: 'EN EJECUCION' },
+      { ticket: 'T-DONE', empresa: 'ALFACO', estado: 'EJECUTADO', descargo: 'Normalizado' }
+    ]
+  });
+
+  const result = ctx.migrarSeguimientoContratistaCerrados();
+
+  assert.equal(result.migrated, 1);
+  assert.equal(result.kept, 1);
+  assert.equal(result.targetSpreadsheetId, 'active');
+  assert.equal(openByIdCalls.length, 0);
+  assert.equal(activeSs.getSheetByName('SEGUIMIENTO_CONTRATISTA')._dump().length, 2);
+  assert.equal(activeSs.getSheetByName('SEGUIMIENTO_CONTRATISTA_CERRADOS')._dump().length, 2);
+  assert.ok(logs.some((l) => l.includes('fallback seguro')));
+});

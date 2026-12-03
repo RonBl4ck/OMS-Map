@@ -9,7 +9,6 @@
 (function (global) {
     'use strict';
 
-    const STYLE_ID = 'creacion-ordenes-styles';
     const CONTAINER_ID = 'creacionOrdenesContainer';
     const STATUS_ID = 'creacionOrdenesStatus';
     const LOCAL_FALLBACK_URL = 'data_creacion_odm.json';
@@ -330,585 +329,6 @@
         }
     }
 
-    /* =========================================================================
-       INYECCIÓN DE ESTILOS SCOPED (.co-*) USANDO 00-tokens.css
-       ========================================================================= */
-
-    function injectStyles() {
-        if (typeof document === 'undefined') return;
-        if (document.getElementById(STYLE_ID)) return;
-
-        const css = `
-            .co-root {
-                font-family: var(--font-sans, Inter, system-ui, -apple-system, sans-serif);
-                color: var(--ink-primary, #17213a);
-                font-size: var(--text-body, 0.8125rem);
-                line-height: 1.45;
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-4, 16px);
-                width: 100%;
-                max-width: 1460px;
-                margin: 0 auto;
-                padding: 4px 2px 24px;
-                box-sizing: border-box;
-            }
-            .co-root *, .co-root *::before, .co-root *::after {
-                box-sizing: border-box;
-            }
-            .co-tabular { font-variant-numeric: tabular-nums; }
-            .co-mono { font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); font-size: var(--text-mono, 0.75rem); }
-
-            /* Filter Card */
-            .co-filter-card {
-                background: var(--surface-card, #ffffff);
-                border: 1px solid var(--border-default, #dfe5ef);
-                border-radius: var(--radius-lg, 14px);
-                padding: 14px 16px;
-                box-shadow: var(--shadow-sm);
-                display: flex;
-                flex-direction: column;
-                gap: 12px;
-            }
-            .co-filter-row {
-                display: flex;
-                flex-wrap: wrap;
-                align-items: center;
-                gap: 8px;
-            }
-            .co-filter-label {
-                font-size: var(--text-label, 0.6875rem);
-                font-weight: 700;
-                text-transform: uppercase;
-                letter-spacing: 0.04em;
-                color: var(--ink-muted, #64748b);
-                margin-right: 4px;
-            }
-            .co-date-pill {
-                padding: 5px 10px;
-                border-radius: var(--radius-sm, 6px);
-                border: 1px solid var(--border-default, #dfe5ef);
-                background: var(--surface-subtle, #f1f5f9);
-                color: var(--ink-secondary, #475569);
-                font-size: 12px;
-                font-weight: 600;
-                cursor: pointer;
-                transition: all var(--duration-fast, 120ms) var(--ease-out, ease);
-            }
-            .co-date-pill:hover {
-                border-color: var(--pluz-blue, #3c5a9f);
-                color: var(--pluz-blue, #3c5a9f);
-            }
-            .co-date-pill.active {
-                background: var(--pluz-dark, #111c38);
-                border-color: var(--pluz-dark, #111c38);
-                color: #ffffff;
-            }
-            [data-theme="dark"] .co-date-pill.active {
-                background: var(--pluz-blue, #3c5a9f);
-                border-color: var(--pluz-blue, #3c5a9f);
-            }
-            .co-date-window {
-                margin-left: auto;
-                font-size: 12px;
-                font-weight: 600;
-                color: var(--ink-muted, #64748b);
-            }
-
-            .co-pill {
-                display: inline-flex;
-                align-items: center;
-                gap: 6px;
-                padding: 5px 11px;
-                border-radius: var(--radius-full, 9999px);
-                border: 1px solid var(--border-default, #dfe5ef);
-                background: var(--surface-subtle, #f1f5f9);
-                color: var(--ink-secondary, #475569);
-                font-size: 12px;
-                font-weight: 600;
-                cursor: pointer;
-                transition: all var(--duration-fast, 120ms) var(--ease-out, ease);
-                user-select: none;
-            }
-            .co-pill:hover {
-                border-color: var(--pluz-blue, #3c5a9f);
-                color: var(--pluz-blue, #3c5a9f);
-            }
-            .co-pill:active, .co-date-pill:active, .co-btn:active {
-                transform: scale(0.97);
-            }
-            .co-pill.active {
-                background: var(--pluz-blue, #3c5a9f);
-                border-color: var(--pluz-blue, #3c5a9f);
-                color: #ffffff;
-            }
-            .co-pill-cnt {
-                font-size: 11px;
-                padding: 1px 6px;
-                border-radius: var(--radius-full, 9999px);
-                background: rgba(17, 28, 56, 0.08);
-                font-variant-numeric: tabular-nums;
-            }
-            [data-theme="dark"] .co-pill-cnt {
-                background: rgba(255, 255, 255, 0.12);
-            }
-            .co-pill.active .co-pill-cnt {
-                background: rgba(255, 255, 255, 0.22);
-                color: #ffffff;
-            }
-
-            .co-select, .co-input {
-                background: var(--surface-card, #ffffff);
-                color: var(--ink-primary, #17213a);
-                border: 1px solid var(--border-default, #dfe5ef);
-                border-radius: var(--radius-sm, 6px);
-                padding: 6px 10px;
-                font-size: 12px;
-                font-family: var(--font-sans, Inter, sans-serif);
-                outline: none;
-                transition: border-color var(--duration-fast, 120ms) ease;
-            }
-            .co-select:focus, .co-input:focus {
-                border-color: var(--pluz-blue, #3c5a9f);
-            }
-            .co-search {
-                min-width: 230px;
-                flex: 1 1 220px;
-                max-width: 320px;
-            }
-            .co-actions-right {
-                margin-left: auto;
-                display: inline-flex;
-                align-items: center;
-                gap: 8px;
-            }
-            .co-btn {
-                background: transparent;
-                color: var(--pluz-blue, #3c5a9f);
-                border: 1px solid var(--border-default, #dfe5ef);
-                border-radius: var(--radius-sm, 6px);
-                padding: 6px 11px;
-                font-size: 12px;
-                font-weight: 600;
-                cursor: pointer;
-                display: inline-flex;
-                align-items: center;
-                gap: 5px;
-                transition: all var(--duration-fast, 120ms) var(--ease-out, ease);
-            }
-            .co-btn:hover {
-                background: var(--pluz-blue-subtle, #edf2fa);
-                border-color: var(--pluz-blue, #3c5a9f);
-            }
-            .co-btn-primary {
-                background: var(--pluz-blue, #3c5a9f);
-                color: #ffffff;
-                border-color: var(--pluz-blue, #3c5a9f);
-            }
-            .co-btn-primary:hover {
-                background: var(--pluz-blue-hover, #2e4885);
-                border-color: var(--pluz-blue-hover, #2e4885);
-                color: #ffffff;
-            }
-
-            /* KPI Grid */
-            .co-kpi-grid {
-                display: grid;
-                grid-template-columns: repeat(5, minmax(0, 1fr));
-                gap: 12px;
-            }
-            .co-kpi-card {
-                background: var(--surface-card, #ffffff);
-                border: 1px solid var(--border-default, #dfe5ef);
-                border-radius: var(--radius-md, 10px);
-                padding: 14px 16px;
-                box-shadow: var(--shadow-sm);
-                border-top: 3px solid var(--pluz-blue, #3c5a9f);
-            }
-            .co-kpi-card.co-ok { border-top-color: var(--plazo-ok, #6cab5e); }
-            .co-kpi-card.co-warn { border-top-color: var(--plazo-warning, #d97706); }
-            .co-kpi-card.co-danger { border-top-color: var(--plazo-overdue, #e63946); }
-            .co-kpi-card.co-purple { border-top-color: var(--contractor-lari, #7c3aed); }
-            .co-kpi-title {
-                font-size: var(--text-label, 0.6875rem);
-                font-weight: 700;
-                text-transform: uppercase;
-                letter-spacing: 0.04em;
-                color: var(--ink-muted, #64748b);
-                margin-bottom: 6px;
-            }
-            .co-kpi-val {
-                font-family: var(--font-display, Outfit, Inter, sans-serif);
-                font-size: 26px;
-                font-weight: 800;
-                line-height: 1.1;
-                color: var(--ink-primary, #17213a);
-            }
-            .co-kpi-sub {
-                margin-top: 5px;
-                font-size: 12px;
-                color: var(--ink-secondary, #475569);
-            }
-
-            /* Analytics Two-Column Layout */
-            .co-two-col {
-                display: grid;
-                grid-template-columns: 1.35fr 1fr;
-                gap: 14px;
-            }
-            .co-panel {
-                background: var(--surface-card, #ffffff);
-                border: 1px solid var(--border-default, #dfe5ef);
-                border-radius: var(--radius-lg, 14px);
-                padding: 16px;
-                box-shadow: var(--shadow-sm);
-                min-width: 0;
-            }
-            .co-panel-stack {
-                display: flex;
-                flex-direction: column;
-                gap: 16px;
-            }
-            .co-panel-header {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: 10px;
-                margin-bottom: 10px;
-                flex-wrap: wrap;
-            }
-            .co-panel-title {
-                font-family: var(--font-display, Outfit, Inter, sans-serif);
-                font-size: var(--text-title, 0.9375rem);
-                font-weight: 700;
-                color: var(--ink-primary, #17213a);
-            }
-            .co-panel-hint {
-                font-size: var(--text-label, 0.6875rem);
-                color: var(--ink-muted, #64748b);
-            }
-            .co-table-wrap {
-                width: 100%;
-                overflow-x: auto;
-            }
-            .co-table {
-                width: 100%;
-                border-collapse: collapse;
-            }
-            .co-table th {
-                text-align: left;
-                font-size: var(--text-label, 0.6875rem);
-                font-weight: 700;
-                text-transform: uppercase;
-                letter-spacing: 0.03em;
-                color: var(--ink-muted, #64748b);
-                padding: 8px 10px;
-                border-bottom: 1px solid var(--border-default, #dfe5ef);
-                white-space: nowrap;
-            }
-            .co-table th.co-num, .co-table td.co-num {
-                text-align: right;
-                font-variant-numeric: tabular-nums;
-            }
-            .co-table td {
-                padding: 8px 10px;
-                border-bottom: 1px solid var(--border-subtle, #edf0f5);
-                vertical-align: middle;
-                color: var(--ink-primary, #17213a);
-            }
-            .co-table tbody tr.co-clickable {
-                cursor: pointer;
-                transition: background var(--duration-fast, 120ms) ease;
-            }
-            .co-table tbody tr.co-clickable:hover {
-                background: var(--pluz-blue-subtle, #edf2fa);
-            }
-            [data-theme="dark"] .co-table tbody tr.co-clickable:hover {
-                background: rgba(60, 90, 159, 0.22);
-            }
-            .co-table tbody tr.co-row-active {
-                background: var(--pluz-blue-subtle, #edf2fa);
-            }
-            [data-theme="dark"] .co-table tbody tr.co-row-active {
-                background: rgba(60, 90, 159, 0.28);
-            }
-
-            .co-tip {
-                cursor: help;
-                border-bottom: 1px dotted var(--ink-muted, #64748b);
-            }
-            .co-bar-wrap {
-                width: 68px;
-                height: 7px;
-                background: var(--surface-subtle, #f1f5f9);
-                border-radius: var(--radius-full, 9999px);
-                overflow: hidden;
-                display: inline-block;
-                vertical-align: middle;
-                margin-right: 6px;
-            }
-            .co-bar-fill {
-                height: 100%;
-                background: var(--plazo-ok, #6cab5e);
-                border-radius: var(--radius-full, 9999px);
-            }
-
-            /* Badges */
-            .co-badge {
-                display: inline-flex;
-                align-items: center;
-                gap: 4px;
-                padding: 2px 8px;
-                border-radius: var(--radius-full, 9999px);
-                font-size: 11px;
-                font-weight: 700;
-                white-space: nowrap;
-            }
-            .co-b-ok { background: var(--plazo-ok-subtle, #eef7ec); color: #2f6b24; }
-            .co-b-warn { background: var(--plazo-warning-subtle, #fef3c7); color: #9a5104; }
-            .co-b-danger { background: var(--plazo-overdue-subtle, #fdecee); color: #b91c1c; }
-            .co-b-pend { background: var(--pluz-yellow-subtle, #fef7e0); color: #9a5104; }
-            .co-b-ejec { background: var(--pluz-blue-subtle, #edf2fa); color: var(--pluz-blue, #3c5a9f); }
-
-            [data-theme="dark"] .co-b-ok { background: rgba(108, 171, 94, 0.2); color: #86efac; }
-            [data-theme="dark"] .co-b-warn,
-            [data-theme="dark"] .co-b-pend { background: rgba(217, 119, 6, 0.22); color: #fcd34d; }
-            [data-theme="dark"] .co-b-danger { background: rgba(230, 57, 70, 0.22); color: #fca5a5; }
-            [data-theme="dark"] .co-b-ejec { background: rgba(60, 90, 159, 0.26); color: #93c5fd; }
-
-            .co-dot {
-                width: 8px;
-                height: 8px;
-                border-radius: 50%;
-                display: inline-block;
-                margin-right: 6px;
-                vertical-align: middle;
-            }
-
-            /* Segmented toggle & Distribution bars */
-            .co-seg-toggle {
-                display: inline-flex;
-                background: var(--surface-subtle, #f1f5f9);
-                border: 1px solid var(--border-default, #dfe5ef);
-                border-radius: var(--radius-sm, 6px);
-                padding: 2px;
-                gap: 2px;
-            }
-            .co-seg-btn {
-                border: none;
-                background: transparent;
-                color: var(--ink-secondary, #475569);
-                font-size: 11px;
-                font-weight: 700;
-                padding: 4px 9px;
-                border-radius: 4px;
-                cursor: pointer;
-                transition: all var(--duration-fast, 120ms) ease;
-            }
-            .co-seg-btn.active {
-                background: var(--pluz-blue, #3c5a9f);
-                color: #ffffff;
-            }
-
-            .co-dist-list {
-                display: flex;
-                flex-direction: column;
-                gap: 6px;
-                margin-top: 6px;
-            }
-            .co-dist-row {
-                display: grid;
-                grid-template-columns: 92px 1fr 94px;
-                align-items: center;
-                gap: 10px;
-                padding: 4px 6px;
-                border-radius: var(--radius-sm, 6px);
-                cursor: pointer;
-                transition: background var(--duration-fast, 120ms) ease;
-            }
-            .co-dist-row:hover, .co-dist-row.active {
-                background: var(--pluz-blue-subtle, #edf2fa);
-            }
-            [data-theme="dark"] .co-dist-row:hover,
-            [data-theme="dark"] .co-dist-row.active {
-                background: rgba(60, 90, 159, 0.24);
-            }
-            .co-dist-lbl {
-                font-size: 12px;
-                font-weight: 600;
-                color: var(--ink-secondary, #475569);
-                white-space: nowrap;
-            }
-            .co-dist-track {
-                height: 13px;
-                background: var(--surface-subtle, #f1f5f9);
-                border-radius: var(--radius-full, 9999px);
-                overflow: hidden;
-            }
-            [data-theme="dark"] .co-dist-track {
-                background: #0f172a;
-            }
-            .co-dist-fill {
-                height: 100%;
-                border-radius: var(--radius-full, 9999px);
-                transition: width var(--duration-slow, 220ms) var(--ease-out, ease);
-                min-width: 2px;
-            }
-            .co-dist-val {
-                font-size: 12px;
-                font-weight: 700;
-                text-align: right;
-                font-variant-numeric: tabular-nums;
-                color: var(--ink-primary, #17213a);
-            }
-
-            /* Shift Strip */
-            .co-turno-grid {
-                display: grid;
-                grid-template-columns: repeat(3, minmax(0, 1fr));
-                gap: 8px;
-                margin-top: 12px;
-            }
-            .co-turno-box {
-                background: var(--surface-subtle, #f1f5f9);
-                border: 1px solid var(--border-subtle, #edf0f5);
-                border-radius: var(--radius-sm, 6px);
-                padding: 8px 10px;
-            }
-            [data-theme="dark"] .co-turno-box {
-                background: rgba(15, 23, 42, 0.55);
-                border-color: var(--border-default, #334155);
-            }
-            .co-turno-name {
-                font-size: 11px;
-                font-weight: 700;
-                color: var(--ink-muted, #64748b);
-            }
-            .co-turno-stat {
-                font-size: 14px;
-                font-weight: 800;
-                font-family: var(--font-display, Outfit, Inter, sans-serif);
-                color: var(--ink-primary, #17213a);
-                margin-top: 2px;
-            }
-            .co-turno-sub {
-                font-size: 11px;
-                color: var(--ink-secondary, #475569);
-                margin-top: 2px;
-            }
-
-            /* Expandable Timeline */
-            .co-table tr.co-detail-row td {
-                background: var(--surface-subtle, #f1f5f9);
-                padding: 12px 16px;
-            }
-            [data-theme="dark"] .co-table tr.co-detail-row td {
-                background: rgba(15, 23, 42, 0.55);
-            }
-            .co-timeline {
-                display: flex;
-                flex-wrap: wrap;
-                align-items: stretch;
-                gap: 10px;
-            }
-            .co-tl-node {
-                background: var(--surface-card, #ffffff);
-                border: 1px solid var(--border-default, #dfe5ef);
-                border-left: 3px solid var(--pluz-blue, #3c5a9f);
-                border-radius: var(--radius-sm, 6px);
-                padding: 8px 11px;
-                min-width: 215px;
-                flex: 1 1 220px;
-                max-width: 320px;
-            }
-            .co-tl-node.co-origin { border-left-color: var(--pluz-dark, #111c38); }
-            .co-tl-node.co-late { border-left-color: var(--plazo-overdue, #e63946); }
-            .co-tl-head {
-                display: flex;
-                justify-content: space-between;
-                gap: 8px;
-                font-weight: 700;
-                font-size: 12px;
-                color: var(--ink-primary, #17213a);
-                margin-bottom: 3px;
-            }
-            .co-tl-meta {
-                font-size: 11px;
-                color: var(--ink-secondary, #475569);
-                margin-top: 2px;
-            }
-            .co-tl-arrow {
-                display: flex;
-                align-items: center;
-                color: var(--ink-muted, #64748b);
-                font-weight: 700;
-                font-size: 14px;
-            }
-
-            /* Pagination */
-            .co-pager {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: 10px;
-                margin-top: 12px;
-                font-size: 12px;
-                color: var(--ink-secondary, #475569);
-                flex-wrap: wrap;
-            }
-            .co-pager-btns {
-                display: flex;
-                gap: 6px;
-            }
-            .co-pager-btn {
-                background: var(--surface-subtle, #f1f5f9);
-                color: var(--ink-primary, #17213a);
-                border: 1px solid var(--border-default, #dfe5ef);
-                border-radius: var(--radius-sm, 6px);
-                padding: 5px 10px;
-                font-size: 12px;
-                font-weight: 600;
-                cursor: pointer;
-            }
-            .co-pager-btn:disabled {
-                opacity: 0.45;
-                cursor: default;
-            }
-
-            /* Empty / Loading / Error states */
-            .co-state-box {
-                background: var(--surface-card, #ffffff);
-                border: 1px dashed var(--border-default, #dfe5ef);
-                border-radius: var(--radius-lg, 14px);
-                padding: 36px 24px;
-                text-align: center;
-                color: var(--ink-secondary, #475569);
-            }
-            .co-state-title {
-                font-family: var(--font-display, Outfit, Inter, sans-serif);
-                font-size: 16px;
-                font-weight: 700;
-                color: var(--ink-primary, #17213a);
-                margin-bottom: 6px;
-            }
-
-            @media (max-width: 1150px) {
-                .co-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-                .co-two-col { grid-template-columns: 1fr; }
-            }
-            @media (max-width: 640px) {
-                .co-kpi-grid { grid-template-columns: 1fr; }
-                .co-turno-grid { grid-template-columns: 1fr; }
-                .co-actions-right { margin-left: 0; }
-            }
-        `;
-
-        const style = document.createElement('style');
-        style.id = STYLE_ID;
-        style.textContent = css;
-        document.head.appendChild(style);
-    }
-
     function setStatusText(text) {
         if (typeof document === 'undefined') return;
         const el = document.getElementById(STATUS_ID);
@@ -1111,7 +531,7 @@
                         <button type="button" class="co-date-pill" id="coDateAyer">Ayer</button>
                         <button type="button" class="co-date-pill" id="coDate7d">Últimos 7 días</button>
                         <input type="date" class="co-input" id="coDesde" aria-label="Fecha desde" />
-                        <span style="color:var(--ink-muted);font-size:12px;">a</span>
+                        <span class="co-date-sep">a</span>
                         <input type="date" class="co-input" id="coHasta" aria-label="Fecha hasta" />
                         <span class="co-date-window co-tabular" id="coDateWindow"></span>
                     </div>
@@ -1145,7 +565,7 @@
                         <input type="search" class="co-input co-search" id="coSearch" placeholder="Buscar Ticket, ODM, Alimentador o Distrito..." />
                         <div class="co-actions-right">
                             <button type="button" class="co-btn" id="coReset">Limpiar</button>
-                            <button type="button" class="co-btn co-btn-primary" id="coExportCsv">Exportar CSV</button>
+                            <button type="button" class="co-btn co-btn-export" id="coExportCsv">Exportar CSV</button>
                         </div>
                     </div>
                 </section>
@@ -1227,7 +647,7 @@
                         </div>
 
                         <div>
-                            <div class="co-panel-header" style="margin-bottom:4px;">
+                            <div class="co-panel-header co-panel-header--compact">
                                 <span class="co-panel-title" id="coDistTitle">Distribución de demora (1.ª ODM)</span>
                                 <div class="co-seg-toggle">
                                     <button type="button" class="co-seg-btn active" id="coMode1ra">1.ª ODM</button>
@@ -1488,14 +908,14 @@
         const tbody = container.querySelector('#coTblFallas');
 
         if (!entries.length) {
-            tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--ink-muted);padding:18px;">Sin registros para los filtros seleccionados.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="8" class="co-empty-cell">Sin registros para los filtros seleccionados.</td></tr>';
             return;
         }
 
         tbody.innerHTML = entries.map(([falla, list]) => {
             const st = computeOrderCreationStats(list);
             const activeCls = state.falla === falla ? ' co-row-active' : '';
-            return `<tr class="co-clickable${activeCls}" data-falla="${escapeHtml(falla)}">
+            return `<tr class="co-clickable${activeCls}" data-falla="${escapeHtml(falla)}" tabindex="0" role="button">
                 <td><strong>${escapeHtml(falla)}</strong></td>
                 <td class="co-num">${st.total.toLocaleString()}</td>
                 <td class="co-num">${st.medianFirst == null ? '—' : st.medianFirst.toFixed(1) + 'm'}</td>
@@ -1510,11 +930,18 @@
         }).join('');
 
         tbody.querySelectorAll('tr.co-clickable').forEach((tr) => {
-            tr.onclick = () => {
+            const toggleFalla = () => {
                 const f = tr.dataset.falla;
                 state.falla = state.falla === f ? 'ALL' : f;
                 state.page = 1;
                 renderCreacionOrdenes();
+            };
+            tr.onclick = toggleFalla;
+            tr.onkeydown = (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    toggleFalla();
+                }
             };
         });
     }
@@ -1530,13 +957,13 @@
         const tblContratas = container.querySelector('#coTblContratas');
 
         if (!entries.length) {
-            tblContratas.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--ink-muted);padding:14px;">Sin órdenes asociadas en este filtro.</td></tr>';
+            tblContratas.innerHTML = '<tr><td colspan="6" class="co-empty-cell">Sin órdenes asociadas en este filtro.</td></tr>';
         } else {
             tblContratas.innerHTML = entries.map(([c, list]) => {
                 const st = computeOrderCreationStats(list);
                 const dot = CONTRACTOR_COLORS[c.toUpperCase()] || 'var(--ink-muted, #64748b)';
                 const activeCls = state.contrata === c ? ' co-row-active' : '';
-                return `<tr class="co-clickable${activeCls}" data-contrata="${escapeHtml(c)}">
+                return `<tr class="co-clickable${activeCls}" data-contrata="${escapeHtml(c)}" tabindex="0" role="button">
                     <td><span class="co-dot" style="background:${dot}"></span><strong>${escapeHtml(c)}</strong></td>
                     <td class="co-num">${list.length.toLocaleString()}</td>
                     <td class="co-num">${st.medianFirst == null ? '—' : st.medianFirst.toFixed(1) + 'm'}</td>
@@ -1547,11 +974,18 @@
             }).join('');
 
             tblContratas.querySelectorAll('tr.co-clickable').forEach((tr) => {
-                tr.onclick = () => {
+                const toggleContrata = () => {
                     const c = tr.dataset.contrata;
                     state.contrata = state.contrata === c ? 'ALL' : c;
                     state.page = 1;
                     renderCreacionOrdenes();
+                };
+                tr.onclick = toggleContrata;
+                tr.onkeydown = (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        toggleContrata();
+                    }
                 };
             });
         }
@@ -1592,7 +1026,7 @@
         distEl.innerHTML = buckets.map((b) => {
             const pct = (b.cnt / denom) * 100;
             const act = state.bucket === b.key ? ' active' : '';
-            return `<div class="co-dist-row${act}" data-bucket="${b.key}" title="Clic para filtrar rango ${escapeHtml(b.lbl)}">
+            return `<div class="co-dist-row${act}" data-bucket="${b.key}" tabindex="0" role="button" title="Clic para filtrar rango ${escapeHtml(b.lbl)}">
                 <span class="co-dist-lbl">${escapeHtml(b.lbl)}</span>
                 <div class="co-dist-track"><div class="co-dist-fill" style="width:${pct.toFixed(1)}%;background:${b.color}"></div></div>
                 <span class="co-dist-val">${b.cnt.toLocaleString()} (${pct.toFixed(1)}%)</span>
@@ -1600,11 +1034,18 @@
         }).join('');
 
         distEl.querySelectorAll('.co-dist-row').forEach((el) => {
-            el.onclick = () => {
+            const toggleBucket = () => {
                 const b = el.dataset.bucket;
                 state.bucket = state.bucket === b ? 'ALL' : b;
                 state.page = 1;
                 renderCreacionOrdenes();
+            };
+            el.onclick = toggleBucket;
+            el.onkeydown = (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    toggleBucket();
+                }
             };
         });
 
@@ -1617,11 +1058,11 @@
 
         container.querySelector('#coTurnoGrid').innerHTML = turnos.map((t) => {
             const st = computeOrderCreationStats(t.list);
-            const critColor = st.over30Count > 0 ? 'var(--plazo-overdue, #e63946)' : 'inherit';
+            const critCls = st.over30Count > 0 ? ' class="co-turno-crit"' : '';
             return `<div class="co-turno-box">
                 <div class="co-turno-name">${escapeHtml(t.name)}</div>
-                <div class="co-turno-stat co-tabular">${t.list.length.toLocaleString()} <span style="font-size:11px;font-weight:600;color:var(--ink-muted)">tickets</span></div>
-                <div class="co-turno-sub co-tabular">Típico: ${st.medianFirst == null ? '—' : st.medianFirst.toFixed(1) + 'm'} · &gt;30m: <strong style="color:${critColor}">${st.over30Count}</strong></div>
+                <div class="co-turno-stat co-tabular">${t.list.length.toLocaleString()} <span class="co-turno-unit">tickets</span></div>
+                <div class="co-turno-sub co-tabular">Típico: ${st.medianFirst == null ? '—' : st.medianFirst.toFixed(1) + 'm'} · &gt;30m: <strong${critCls}>${st.over30Count}</strong></div>
             </div>`;
         }).join('');
     }
@@ -1641,7 +1082,7 @@
 
         const tbody = container.querySelector('#coTblTickets');
         if (!slice.length) {
-            tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;color:var(--ink-muted);padding:20px;">No hay tickets que coincidan con los filtros actuales.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="10" class="co-empty-cell">No hay tickets que coincidan con los filtros actuales.</td></tr>';
             return;
         }
 
@@ -1664,7 +1105,7 @@
                 ? ' <span class="co-badge co-b-warn" title="Cambió de contrata al escalar">⇄</span>'
                 : '';
 
-            html += `<tr class="co-clickable" data-ticket="${escapeHtml(r.ticket)}">
+            html += `<tr class="co-clickable" data-ticket="${escapeHtml(r.ticket)}" tabindex="0" role="button" aria-expanded="${isExp ? 'true' : 'false'}">
                 <td class="co-mono"><strong>${isExp ? '▾' : '▸'} ${escapeHtml(r.ticket)}</strong></td>
                 <td>${estBadge}</td>
                 <td>${escapeHtml(r.falla)}</td>
@@ -1715,11 +1156,18 @@
 
         tbody.innerHTML = html;
         tbody.querySelectorAll('tr.co-clickable').forEach((tr) => {
-            tr.onclick = () => {
+            const toggleTicket = () => {
                 const t = tr.dataset.ticket;
                 if (state.expanded.has(t)) state.expanded.delete(t);
                 else state.expanded.add(t);
                 renderTicketsTable(container, rows);
+            };
+            tr.onclick = toggleTicket;
+            tr.onkeydown = (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    toggleTicket();
+                }
             };
         });
     }
@@ -1728,8 +1176,6 @@
         if (typeof document === 'undefined') return;
         const container = document.getElementById(CONTAINER_ID);
         if (!container) return;
-
-        injectStyles();
 
         if (state.loading && !state.loaded) {
             state.shellMounted = false;
@@ -1749,7 +1195,7 @@
                 <div class="co-root">
                     <div class="co-state-box">
                         <div class="co-state-title">No se pudo cargar el módulo</div>
-                        <div style="margin-bottom:12px;">${escapeHtml(state.error)}</div>
+                        <div class="co-state-msg">${escapeHtml(state.error)}</div>
                         <button type="button" class="co-btn co-btn-primary" id="coRetryBtn">Reintentar</button>
                     </div>
                 </div>`;

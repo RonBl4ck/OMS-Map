@@ -15,6 +15,7 @@ const JS_MODULES = [
   'assets/js/components/markersManager.js',
   'assets/js/components/sedCloudsManager.js',
   'assets/js/services/supervisorService.js',
+  'assets/js/services/contractorSupervisionService.js',
   'assets/js/services/sedBitacoraService.js',
   'assets/js/services/operalogService.js',
   'assets/js/services/seguimientoDiaService.js',

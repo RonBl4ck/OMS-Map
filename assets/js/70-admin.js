@@ -177,7 +177,7 @@
         async function loadAdminUsers(pin) {
             const tbody = document.getElementById("tbodyUsersConfig");
             if (!tbody) return;
-            tbody.innerHTML = `<tr><td colspan="6" style="padding: 16px; text-align: center; color: #64748b;">⏳ Cargando usuarios desde Google Sheets...</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="6" class="admin-table-state">⏳ Cargando usuarios desde Google Sheets...</td></tr>`;
 
             try {
                 const resp = await fetch('/api/get-users-admin', {
@@ -195,10 +195,10 @@
                     syncKnownContractors(currentAdminUsers);
                     renderAdminUsersTable(currentAdminUsers);
                 } else {
-                    tbody.innerHTML = `<tr><td colspan="6" style="padding: 16px; text-align: center; color: #ef4444;">❌ No se pudieron cargar los usuarios: ${data.message || 'Error'}</td></tr>`;
+                    tbody.innerHTML = `<tr><td colspan="6" class="admin-table-state admin-table-state--error">❌ No se pudieron cargar los usuarios: ${data.message || 'Error'}</td></tr>`;
                 }
             } catch (err) {
-                tbody.innerHTML = `<tr><td colspan="6" style="padding: 16px; text-align: center; color: #ef4444;">❌ Error de conexión al consultar usuarios</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="6" class="admin-table-state admin-table-state--error">❌ Error de conexión al consultar usuarios</td></tr>`;
             }
         }
 
@@ -208,7 +208,7 @@
             tbody.innerHTML = "";
 
             if (!users || users.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="6" style="padding: 16px; text-align: center; color: #64748b;">No hay usuarios disponibles.</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="6" class="admin-table-state">No hay usuarios disponibles.</td></tr>`;
                 return;
             }
 
@@ -224,12 +224,11 @@
 
             const tr = document.createElement("tr");
             tr.className = "user-config-row";
-            tr.style.borderBottom = "1px solid #f1f5f9";
             if (isNew) tr.dataset.isNew = "1";
 
             const userStr = String(u.user || '').trim().toUpperCase();
             const isPluz = !isNew && userStr === 'PLUZ';
-            if (isPluz) tr.style.background = "#fefce8";
+            if (isPluz) tr.classList.add("admin-row-pluz");
 
             const roleVal = isPluz ? 'admin' : ((u.role || 'contractor').toLowerCase() === 'admin' ? 'admin' : 'contractor');
             const contractorRaw = String(u.contractor !== undefined ? u.contractor : (isPluz ? '*' : userStr)).trim();
@@ -240,35 +239,38 @@
                     : contractorRaw.split(',').map(s => s.trim().toUpperCase()).filter(Boolean)
             );
             const normalizedHiddenVal = isAllSelected ? '*' : Array.from(selectedSet).join(',');
+            const isInactive = (u.estado || '').toLowerCase() === 'inactivo';
 
             const userCellHtml = isPluz
-                ? `<span style="font-weight: 700; color: #854d0e;">PLUZ</span><input type="hidden" class="cfg-u-user" value="PLUZ">`
-                : `<input type="text" class="cfg-u-user" value="${escapeHtml(userStr)}" placeholder="EJ. SUPERVISOR_SUR" style="width: 100%; min-width: 120px; padding: 5px 8px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 12px; font-weight: 700; text-transform: uppercase; box-sizing: border-box;">`;
+                ? `<span class="admin-pluz-tag">PLUZ</span><input type="hidden" class="cfg-u-user" value="PLUZ">`
+                : `<input type="text" class="cfg-u-user ops-input ops-input--compact admin-input-user" value="${escapeHtml(userStr)}" placeholder="EJ. SUPERVISOR_SUR">`;
 
             const contractorChipsHtml = knownContractors.map(c => {
                 const checked = !isAllSelected && selectedSet.has(c) ? 'checked' : '';
                 const disabled = isPluz ? 'disabled' : '';
+                const disabledCls = isPluz ? ' is-disabled' : '';
                 return `
-                    <label style="display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border: 1px solid #cbd5e1; border-radius: 999px; background: #f8fafc; font-size: 11px; font-weight: 600; cursor: ${isPluz ? 'not-allowed' : 'pointer'};">
+                    <label class="admin-contractor-chip${disabledCls}">
                         <input type="checkbox" class="cfg-u-contractor-chk" value="${escapeHtml(c)}" ${checked} ${disabled}>
                         <span>${escapeHtml(c)}</span>
                     </label>
                 `;
             }).join('');
 
+            const allDisabledCls = isPluz ? ' is-disabled' : '';
             tr.innerHTML = `
-                <td style="padding: 10px 12px; color: ${isPluz ? '#854d0e' : '#0f172a'};">
+                <td>
                     ${userCellHtml}
                 </td>
-                <td style="padding: 10px 12px;">
-                    <select class="cfg-u-role" ${isPluz ? 'disabled' : ''} style="padding: 5px 8px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 11.5px; font-weight: 700; background: #fff;">
+                <td>
+                    <select class="cfg-u-role ops-select ops-input--compact" ${isPluz ? 'disabled' : ''}>
                         <option value="contractor" ${roleVal !== 'admin' ? 'selected' : ''}>👷 Contratista</option>
                         <option value="admin" ${roleVal === 'admin' ? 'selected' : ''}>🛡️ Administrador</option>
                     </select>
                 </td>
-                <td style="padding: 10px 12px;">
-                    <div class="cfg-u-contractors-box" style="display: flex; flex-wrap: wrap; gap: 5px; align-items: center;">
-                        <label class="cfg-u-all-wrap" style="display: ${roleVal === 'admin' ? 'inline-flex' : 'none'}; align-items: center; gap: 4px; padding: 3px 8px; border: 1px solid #facc15; border-radius: 999px; background: #fef9c3; color: #854d0e; font-size: 11px; font-weight: 700; cursor: ${isPluz ? 'not-allowed' : 'pointer'};">
+                <td>
+                    <div class="cfg-u-contractors-box admin-contractors-box">
+                        <label class="cfg-u-all-wrap admin-contractor-chip admin-contractor-chip--all${allDisabledCls}" style="display: ${roleVal === 'admin' ? 'inline-flex' : 'none'};">
                             <input type="checkbox" class="cfg-u-all-contractors" ${isAllSelected ? 'checked' : ''} ${isPluz ? 'disabled' : ''}>
                             <span>🌐 Todas (*)</span>
                         </label>
@@ -276,19 +278,26 @@
                     </div>
                     <input type="hidden" class="cfg-u-contractor" value="${escapeHtml(normalizedHiddenVal)}">
                 </td>
-                <td style="padding: 10px 12px;">
-                    <input type="text" class="cfg-u-pass" value="${escapeHtml(u.password || '')}" placeholder="Ingresa contraseña..." style="width: 100%; padding: 5px 8px; border: 1px solid #94a3b8; border-radius: 4px; font-size: 12px; font-family: monospace; box-sizing: border-box; background: #fff;">
+                <td>
+                    <input type="text" class="cfg-u-pass ops-input ops-input--compact admin-input-pass" value="${escapeHtml(u.password || '')}" placeholder="Ingresa contraseña...">
                 </td>
-                <td style="padding: 10px 12px;">
-                    <select class="cfg-u-estado" style="padding: 5px 8px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 11.5px; font-weight: 600; color: ${(u.estado || '').toLowerCase() === 'inactivo' ? '#ef4444' : '#16a34a'};" onchange="this.style.color = this.value === 'inactivo' ? '#ef4444' : '#16a34a';">
-                        <option value="activo" ${(u.estado || 'activo').toLowerCase() !== 'inactivo' ? 'selected' : ''}>🟢 Activo</option>
-                        <option value="inactivo" ${(u.estado || '').toLowerCase() === 'inactivo' ? 'selected' : ''}>🔴 Inactivo</option>
+                <td>
+                    <select class="cfg-u-estado ops-select ops-input--compact admin-estado-select${isInactive ? ' is-inactive' : ''}">
+                        <option value="activo" ${!isInactive ? 'selected' : ''}>🟢 Activo</option>
+                        <option value="inactivo" ${isInactive ? 'selected' : ''}>🔴 Inactivo</option>
                     </select>
                 </td>
-                <td style="padding: 10px 12px; text-align: center;">
-                    <button type="button" class="cfg-u-delete" ${isPluz ? 'disabled' : ''} title="${isPluz ? 'PLUZ no se puede eliminar' : 'Eliminar perfil'}" style="background: ${isPluz ? '#e2e8f0' : '#fee2e2'}; color: ${isPluz ? '#94a3b8' : '#b91c1c'}; border: 0; padding: 5px 9px; border-radius: 6px; cursor: ${isPluz ? 'not-allowed' : 'pointer'}; font-size: 13px;">🗑️</button>
+                <td class="admin-td-center">
+                    <button type="button" class="cfg-u-delete admin-btn-delete" ${isPluz ? 'disabled' : ''} title="${isPluz ? 'PLUZ no se puede eliminar' : 'Eliminar perfil'}">🗑️</button>
                 </td>
             `;
+
+            const estadoSelect = tr.querySelector(".cfg-u-estado");
+            if (estadoSelect) {
+                estadoSelect.addEventListener('change', () => {
+                    estadoSelect.classList.toggle('is-inactive', estadoSelect.value === 'inactivo');
+                });
+            }
 
             const roleSelect = tr.querySelector(".cfg-u-role");
             const allWrap = tr.querySelector(".cfg-u-all-wrap");
@@ -425,15 +434,7 @@
             const alertEl = document.getElementById("configSaveAlert");
             if (!alertEl) return;
             alertEl.innerText = msg;
+            alertEl.className = "ops-alert " + (type === "success" ? "ops-alert--success" : "ops-alert--error");
             alertEl.style.display = "block";
-            if (type === "success") {
-                alertEl.style.background = "#dcfce7";
-                alertEl.style.color = "#15803d";
-                alertEl.style.border = "1px solid #86efac";
-            } else {
-                alertEl.style.background = "#fee2e2";
-                alertEl.style.color = "#b91c1c";
-                alertEl.style.border = "1px solid #fca5a5";
-            }
             setTimeout(() => { alertEl.style.display = "none"; }, 7000);
         }

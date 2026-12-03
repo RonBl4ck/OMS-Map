@@ -8,6 +8,7 @@
 #map {
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   z-index: 1;
 }
 
@@ -884,7 +885,7 @@ body:not([data-primary-view="map"]) .map-legend {
 }
 
 /* --- RESPONSIVE MAP CONTROLS --- */
-@media (max-width: 900px) {
+@media (max-width: 1024px) {
   .leaflet-top .map-locate-control {
     margin-top: 128px;
   }
@@ -892,10 +893,6 @@ body:not([data-primary-view="map"]) .map-legend {
     margin-bottom: 74px !important;
     margin-right: 8px !important;
     transition: margin-bottom var(--duration-slow) var(--ease-drawer);
-  }
-  .search-container-map {
-    top: auto;
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   }
 }
 
@@ -968,7 +965,7 @@ body:not([data-primary-view="map"]) .map-legend {
   left: -7px;
   background: #991b1b;
   color: #ffffff;
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 800;
   line-height: 1;
   padding: 2px 4px;

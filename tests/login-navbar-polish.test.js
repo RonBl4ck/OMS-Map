@@ -43,8 +43,8 @@ test('10-layout.css cumple reglas de motion Emil Kowalski y tokens PLUZ en navba
 });
 
 test('10-layout.css preserva accesibilidad en móvil y reduced-motion con opacidad', () => {
-  assert.match(layoutCss, /@media\s*\(max-width:\s*900px\)/);
-  assert.match(layoutCss, /@media\s*\(max-width:\s*620px\)/);
+  assert.match(layoutCss, /@media\s*\(max-width:\s*1024px\)/);
+  assert.match(layoutCss, /@media\s*\(max-width:\s*640px\)/);
   assert.doesNotMatch(layoutCss, /font-size:\s*10\.5px/, 'Tabs móviles no deben bajar de 11px');
   assert.match(layoutCss, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
 });

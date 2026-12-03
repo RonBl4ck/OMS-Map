@@ -195,14 +195,18 @@
         const filterInput = document.getElementById("inputFilterTable");
         const query = filterInput ? filterInput.value.trim().toLowerCase() : "";
         const isPluz = typeof isCurrentUserAdmin === 'function' && isCurrentUserAdmin();
+        const contrSvc = (typeof window !== 'undefined' && window.ContractorSupervisionService) ? window.ContractorSupervisionService : null;
+        const isContractorSup = Boolean(contrSvc && typeof contrSvc.canEditContractorSupervision === 'function' && contrSvc.canEditContractorSupervision());
 
         const thSupOp = document.getElementById("thSupervisorOperativoCol");
         const thSupCrit = document.getElementById("thSupervisorCriticoCol");
+        const thContractorSup = document.getElementById("thContractorSupCol");
         const lblFilterQC = document.getElementById("lblFilterQuanticoCritico");
         const lblFilterOverdue = document.getElementById("lblFilterOverdue");
 
         if (thSupOp) thSupOp.style.display = isPluz ? "" : "none";
         if (thSupCrit) thSupCrit.style.display = isPluz ? "" : "none";
+        if (thContractorSup) thContractorSup.style.display = isContractorSup ? "" : "none";
         if (lblFilterQC) lblFilterQC.style.display = isPluz ? "inline-flex" : "none";
         if (lblFilterOverdue) lblFilterOverdue.style.display = isPluz ? "inline-flex" : "none";
 
@@ -253,6 +257,11 @@
                     const supB = typeof getSupervisorDataForTicket === 'function' ? getSupervisorDataForTicket(b.ticket) : null;
                     valA = (supA && supA.latest) ? (supA.latest.estadoCritico || '') : '';
                     valB = (supB && supB.latest) ? (supB.latest.estadoCritico || '') : '';
+                } else if (currentSortCol === 'contractorSup') {
+                    const cA = typeof getContractorDataForTicket === 'function' ? getContractorDataForTicket(a.ticket) : null;
+                    const cB = typeof getContractorDataForTicket === 'function' ? getContractorDataForTicket(b.ticket) : null;
+                    valA = (cA && cA.latest) ? (cA.latest.estado || '') : '';
+                    valB = (cB && cB.latest) ? (cB.latest.estado || '') : '';
                 } else if (currentSortCol === 'hora_inicio') {
                     valA = a.hora_inicio || a.fecha_inicio || '';
                     valB = b.hora_inicio || b.fecha_inicio || '';
@@ -289,7 +298,7 @@
 
         if (filtered.length === 0) {
             const emptyMsg = query ? "No hay casos pendientes que coincidan con la búsqueda." : "No hay casos pendientes.";
-            const colSpanCount = isPluz ? 13 : 11;
+            const colSpanCount = isPluz ? 13 : (isContractorSup ? 12 : 11);
             tableBody.innerHTML = `<tr><td colspan="${colSpanCount}" style="text-align: center; padding: 20px; color: #64748b;">${emptyMsg}</td></tr>`;
             return;
         }
@@ -316,8 +325,12 @@
 
             let supOperativoTdHtml = '';
             let supCriticoTdHtml = '';
+            let contractorSupTdHtml = '';
             if (isPluz) {
                 const supData = (typeof getSupervisorDataForTicket === 'function') ? getSupervisorDataForTicket(r.ticket) : null;
+                const contractorIndicatorHtml = (contrSvc && typeof contrSvc.renderPluzContractorIndicatorHtml === 'function')
+                    ? contrSvc.renderPluzContractorIndicatorHtml(r.ticket)
+                    : '';
                 if (supData && supData.latest) {
                     const supLatest = supData.latest;
                     const countHist = (supData.history && Array.isArray(supData.history)) ? supData.history.length : 1;
@@ -333,8 +346,9 @@
 
                     supOperativoTdHtml = `
                         <td data-label="Estado (PLUZ)" style="padding: 6px 10px; min-width: 140px;">
-                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-bottom: 2px;">
+                            <div class="sup-cell-top" style="display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-bottom: 2px;">
                                 <span class="sup-status-badge ${opBadgeClass}">${esc(opEstado)}</span>
+                                ${contractorIndicatorHtml}
                                 <button type="button" class="btn-sup-action" onclick="openSupervisorModal('${esc(r.ticket)}')" title="Historial (${countHist}) - Clic para actualizar" aria-label="Actualizar estado operativo">
                                     🔄
                                 </button>
@@ -379,9 +393,12 @@
                 } else {
                     supOperativoTdHtml = `
                         <td data-label="Estado (PLUZ)" style="padding: 6px 10px; white-space: nowrap;">
-                            <button type="button" class="btn-sup-new" onclick="openSupervisorModal('${esc(r.ticket)}')" title="Registrar novedad de supervisión PLUZ">
-                                ➕ Registrar
-                            </button>
+                            <div class="sup-cell-top">
+                                <button type="button" class="btn-sup-new" onclick="openSupervisorModal('${esc(r.ticket)}')" title="Registrar novedad de supervisión PLUZ">
+                                    ➕ Registrar
+                                </button>
+                                ${contractorIndicatorHtml}
+                            </div>
                         </td>
                     `;
                     supCriticoTdHtml = `
@@ -390,6 +407,8 @@
                         </td>
                     `;
                 }
+            } else if (isContractorSup && contrSvc && typeof contrSvc.renderContractorTableCellHtml === 'function') {
+                contractorSupTdHtml = contrSvc.renderContractorTableCellHtml(r);
             }
 
             const hasReincidente = Boolean(r.suministro_reincidente || (r.suministro_count >= 2));
@@ -428,6 +447,7 @@
                     <td data-label="Afectación" style="padding: 7px 10px; text-align: center; white-space: nowrap;">${esc(r.afectacion)}</td>
                     ${supOperativoTdHtml}
                     ${supCriticoTdHtml}
+                    ${contractorSupTdHtml}
                 </tr>
             `;
         }).join("");

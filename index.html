@@ -20,12 +20,12 @@
     <!-- PapaParse -->
     <script src="https://unpkg.com/papaparse@5.4.1/papaparse.min.js"></script>
 
-    <link rel="stylesheet" href="assets/css/00-foundation.css?v=122a5600">
+    <link rel="stylesheet" href="assets/css/00-foundation.css?v=7ee4f81e">
     <link rel="stylesheet" href="assets/css/10-map.css?v=b3d6e422">
-    <link rel="stylesheet" href="assets/css/20-dashboard.css?v=6f8737c1">
-    <link rel="stylesheet" href="assets/css/30-responsive.css?v=844825ac">
-    <link rel="stylesheet" href="assets/css/40-technicians.css?v=2edb63b4">
-    <link rel="stylesheet" href="assets/css/90-modern.css?v=e5b32c08">
+    <link rel="stylesheet" href="assets/css/20-dashboard.css?v=6e8dd661">
+    <link rel="stylesheet" href="assets/css/40-technicians.css?v=515fd62a">
+    <link rel="stylesheet" href="assets/css/90-modern.css?v=57bc70b6">
+    <link rel="stylesheet" href="assets/css/30-responsive.css?v=f9cd0d42">
 </head>
 <body>
 
@@ -91,6 +91,7 @@
                         <button id="tabMapa" class="tab-btn active" type="button" role="tab" aria-selected="true" aria-controls="map" title="Centro de control cartográfico en tiempo real"><span>🗺️ Operación</span></button>
                         <button id="tabTdOms" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tdOmsModalOverlay" title="Métricas de plazos, balance diario y llamadas"><span>📊 Métricas & Control</span><span id="metricasClosedBadge" class="nav-closed-badge" hidden></span></button>
                         <button id="tabTecnicos" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tecnicosModalOverlay" title="Seguimiento de cuadrillas y técnicos en campo"><span>👷 Cuadrillas & Campo</span></button>
+                        <button id="tabContratista" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="contratistaOverlay" title="Seguimiento y descargos registrados por contratista" hidden><span>🏢 Contratista</span></button>
                     </div>
                     <a id="linkOperaLog" class="external-app-btn" href="https://opera-log-pluz.vercel.app/" target="_blank" rel="noopener noreferrer" title="Abrir OperaLog — Capacidad Operativa BT en una nueva pestaña">
                         <span>📋 OperaLog</span><span class="external-arrow" aria-hidden="true">↗</span>
@@ -108,8 +109,13 @@
                     <div class="mobile-actions">
                         <button id="btnMobileActions" class="mobile-actions-trigger" type="button" aria-expanded="false" aria-controls="mobileActionsMenu">Acciones</button>
                         <div id="mobileActionsMenu" class="mobile-actions-menu" role="menu" hidden>
-                            <button id="btn-mobile-download-base" type="button" role="menuitem" data-requires-primary-data>Descargar pendientes</button>
-                            <button id="btn-mobile-download-ejecutados" type="button" role="menuitem" data-requires-primary-data>Descargar ejecutados</button>
+                            <div id="mobileActionsSummary" class="mobile-actions-summary" aria-live="polite">
+                                <span id="mobileActionsPendCount" class="mobile-actions-summary-count">Pend. BT: —</span>
+                                <span id="mobileActionsUpdateTime" class="mobile-actions-summary-time">🕒 --:--</span>
+                            </div>
+                            <button id="btn-mobile-refresh-oms" type="button" role="menuitem">🔄 Actualizar datos</button>
+                            <button id="btn-mobile-download-base" type="button" role="menuitem" data-requires-primary-data>📥 Descargar pendientes</button>
+                            <button id="btn-mobile-download-ejecutados" type="button" role="menuitem" data-requires-primary-data>📥 Descargar ejecutados</button>
                         </div>
                     </div>
                 </div>
@@ -449,6 +455,7 @@
                             <th class="td-th-sortable td-th-center" data-sort="afectacion" data-label="Afectación" data-short-label="Afect." onclick="sortTdOmsTable('afectacion')" title="Ordenar por Afectación">Afect. <span class="td-sort-icon" aria-hidden="true">↕</span></th>
                             <th id="thSupervisorOperativoCol" class="td-th-sortable" data-sort="supervisorOperativo" data-label="Estado (PLUZ)" data-short-label="Est. PLUZ" onclick="sortTdOmsTable('supervisorOperativo')" style="display: none;" title="Ordenar por Estado PLUZ">Est. PLUZ <span class="td-sort-icon" aria-hidden="true">↕</span></th>
                             <th id="thSupervisorCriticoCol" class="td-th-sortable" data-sort="supervisorCritico" data-label="Criticidad (PLUZ)" data-short-label="Criticidad" onclick="sortTdOmsTable('supervisorCritico')" style="display: none;" title="Ordenar por Criticidad PLUZ">Criticidad <span class="td-sort-icon" aria-hidden="true">↕</span></th>
+                            <th id="thContractorSupCol" class="td-th-sortable" data-sort="contractorSup" data-label="Sup. Contratista" data-short-label="Sup. Contr." onclick="sortTdOmsTable('contractorSup')" style="display: none;" title="Ordenar por Supervisión Contratista">Sup. Contratista <span class="td-sort-icon" aria-hidden="true">↕</span></th>
                         </tr>
                     </thead>
                     <tbody id="tdOmsTableBody">
@@ -461,7 +468,7 @@
 
     <!-- VISTA DE PRODUCTIVIDAD Y BALANCE DIARIO -->
     <div id="seguimientoDiaOverlay" class="td-oms-full-view">
-        <div class="view-header-bar module-header-consolidated" style="max-width: 1320px; margin: 0 auto 16px;">
+        <div class="view-header-bar module-header-consolidated">
             <div class="module-header-info">
                 <div class="modal-header-title">
                     📈 Balance Diario & Productividad
@@ -471,14 +478,14 @@
                 </p>
             </div>
             <div class="module-segmented-nav" role="tablist" aria-label="Subsecciones de Métricas y Control">
-                <button type="button" class="segmented-nav-btn" id="btnSubnavPlazosFromSeg" role="tab" aria-selected="false">
+                <button type="button" class="segmented-nav-btn" id="btnSubnavPlazosFromSeg" role="tab" aria-selected="false" aria-controls="tdOmsModalOverlay">
                     <span>📊 Plazos & Reportes</span>
                 </button>
-                <button type="button" class="segmented-nav-btn active" role="tab" aria-selected="true">
+                <button type="button" class="segmented-nav-btn active" role="tab" aria-selected="true" aria-controls="seguimientoDiaOverlay">
                     <span>📈 Balance Diario</span>
                     <span id="balanceSubnavBadge" class="subnav-closed-badge" hidden></span>
                 </button>
-                <button type="button" class="segmented-nav-btn" id="btnSubnavCallsFromSeg" role="tab" aria-selected="false">
+                <button type="button" class="segmented-nav-btn" id="btnSubnavCallsFromSeg" role="tab" aria-selected="false" aria-controls="llamadasModalOverlay">
                     <span>📞 Señales & Llamadas</span>
                 </button>
                 <button type="button" class="segmented-nav-btn" id="btnSubnavCreacionFromSeg" role="tab" aria-selected="false" aria-controls="creacionOrdenesOverlay" title="Tiempos de creación y despacho de órdenes" style="display: none;">
@@ -486,42 +493,39 @@
                 </button>
             </div>
         </div>
-        <div style="padding:4px 2px 16px;overflow-y:auto;max-height:calc(100vh - 140px);">
+        <div class="segdia-view-body">
             <div id="seguimientoDiaContainer"></div>
         </div>
     </div>
 
     <!-- VISTA EXCLUSIVA PLUZ: CREACIÓN DE ÓRDENES -->
     <div id="creacionOrdenesOverlay" class="td-oms-full-view">
-        <div class="view-header-bar module-header-consolidated" style="max-width: 1320px; margin: 0 auto 16px;">
+        <div class="view-header-bar module-header-consolidated">
             <div class="module-header-info">
                 <div class="modal-header-title">
-                    📊 Métricas & Control — Creación de Órdenes
+                    ⏱️ Creación de Órdenes
                 </div>
                 <p id="creacionOrdenesStatus" class="view-header-description" aria-live="polite">
                     Control de plazos de creación y gestión de órdenes de mantenimiento.
                 </p>
             </div>
-            <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-                <div class="module-segmented-nav" role="tablist" aria-label="Subsecciones de Métricas y Control">
-                    <button type="button" class="segmented-nav-btn" id="btnSubnavPlazosFromCreacion" role="tab" aria-selected="false">
-                        <span>📊 Plazos & Reportes</span>
-                    </button>
-                    <button type="button" class="segmented-nav-btn" id="btnSubnavBalanceFromCreacion" role="tab" aria-selected="false">
-                        <span>📈 Balance Diario</span>
-                        <span id="balanceSubnavBadgeFromCreacion" class="subnav-closed-badge" hidden></span>
-                    </button>
-                    <button type="button" class="segmented-nav-btn" id="btnSubnavCallsFromCreacion" role="tab" aria-selected="false" style="display: none;">
-                        <span>📞 Señales & Llamadas</span>
-                    </button>
-                    <button type="button" class="segmented-nav-btn active" role="tab" aria-selected="true" aria-controls="creacionOrdenesOverlay">
-                        <span>⏱️ Creación de Órdenes</span>
-                    </button>
-                </div>
-                <button id="btnCloseCreacionOrdenes" class="btn-close-modal" title="Volver al mapa (Esc)" type="button" aria-label="Cerrar vista de Creación de Órdenes">✕</button>
+            <div class="module-segmented-nav" role="tablist" aria-label="Subsecciones de Métricas y Control">
+                <button type="button" class="segmented-nav-btn" id="btnSubnavPlazosFromCreacion" role="tab" aria-selected="false">
+                    <span>📊 Plazos & Reportes</span>
+                </button>
+                <button type="button" class="segmented-nav-btn" id="btnSubnavBalanceFromCreacion" role="tab" aria-selected="false">
+                    <span>📈 Balance Diario</span>
+                    <span id="balanceSubnavBadgeFromCreacion" class="subnav-closed-badge" hidden></span>
+                </button>
+                <button type="button" class="segmented-nav-btn" id="btnSubnavCallsFromCreacion" role="tab" aria-selected="false" style="display: none;">
+                    <span>📞 Señales & Llamadas</span>
+                </button>
+                <button type="button" class="segmented-nav-btn active" role="tab" aria-selected="true" aria-controls="creacionOrdenesOverlay">
+                    <span>⏱️ Creación de Órdenes</span>
+                </button>
             </div>
         </div>
-        <div style="padding:4px 2px 16px;overflow-y:auto;max-height:calc(100vh - 140px);">
+        <div class="co-view-body">
             <div id="creacionOrdenesContainer"></div>
         </div>
     </div>
@@ -533,7 +537,7 @@
                 <div class="modal-header-title">👷 Cuadrillas & Campo — Seguimiento de Técnicos</div>
                 <p class="view-header-description">Monitoreo del ritmo de liquidación de cuadrillas, tiempos de inactividad, alertas >4h y timeline.</p>
             </div>
-            <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+            <div class="tech-header-actions">
                 <div class="module-segmented-nav" role="tablist" aria-label="Subsecciones de Cuadrillas y Campo">
                     <button type="button" class="segmented-nav-btn active" id="btnSubnavTecnicos" role="tab" aria-selected="true">
                         <span>👷 Rendimiento de Técnicos</span>
@@ -542,16 +546,16 @@
                         <span>🛡️ Historial & Auditoría PLUZ</span>
                     </button>
                 </div>
-                <button type="button" id="btnExportHistorialPluz" class="btn-export-table" style="background: #10b981;" title="Exportar historial">
+                <button type="button" id="btnExportHistorialPluz" class="btn-export-table tech-btn-export" title="Exportar historial">
                     <span>📥</span>
                     <span>Exportar Historial</span>
                 </button>
             </div>
         </div>
         <div class="kpi-cards-grid"><div class="exec-kpi-card"><div class="kpi-lbl">Técnicos con actividad</div><div class="kpi-num" id="techKpiActive">0</div></div><div class="exec-kpi-card"><div class="kpi-lbl">Trabajos cerrados</div><div class="kpi-num" id="techKpiJobs">0</div></div><div class="exec-kpi-card"><div class="kpi-lbl">Prom. desde último trabajo</div><div class="kpi-num" id="techKpiAverage">--</div></div><div class="exec-kpi-card kpi-pending"><div class="kpi-lbl">Sin cierre &gt;4h</div><div class="kpi-num" id="techKpiAlerts">0</div></div></div>
-        <div class="table-section-card" style="max-width:1200px;margin:0 auto;background:#fff;border-radius:10px;padding:18px">
-            <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap"><div><h3 style="margin:0;color:var(--pluz-blue)">Cierres diarios</h3><p id="techStatus" style="margin:5px 0;color:#64748b"></p></div><div class="tech-global-search"><input id="inputFilterTecnicos" placeholder="Buscar Ticket, ODM, técnico o empresa" class="tech-control" autocomplete="off" aria-label="Buscar en seguimiento técnico" aria-controls="techGlobalSearchResults"><div id="techGlobalSearchResults" class="tech-global-search-results" role="listbox"></div></div></div>
-            <div id="techFilters" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin:12px 0">
+        <div class="table-section-card tech-table-card">
+            <div class="tech-table-card-header"><div><h3 class="tech-section-title">Cierres diarios</h3><p id="techStatus" class="tech-status-text"></p></div><div class="tech-global-search"><input id="inputFilterTecnicos" placeholder="Buscar Ticket, ODM, técnico o empresa" class="tech-control" autocomplete="off" aria-label="Buscar en seguimiento técnico" aria-controls="techGlobalSearchResults"><div id="techGlobalSearchResults" class="tech-global-search-results" role="listbox"></div></div></div>
+            <div id="techFilters" class="tech-filters-grid">
                 <div id="techDate" class="tech-control" title="Fecha"></div>
                 <div id="techCompany" class="tech-control" title="Empresa"></div>
                 <div id="techName" class="tech-control" title="Técnico"></div>
@@ -562,17 +566,17 @@
                 <button id="btnResetTechFilters" class="btn-action-sm btn-reset" type="button">Limpiar filtros</button>
             </div>
             <div id="techCharts" class="tech-charts-grid" aria-live="polite"></div>
-            <div class="tech-table-scroll" style="overflow:auto;max-height:620px;border:1px solid #e2e8f0;border-radius:8px"><table class="tech-table" style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr style="background:var(--pluz-dark);color:#fff;position:sticky;top:0"><th data-tech-sort="dia" data-label="Fecha" onclick="sortTecnicosTable('dia')" title="Ordenar por Fecha">Fecha <span>↕</span></th><th data-tech-sort="tecnico" data-label="Técnico" onclick="sortTecnicosTable('tecnico')" title="Ordenar por Técnico">Técnico <span>↕</span></th><th data-tech-sort="skill" data-label="Skill" onclick="sortTecnicosTable('skill')" title="Ordenar por Skill">Skill <span>↕</span></th><th data-tech-sort="empresa" data-label="Empresa" onclick="sortTecnicosTable('empresa')" title="Ordenar por Empresa">Empresa <span>↕</span></th><th data-tech-sort="zona" data-label="Zona / SET" onclick="sortTecnicosTable('zona')" title="Ordenar por Zona / SET">Zona / SET <span>↕</span></th><th data-tech-sort="estado" data-label="Estado" onclick="sortTecnicosTable('estado')" title="Ordenar por Estado">Estado <span>↕</span></th><th data-tech-sort="primer" data-label="Primer cierre" onclick="sortTecnicosTable('primer')" title="Ordenar por primer cierre">Primer cierre <span>↕</span></th><th data-tech-sort="ultimo" data-label="Último cierre" onclick="sortTecnicosTable('ultimo')" title="Ordenar por último cierre">Último cierre <span>↕</span></th><th data-tech-sort="trabajos" data-label="Trabajos" onclick="sortTecnicosTable('trabajos')" title="Ordenar por Trabajos">Trabajos <span>↕</span></th><th data-tech-sort="tiempo" data-label="Tiempo desde último" onclick="sortTecnicosTable('tiempo')" title="Ordenar por Tiempo desde último">Tiempo desde último <span>↕</span></th><th data-tech-sort="alerta" data-label="Alerta" onclick="sortTecnicosTable('alerta')" title="Ordenar por Alerta">Alerta <span>↕</span></th></tr></thead><tbody id="tecnicosTableBody"></tbody></table></div>
+            <div class="tech-table-scroll"><table class="tech-table"><thead><tr class="tech-table-head-row"><th data-tech-sort="dia" data-label="Fecha" onclick="sortTecnicosTable('dia')" title="Ordenar por Fecha">Fecha <span class="tech-sort-indicator">↕</span></th><th data-tech-sort="tecnico" data-label="Técnico" onclick="sortTecnicosTable('tecnico')" title="Ordenar por Técnico">Técnico <span class="tech-sort-indicator">↕</span></th><th data-tech-sort="skill" data-label="Skill" onclick="sortTecnicosTable('skill')" title="Ordenar por Skill">Skill <span class="tech-sort-indicator">↕</span></th><th data-tech-sort="empresa" data-label="Empresa" onclick="sortTecnicosTable('empresa')" title="Ordenar por Empresa">Empresa <span class="tech-sort-indicator">↕</span></th><th data-tech-sort="zona" data-label="Zona / SET" onclick="sortTecnicosTable('zona')" title="Ordenar por Zona / SET">Zona / SET <span class="tech-sort-indicator">↕</span></th><th data-tech-sort="estado" data-label="Estado" onclick="sortTecnicosTable('estado')" title="Ordenar por Estado">Estado <span class="tech-sort-indicator">↕</span></th><th data-tech-sort="primer" data-label="Primer cierre" onclick="sortTecnicosTable('primer')" title="Ordenar por primer cierre">Primer cierre <span class="tech-sort-indicator">↕</span></th><th data-tech-sort="ultimo" data-label="Último cierre" onclick="sortTecnicosTable('ultimo')" title="Ordenar por último cierre">Último cierre <span class="tech-sort-indicator">↕</span></th><th data-tech-sort="trabajos" data-label="Trabajos" onclick="sortTecnicosTable('trabajos')" title="Ordenar por Trabajos">Trabajos <span class="tech-sort-indicator">↕</span></th><th data-tech-sort="tiempo" data-label="Tiempo desde último" onclick="sortTecnicosTable('tiempo')" title="Ordenar por Tiempo desde último">Tiempo desde último <span class="tech-sort-indicator">↕</span></th><th data-tech-sort="alerta" data-label="Alerta" onclick="sortTecnicosTable('alerta')" title="Ordenar por Alerta">Alerta <span class="tech-sort-indicator">↕</span></th></tr></thead><tbody id="tecnicosTableBody"></tbody></table></div>
         </div>
     </div>
 
     <!-- MODAL DETALLE DE TICKETS Y CRONOLOGÍA POR TÉCNICO -->
-    <div id="techDetailModalOverlay" class="tech-modal-overlay" style="display: none;">
+    <div id="techDetailModalOverlay" class="tech-modal-overlay" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="techDetailTitle">
         <div class="tech-detail-dialog">
             <div class="tech-detail-header">
                 <div>
-                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                        <h3 id="techDetailTitle" style="margin: 0; font-size: 16px; font-weight: 800; color: var(--pluz-yellow); display: flex; align-items: center; gap: 6px;">
+                    <div class="tech-detail-title-row">
+                        <h3 id="techDetailTitle" class="tech-detail-title">
                             👷 <span id="techDetailName">Técnico</span>
                         </h3>
                         <span id="techDetailBadgeEmpresa" class="tech-tag-badge tech-tag-empresa">EMPRESA</span>
@@ -580,7 +584,7 @@
                         <span id="techDetailBadgeZona" class="tech-tag-badge tech-tag-zona">ZONA / SET</span>
                         <span id="techDetailBadgeFecha" class="tech-tag-badge tech-tag-fecha">FECHA</span>
                     </div>
-                    <p id="techDetailSub" style="margin: 4px 0 0; color: #94a3b8; font-size: 11px;">Detalle de tickets cerrados, ritmo de atención y cronología de la jornada</p>
+                    <p id="techDetailSub" class="tech-detail-subtitle">Detalle de tickets cerrados, ritmo de atención y cronología de la jornada</p>
                 </div>
                 <button id="btnCloseTechDetail" class="btn-close-modal" title="Cerrar (Esc)" type="button">✕</button>
             </div>
@@ -589,33 +593,33 @@
                 <div class="tech-detail-kpi-grid">
                     <div class="tech-mini-kpi">
                         <div class="kpi-lbl">Trabajos cerrados</div>
-                        <div class="kpi-num" id="techDetailKpiJobs" style="color: var(--pluz-blue);">0</div>
+                        <div class="kpi-num tech-mini-kpi-num tech-mini-kpi-num--primary" id="techDetailKpiJobs">0</div>
                     </div>
                     <div class="tech-mini-kpi">
                         <div class="kpi-lbl">Primer cierre</div>
-                        <div class="kpi-num" id="techDetailKpiFirst" style="font-size: 16px;">--</div>
+                        <div class="kpi-num tech-mini-kpi-num tech-mini-kpi-num--compact" id="techDetailKpiFirst">--</div>
                     </div>
                     <div class="tech-mini-kpi">
                         <div class="kpi-lbl">Último cierre</div>
-                        <div class="kpi-num" id="techDetailKpiLast" style="font-size: 16px;">--</div>
+                        <div class="kpi-num tech-mini-kpi-num tech-mini-kpi-num--compact" id="techDetailKpiLast">--</div>
                     </div>
                     <div class="tech-mini-kpi">
                         <div class="kpi-lbl">Ventana de actividad</div>
-                        <div class="kpi-num" id="techDetailKpiSpan" style="font-size: 16px;">--</div>
+                        <div class="kpi-num tech-mini-kpi-num tech-mini-kpi-num--compact" id="techDetailKpiSpan">--</div>
                     </div>
                     <div class="tech-mini-kpi">
                         <div class="kpi-lbl">Prom. entre cierres</div>
-                        <div class="kpi-num" id="techDetailKpiPace" style="font-size: 16px;">--</div>
+                        <div class="kpi-num tech-mini-kpi-num tech-mini-kpi-num--compact" id="techDetailKpiPace">--</div>
                     </div>
                 </div>
 
                 <!-- Cronología / Timeline del día -->
                 <div class="tech-timeline-card">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; flex-wrap: wrap; gap: 6px;">
-                        <h4 style="margin: 0; font-size: 12px; font-weight: 700; color: var(--pluz-blue); text-transform: uppercase; letter-spacing: 0.5px;">
+                    <div class="tech-timeline-header">
+                        <h4 class="tech-timeline-heading">
                             ⏱️ Cronología de Cierres de la Jornada
                         </h4>
-                        <div id="techTimelineLegend" style="font-size: 11px; color: #64748b;"></div>
+                        <div id="techTimelineLegend" class="tech-timeline-legend"></div>
                     </div>
                     <div id="techTimelineTrack" class="tech-timeline-track"></div>
                     <div id="techTimelineNote" class="tech-timeline-note" aria-live="polite"></div>
@@ -623,32 +627,32 @@
 
                 <!-- Tabla de tickets cerrados -->
                 <div class="tech-detail-table-card">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 8px;">
-                        <div style="display: flex; align-items: center; gap: 10px;">
-                            <h4 style="margin: 0; font-size: 12px; font-weight: 700; color: #0f172a; text-transform: uppercase; letter-spacing: 0.5px;">
+                    <div class="tech-detail-table-toolbar">
+                        <div class="tech-detail-table-heading-group">
+                            <h4 class="tech-detail-table-heading">
                                 Lista de Tickets (<span id="techDetailTableCount">0</span>)
                             </h4>
-                            <button id="btnExportTechTickets" class="btn-action-sm" style="background: var(--pluz-green); color: white; display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; font-size: 11px; border: 0; border-radius: 6px; cursor: pointer;" type="button">
+                            <button id="btnExportTechTickets" class="btn-action-sm tech-btn-export-sm" type="button">
                                 📥 Exportar Excel
                             </button>
                         </div>
-                        <input type="text" id="inputFilterTechDetail" placeholder="🔍 Buscar ticket, ODM, SED, distrito..." class="tech-control" style="width: 230px; font-size: 11px; padding: 5px 9px;">
+                        <input type="text" id="inputFilterTechDetail" placeholder="🔍 Buscar ticket, ODM, SED, distrito..." class="tech-control tech-detail-search-input" aria-label="Filtrar tickets del técnico">
                     </div>
-                    <div style="overflow-x: auto; max-height: 300px; overflow-y: auto; border: 1px solid #e2e8f0; border-radius: 8px;">
-                        <table class="tech-detail-table" style="width: 100%; border-collapse: collapse; font-size: 11.5px; text-align: left;">
+                    <div class="tech-detail-table-scroll">
+                        <table class="tech-detail-table">
                             <thead>
-                                <tr style="background: var(--pluz-dark); color: white; position: sticky; top: 0; z-index: 5;">
-                                    <th style="padding: 7px 9px; white-space: nowrap;">#</th>
-                                    <th style="padding: 7px 9px; white-space: nowrap;">Ticket</th>
-                                    <th style="padding: 7px 9px; white-space: nowrap;">ODM</th>
-                                    <th style="padding: 7px 9px; white-space: nowrap;">Tipo Falla</th>
-                                    <th style="padding: 7px 9px; white-space: nowrap;">SED</th>
-                                    <th style="padding: 7px 9px; white-space: nowrap;">Distrito</th>
-                                    <th style="padding: 7px 9px; white-space: nowrap;">Inicio</th>
-                                    <th style="padding: 7px 9px; white-space: nowrap;">Restauración / Fin</th>
-                                    <th style="padding: 7px 9px; white-space: nowrap;">Duración</th>
-                                    <th style="padding: 7px 9px; white-space: nowrap;">Estado</th>
-                                    <th style="padding: 7px 9px; min-width: 200px;">Nota específica</th>
+                                <tr class="tech-table-head-row">
+                                    <th>#</th>
+                                    <th>Ticket</th>
+                                    <th>ODM</th>
+                                    <th>Tipo Falla</th>
+                                    <th>SED</th>
+                                    <th>Distrito</th>
+                                    <th>Inicio</th>
+                                    <th>Restauración / Fin</th>
+                                    <th>Duración</th>
+                                    <th>Estado</th>
+                                    <th class="tech-col-note">Nota específica</th>
                                 </tr>
                             </thead>
                             <tbody id="techDetailTableBody"></tbody>
@@ -666,11 +670,11 @@
                 <div class="modal-header-title">
                     🛡️ Historial de Supervisión PLUZ
                 </div>
-                <p class="view-header-description" style="color: #64748b; font-size: 12px; margin: 4px 0 0;">
+                <p class="view-header-description">
                     Auditoría integral de estados operativos, criticidades (Quánticos / Críticos) y seguimiento cronológico por SED.
                 </p>
             </div>
-            <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
+            <div class="hp-header-actions">
                 <div class="module-segmented-nav" role="tablist" aria-label="Subsecciones de Cuadrillas y Campo">
                     <button type="button" class="segmented-nav-btn" id="btnSubnavTecnicosFromHist" role="tab" aria-selected="false">
                         <span>👷 Rendimiento de Técnicos</span>
@@ -685,7 +689,7 @@
             </div>
         </div>
 
-        <div style="padding: 0 2px; max-width: 1320px; margin: 0 auto;">
+        <div id="hpShellContainer" class="hp-shell-container" data-hp-mode="TICKETS">
             <!-- Switch Segmentado: Tickets Críticos/Quánticos vs Bitácora Permanente SED -->
             <div class="hp-mode-switch-bar" role="tablist" aria-label="Modo de Historial PLUZ">
                 <button type="button" id="btnHpModeTickets" class="hp-mode-switch-btn active" data-mode="TICKETS" role="tab" aria-selected="true">
@@ -710,11 +714,11 @@
                 </div>
                 <div class="hp-kpi-item hp-kpi-accent-magenta">
                     <span class="hp-kpi-lbl" id="hpKpiLbl3">Casos Quánticos</span>
-                    <span class="hp-kpi-num" id="hpKpiTotalQuanticos" style="color: #be185d;">0</span>
+                    <span class="hp-kpi-num hp-kpi-num--quantico" id="hpKpiTotalQuanticos">0</span>
                 </div>
                 <div class="hp-kpi-item hp-kpi-accent-red">
                     <span class="hp-kpi-lbl" id="hpKpiLbl4">Casos Críticos</span>
-                    <span class="hp-kpi-num" id="hpKpiTotalCriticos" style="color: #b91c1c;">0</span>
+                    <span class="hp-kpi-num hp-kpi-num--critico" id="hpKpiTotalCriticos">0</span>
                 </div>
             </div>
 
@@ -724,7 +728,7 @@
                     <div class="hp-search-wrapper">
                         <span class="hp-search-icon">🔍</span>
                         <input type="text" id="inputFilterHistorialPluz" class="hp-search-input" placeholder="Buscar por SED (ej. 01916S), Ticket (ej. 2600207903), JC o detalle...">
-                        <button type="button" id="btnClearSearchInput" class="hp-search-clear" title="Borrar búsqueda" style="display: none;">✕</button>
+                        <button type="button" id="btnClearSearchInput" class="hp-search-clear" title="Borrar búsqueda">✕</button>
                     </div>
                     <button type="button" id="btnClearHistorialPluz" class="hp-btn-reset">
                         Limpiar Filtros
@@ -733,20 +737,20 @@
 
                 <!-- Chips de Categoría y Badge de Filtro Activo SED -->
                 <div class="hp-filters-subrow">
-                    <div id="hpTicketFilterGroup" style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-                        <span style="font-size: 11px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: 0.3px;">Criticidad:</span>
+                    <div id="hpTicketFilterGroup" class="hp-filter-group">
+                        <span class="hp-filter-group-label">Criticidad:</span>
                         <button type="button" class="hp-filter-chip active" data-val="ALL">Todos (<span id="hpBadgeCountAll" class="hp-count">0</span>)</button>
                         <button type="button" class="hp-filter-chip chip-quantico" data-val="QUANTICO">Quánticos (<span id="hpBadgeCountQuantico" class="hp-count">0</span>)</button>
                         <button type="button" class="hp-filter-chip chip-critico" data-val="CRITICO">Críticos (<span id="hpBadgeCountCritico" class="hp-count">0</span>)</button>
                     </div>
-                    <div id="hpBitacoraFilterGroup" style="display: none; gap: 8px; flex-wrap: wrap; align-items: center;">
-                        <span style="font-size: 11px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: 0.3px;">Tipo de Falla:</span>
+                    <div id="hpBitacoraFilterGroup" class="hp-filter-group is-hidden">
+                        <span class="hp-filter-group-label">Tipo de Falla:</span>
                         <button type="button" class="hp-bit-filter-chip active" data-bit-falla="ALL">Todos (<span id="hpBitBadgeAll" class="hp-count">0</span>)</button>
                         <button type="button" class="hp-bit-filter-chip" data-bit-falla="SECCIONADOR">🔌 Seccionador (<span id="hpBitBadgeSeccionador" class="hp-count">0</span>)</button>
                         <button type="button" class="hp-bit-filter-chip" data-bit-falla="FUSIBLE">💥 Fusible (<span id="hpBitBadgeFusible" class="hp-count">0</span>)</button>
                         <button type="button" class="hp-bit-filter-chip" data-bit-falla="RED MONTADA">🕸️ Red Montada (<span id="hpBitBadgeRedMontada" class="hp-count">0</span>)</button>
                     </div>
-                    <div id="hpActiveSedContainer" style="display: none; align-items: center; gap: 6px;">
+                    <div id="hpActiveSedContainer" class="hp-active-sed-container">
                         <span class="hp-active-sed-badge">
                             <span>SED: <b id="hpActiveSedText">--</b></span>
                             <button type="button" id="btnRemoveSedFilter" title="Quitar filtro de SED">✕</button>
@@ -757,15 +761,15 @@
 
             <!-- Barra de Conteo y Acciones Globales -->
             <div class="hp-results-bar">
-                <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-                    <span style="font-size: 12.5px; font-weight: 700; color: #334155;">
-                        Mostrando <b id="hpFilteredCount" style="color: var(--pluz-blue);">0</b> <span id="hpFilteredLabel">tickets con seguimiento</span>
+                <div class="hp-results-meta">
+                    <span class="hp-results-count">
+                        Mostrando <b id="hpFilteredCount" class="hp-results-count-num">0</b> <span id="hpFilteredLabel">tickets con seguimiento</span>
                     </span>
-                    <span style="font-size: 11px; color: #64748b;">
+                    <span class="hp-results-hint">
                         • Haz clic en la cabecera de cualquier tarjeta para desplegar su historial.
                     </span>
                 </div>
-                <div style="display: flex; align-items: center; gap: 8px;">
+                <div class="hp-results-actions">
                     <button type="button" id="btnExportHistorialPluzInline" class="hp-btn-export-inline">📥 Exportar Excel</button>
                     <button type="button" id="btnToggleExpandAllHistorialPluz" class="hp-btn-toggle-all">
                         <span id="hpToggleAllIcon">▼</span>
@@ -779,64 +783,160 @@
         </div>
     </div>
 
+    <!-- VISTA DEDICADA: SUPERVISIÓN CONTRATISTA — REGISTROS ACTIVOS -->
+    <div id="contratistaOverlay" class="td-oms-full-view">
+        <div class="view-header-bar module-header-consolidated">
+            <div class="module-header-info">
+                <div class="modal-header-title">
+                    🏢 Supervisión Contratista — Registros Activos
+                </div>
+                <p class="view-header-description">
+                    Seguimiento operativo, técnico (JC), código de restauración y descargos registrados por contratistas habilitados.
+                </p>
+            </div>
+            <div class="contratista-header-actions">
+                <button type="button" id="btnExportContratistaCsv" class="ops-btn ops-btn-secondary" title="Exportar registros visibles a CSV">
+                    📥 Exportar CSV
+                </button>
+                <button type="button" id="btnCloseContratista" class="ops-btn ops-btn-primary" title="Cerrar vista (Esc)">
+                    ✕ Cerrar
+                </button>
+            </div>
+        </div>
+
+        <div class="kpi-cards-grid contratista-kpi-grid">
+            <div class="exec-kpi-card kpi-total">
+                <div class="kpi-lbl">Total registrados activos</div>
+                <div class="kpi-num" id="contrKpiTotal">0</div>
+                <div class="kpi-sub">Seguimientos en vista actual</div>
+            </div>
+            <div class="exec-kpi-card kpi-warning">
+                <div class="kpi-lbl">En curso</div>
+                <div class="kpi-num" id="contrKpiEnCurso">0</div>
+                <div class="kpi-sub">En camino, ejecución, pend. o impedido</div>
+            </div>
+            <div class="exec-kpi-card kpi-within">
+                <div class="kpi-lbl">Ejecutados / C. Campo</div>
+                <div class="kpi-num" id="contrKpiEjecutados">0</div>
+                <div class="kpi-sub">Con cierre operativo en campo</div>
+            </div>
+            <div class="exec-kpi-card kpi-total">
+                <div class="kpi-lbl">Con código y descargo</div>
+                <div class="kpi-num" id="contrKpiConDescargo">0</div>
+                <div class="kpi-sub">Documentación técnica completa</div>
+            </div>
+        </div>
+
+        <div class="table-section-card contratista-table-card">
+            <div class="contratista-filter-bar">
+                <div class="contratista-filter-field contratista-filter-field--search">
+                    <label for="inputContratistaSearch" class="ops-label">Buscar</label>
+                    <input type="text" id="inputContratistaSearch" class="ops-input ops-input--compact" placeholder="Ticket, ODM, Técnico/JC, Código, SED, Suministro o Descargo...">
+                </div>
+                <div class="contratista-filter-field">
+                    <label for="selectContratistaEstado" class="ops-label">Estado</label>
+                    <select id="selectContratistaEstado" class="ops-input ops-input--compact">
+                        <option value="">Todos los estados</option>
+                    </select>
+                </div>
+                <div class="contratista-filter-field" id="contratistaEmpresaFilterWrap" style="display: none;">
+                    <label for="selectContratistaEmpresa" class="ops-label">Empresa</label>
+                    <select id="selectContratistaEmpresa" class="ops-input ops-input--compact">
+                        <option value="">Todas las empresas</option>
+                    </select>
+                </div>
+                <div class="contratista-filter-meta">
+                    Mostrando <strong id="contratistaFilteredCount">0</strong> registros activos
+                </div>
+            </div>
+
+            <div class="td-table-scroll contratista-table-scroll">
+                <table id="contratistaTable" class="contratista-table">
+                    <thead>
+                        <tr>
+                            <th>Ticket</th>
+                            <th>ODM</th>
+                            <th>Empresa</th>
+                            <th>Estado</th>
+                            <th>Técnico (JC)</th>
+                            <th>Código</th>
+                            <th>Hora Restauración</th>
+                            <th>Descargo</th>
+                            <th>SED</th>
+                            <th>Suministro</th>
+                            <th>Intervalo</th>
+                            <th>Actualización</th>
+                            <th class="td-th-center">Acción</th>
+                        </tr>
+                    </thead>
+                    <tbody id="contratistaTableBody">
+                        <tr>
+                            <td colspan="13" class="td-empty-cell">Aún no existen registros activos de supervisión del contratista.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
     <!-- MODAL DE ACTUALIZACIÓN MASIVA (SUPERVISIÓN PLUZ) -->
-    <div id="bulkPluzModalOverlay" class="tech-modal-overlay" style="display: none;">
-        <div class="tech-detail-dialog" style="max-width: 580px;">
-            <div class="tech-detail-header" style="background: linear-gradient(135deg, #064e3b 0%, #022c22 100%); border-bottom: 2px solid #10b981;">
+    <div id="bulkPluzModalOverlay" class="tech-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="bulkPluzModalTitle" style="display: none;">
+        <div class="tech-detail-dialog ops-modal-dialog--md">
+            <div class="tech-detail-header ops-modal-header ops-modal-header--green">
                 <div>
-                    <h3 style="margin: 0; font-size: 16px; font-weight: 800; color: #34d399; display: flex; align-items: center; gap: 6px;">
+                    <h3 id="bulkPluzModalTitle" class="ops-modal-title">
                         ⚡ Actualización Masiva (Supervisión PLUZ)
                     </h3>
-                    <p style="margin: 4px 0 0; color: #a7f3d0; font-size: 11px;">
+                    <p class="ops-modal-subtitle">
                         Actualiza la supervisión PLUZ en lote y sincroniza con Google Sheets sin alterar el estado OMS ni borrar detalles previos.
                     </p>
                 </div>
                 <button id="btnCloseBulkPluzModal" class="btn-close-modal" title="Cerrar (Esc)" type="button">✕</button>
             </div>
             
-            <div class="tech-detail-body" style="padding: 16px;">
-                <div style="margin-bottom: 12px;">
-                    <span style="font-size: 11px; font-weight: 700; color: #1e293b; display: block; margin-bottom: 6px;">
+            <div class="tech-detail-body ops-modal-body">
+                <div class="bulk-pluz-field">
+                    <span class="ops-label">
                         🏷️ Estado a asignar al grupo:
                     </span>
-                    <div id="bulkPluzEstadoChips" style="display: flex; gap: 8px; flex-wrap: wrap;">
+                    <div id="bulkPluzEstadoChips" class="sup-chips-row">
                         <button type="button" class="sup-chip-btn active" data-val="EN EJECUCION" aria-pressed="true">⚙️ EN EJECUCIÓN</button>
-                        <button type="button" class="sup-chip-btn" data-val="C. CAMPO" aria-pressed="false" style="border-color: #10b981; color: #047857;">✅ C. CAMPO</button>
+                        <button type="button" class="sup-chip-btn" data-val="C. CAMPO" aria-pressed="false">✅ C. CAMPO</button>
                     </div>
                 </div>
-                <div style="margin-bottom: 10px;">
-                    <label for="bulkPluzTicketsInput" style="font-size: 12px; font-weight: 700; color: #1e293b; display: block; margin-bottom: 4px;">
+                <div class="bulk-pluz-field">
+                    <label for="bulkPluzTicketsInput" class="ops-label">
                         📋 Copia y pega desde Excel (Ticket, Jefe de Cuadrilla y Fin Estimado):
                     </label>
-                    <textarea id="bulkPluzTicketsInput" rows="6" placeholder="Pega directamente 2 o 3 columnas de Excel, ej:&#10;2145892&#09;JUAN PEREZ&#09;18:00&#10;2145893&#09;CARLOS RAMOS&#09;19:30&#10;2145894&#09;BRIGADA SUR 04&#10;(O pega solo columnas de Ticket y JC, Ticket y Hora, o solo Tickets)" style="width: 100%; box-sizing: border-box; padding: 10px; font-family: monospace; font-size: 12px; border: 1.5px solid #cbd5e1; border-radius: 6px; resize: vertical; outline: none;"></textarea>
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 4px; flex-wrap: wrap; gap: 4px;">
-                        <span id="bulkPluzDetectionCount" style="font-size: 11px; font-weight: 700; color: #047857; background: #ecfdf5; padding: 2px 8px; border-radius: 4px; border: 1px solid #a7f3d0;">
+                    <textarea id="bulkPluzTicketsInput" class="ops-textarea bulk-pluz-textarea" rows="6" placeholder="Pega directamente 2 o 3 columnas de Excel, ej:&#10;2145892&#09;JUAN PEREZ&#09;18:00&#10;2145893&#09;CARLOS RAMOS&#09;19:30&#10;2145894&#09;BRIGADA SUR 04&#10;(O pega solo columnas de Ticket y JC, Ticket y Hora, o solo Tickets)"></textarea>
+                    <div class="bulk-pluz-meta">
+                        <span id="bulkPluzDetectionCount" class="bulk-pluz-count">
                             🔍 0 tickets detectados
                         </span>
-                        <span id="bulkPluzMatchedCount" style="font-size: 11px; color: #64748b;">
+                        <span id="bulkPluzMatchedCount" class="bulk-pluz-matched">
                             (0 activos en tabla OMS)
                         </span>
                     </div>
                 </div>
 
                 <!-- Contenedor de Vista Previa de Asignaciones (Ticket ➔ JC ➔ Fin Est.) -->
-                <div id="bulkPluzPreviewContainer" style="display: none; margin-bottom: 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 8px 10px;">
-                    <div style="font-size: 11px; font-weight: 700; color: #334155; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center;">
+                <div id="bulkPluzPreviewContainer" class="bulk-pluz-preview" style="display: none;">
+                    <div class="bulk-pluz-preview-head">
                         <span>👁️ Vista previa de asignación (Ticket ➔ JC ➔ Fin Est.):</span>
-                        <span id="bulkPluzPreviewSummary" style="font-size: 10px; color: #059669; font-weight: 700;"></span>
+                        <span id="bulkPluzPreviewSummary" class="bulk-pluz-preview-summary"></span>
                     </div>
-                    <div id="bulkPluzPreviewList" style="max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; font-size: 11px; padding-right: 4px;">
+                    <div id="bulkPluzPreviewList" class="bulk-pluz-preview-list">
                         <!-- Se poblará reactivamente -->
                     </div>
                 </div>
 
-                <div id="bulkPluzAlert" style="display: none; padding: 10px 12px; border-radius: 6px; font-size: 12px; font-weight: 600; margin-bottom: 12px;"></div>
+                <div id="bulkPluzAlert" class="ops-alert" style="display: none;"></div>
 
-                <div style="display: flex; justify-content: flex-end; gap: 10px; align-items: center;">
-                    <button type="button" id="btnCancelBulkPluzModal" style="padding: 8px 14px; background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer;">
+                <div class="ops-modal-footer ops-modal-footer--end">
+                    <button type="button" id="btnCancelBulkPluzModal" class="ops-btn ops-btn-secondary">
                         Cancelar
                     </button>
-                    <button type="button" id="btnSubmitBulkPluz" style="padding: 8px 18px; background: linear-gradient(135deg, #059669 0%, #047857 100%); color: #ffffff; border: none; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 2px 4px rgba(5, 150, 105, 0.3);">
+                    <button type="button" id="btnSubmitBulkPluz" class="ops-btn ops-btn-success">
                         <span id="bulkPluzSubmitSpinner" style="display: none;">⏳</span>
                         <span id="bulkPluzSubmitText">🚀 Registrar en Supervisión PLUZ</span>
                     </button>
@@ -846,111 +946,114 @@
     </div>
 
     <!-- MODAL DE SEGUIMIENTO Y REGISTRO DE SUPERVISIÓN PLUZ -->
-    <div id="supervisorModalOverlay" class="tech-modal-overlay supervisor-slide-drawer" style="display: none;">
+    <div id="supervisorModalOverlay" class="tech-modal-overlay supervisor-slide-drawer" role="dialog" aria-modal="true" aria-labelledby="supModalTitle" style="display: none;">
         <div class="tech-detail-dialog sup-modal-wide-dialog">
-            <div class="tech-detail-header" style="background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%); border-bottom: 2px solid var(--pluz-blue); padding: 11px 16px;">
+            <div class="tech-detail-header sup-drawer-header">
                 <div>
-                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                        <h3 style="margin: 0; font-size: 15px; font-weight: 800; color: #38bdf8; display: flex; align-items: center; gap: 6px;">
+                    <div class="sup-header-top">
+                        <h3 id="supModalTitle" class="sup-header-title">
                             🛡️ Supervisión PLUZ — Ticket #<span id="supModalTicketNum">--</span>
                         </h3>
                         <span id="supModalBadgeEmpresa" class="tech-tag-badge tech-tag-empresa">--</span>
                         <span id="supModalBadgeEstadoOms" class="tech-tag-badge tech-tag-zona">--</span>
-                        <button type="button" id="btnOpenCurrentInHistorialPluz" onclick="if(typeof openHistorialPluzForTicket==='function') { if(typeof closeSupervisorModal==='function') closeSupervisorModal(); openHistorialPluzForTicket(currentSupervisorTicket); }" style="background: rgba(56,189,248,0.2); color: #7dd3fc; border: 1px solid rgba(56,189,248,0.5); border-radius: 4px; padding: 2px 7px; font-size: 10px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;">📜 Ver en Historial Pluz</button>
+                        <button type="button" id="btnOpenCurrentInHistorialPluz" class="sup-historial-btn" onclick="if(typeof openHistorialPluzForTicket==='function') { if(typeof closeSupervisorModal==='function') closeSupervisorModal(); openHistorialPluzForTicket(currentSupervisorTicket); }">📜 Ver en Historial Pluz</button>
                     </div>
-                    <p id="supModalSubtitle" style="margin: 3px 0 0; color: #94a3b8; font-size: 11px;">
+                    <p id="supModalSubtitle" class="sup-header-subtitle">
                         SED: <b id="supModalSed">--</b> | Alimentador: <b id="supModalAlimentador">--</b> | Falla: <span id="supModalFalla">--</span>
                     </p>
                 </div>
                 <button id="btnCloseSupervisorModal" class="btn-close-modal" title="Cerrar (Esc)" type="button">✕</button>
             </div>
             
-            <div class="tech-detail-body" style="padding: 12px 14px;">
+            <div class="tech-detail-body sup-drawer-body">
                 <div class="sup-modal-two-col">
                     <!-- COLUMNA IZQUIERDA: SEGUIMIENTO DEL TICKET + LÍNEA DE TIEMPO -->
                     <div class="sup-col-ticket">
                         <!-- Contenedor Hero preservado por compatibilidad (la última novedad se destaca en la Línea de Tiempo) -->
                         <div id="supHeroLatestContainer" style="display: none;"></div>
 
+                        <!-- Tarjeta solo lectura del reporte enviado por el Contratista (si existe) -->
+                        <div id="supContractorReportCard" class="sup-contractor-card-slot" style="display: none;"></div>
+
                         <!-- Formulario compacto para Registrar Nueva Novedad -->
                         <div class="sup-ticket-form-box">
-                            <h4 style="margin: 0 0 8px; font-size: 11.5px; font-weight: 700; color: #1e293b; text-transform: uppercase; letter-spacing: 0.4px; display: flex; align-items: center; gap: 6px;">
+                            <h4 class="sup-section-heading">
                                 ➕ Registrar Actualización de Supervisión
                             </h4>
 
                             <!-- BLOQUE 1: ESTADO OPERATIVO -->
-                            <div class="sup-form-subcard" style="border-color: #cbd5e1; margin-bottom: 8px;">
-                                <label style="font-size: 11px; font-weight: 700; color: #1e293b; display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px;">
+                            <div class="sup-form-subcard sup-form-subcard--operativo">
+                                <label class="sup-subcard-label">
                                     <span>1️⃣ ESTADO OPERATIVO:</span>
-                                    <span style="font-size: 11px; color: #64748b; font-weight: normal;">(Obligatorio u opcional según novedad)</span>
+                                    <span class="sup-subcard-hint">(Obligatorio u opcional según novedad)</span>
                                 </label>
-                                <div style="display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 6px;" id="supQuickOperativoChips">
+                                <div class="sup-chips-row" id="supQuickOperativoChips">
                                     <button type="button" class="sup-chip-btn" data-val="PENDIENTE">⏳ PENDIENTE</button>
                                     <button type="button" class="sup-chip-btn" data-val="EN CAMINO">🚗 EN CAMINO</button>
                                     <button type="button" class="sup-chip-btn" data-val="EN EJECUCION">⚙️ EN EJECUCIÓN</button>
                                     <button type="button" class="sup-chip-btn" data-val="IMPEDIDO">⛔ IMPEDIDO</button>
                                     <button type="button" class="sup-chip-btn" data-val="DERIVADO">↗️ DERIVADO</button>
-                                    <button type="button" class="sup-chip-btn" data-val="C. CAMPO" style="border-color: #10b981; color: #047857;">✅ C. CAMPO</button>
+                                    <button type="button" class="sup-chip-btn" data-val="C. CAMPO">✅ C. CAMPO</button>
                                 </div>
-                                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 5px;">
+                                <div class="sup-grid-2">
                                     <div>
-                                        <label for="supInputJefeCuadrilla" style="font-size: 11px; font-weight: 700; color: #475569; display: flex; align-items: center; justify-content: space-between; margin-bottom: 2px;">
+                                        <label for="supInputJefeCuadrilla" class="sup-field-label">
                                             <span>JC:</span>
                                             <button type="button" id="btnRefreshOperaLogJc" class="sup-jc-refresh-btn" title="Actualizar lista de JC desde OperaLog (BT)">🔄 OperaLog</button>
                                         </label>
                                         <div class="sup-jc-combobox">
-                                            <input type="text" id="supInputJefeCuadrilla" autocomplete="off" placeholder="Buscar o escribir JC..." style="width: 100%; box-sizing: border-box; padding: 5px 8px; font-size: 11px; border: 1px solid #cbd5e1; border-radius: 4px; outline: none;">
+                                            <input type="text" id="supInputJefeCuadrilla" class="ops-input ops-input--compact" autocomplete="off" placeholder="Buscar o escribir JC...">
                                             <div id="supJcDropdown" class="sup-jc-dropdown" role="listbox" hidden></div>
                                         </div>
                                     </div>
                                     <div>
-                                        <label for="supInputFinEstimado" style="font-size: 11px; font-weight: 700; color: #b45309; display: block; margin-bottom: 2px;">⏱️ Fin Estimado (Fecha y Hora):</label>
-                                        <input type="datetime-local" id="supInputFinEstimado" style="width: 100%; box-sizing: border-box; padding: 4px 7px; font-size: 11px; border: 1px solid #fcd34d; border-radius: 4px; background: #fffdf5; outline: none; color: #1e293b;">
+                                        <label for="supInputFinEstimado" class="sup-field-label sup-field-label--eta">⏱️ Fin Estimado (Fecha y Hora):</label>
+                                        <input type="datetime-local" id="supInputFinEstimado" class="ops-input ops-input--compact sup-input-eta">
                                     </div>
                                 </div>
                                 <div id="supJcContactCard" class="sup-jc-contact-card" style="display: none;"></div>
-                                <div style="margin-bottom: 5px;">
-                                    <input type="text" id="supInputEstadoOperativo" placeholder="Estado libre / Otro..." aria-label="Estado libre u otro" style="width: 100%; box-sizing: border-box; padding: 5px 8px; font-size: 11px; border: 1px solid #cbd5e1; border-radius: 4px; outline: none;">
+                                <div class="sup-field-spaced">
+                                    <input type="text" id="supInputEstadoOperativo" class="ops-input ops-input--compact" placeholder="Estado libre / Otro..." aria-label="Estado libre u otro">
                                 </div>
-                                <textarea id="supInputDetalleOperativo" rows="2" placeholder="Nueva novedad u observación operativa..." style="width: 100%; box-sizing: border-box; padding: 5px 8px; font-size: 11px; border: 1px solid #cbd5e1; border-radius: 4px; outline: none; resize: vertical; font-family: inherit;"></textarea>
+                                <textarea id="supInputDetalleOperativo" class="ops-textarea ops-textarea--compact" rows="2" placeholder="Nueva novedad u observación operativa..."></textarea>
                             </div>
 
                             <!-- BLOQUE 2: CRITICIDAD -->
-                            <div class="sup-form-subcard" style="border-color: #fbcfe8; margin-bottom: 8px;">
-                                <label style="font-size: 11px; font-weight: 700; color: #9d174d; display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px;">
+                            <div class="sup-form-subcard sup-form-subcard--critico">
+                                <label class="sup-subcard-label sup-subcard-label--critico">
                                     <span>2️⃣ CRITICIDAD:</span>
-                                    <span style="font-size: 11px; color: #be185d; font-weight: normal;">(Quántico / Crítico / Vencido / Normal)</span>
+                                    <span class="sup-subcard-hint">(Quántico / Crítico / Vencido / Normal)</span>
                                 </label>
-                                <div style="display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 5px;" id="supQuickCriticoChips">
+                                <div class="sup-chips-row" id="supQuickCriticoChips">
                                     <button type="button" class="sup-chip-btn" data-val="">⚪ NORMAL / LIMPIAR</button>
-                                    <button type="button" class="sup-chip-btn" data-val="QUANTICO" style="border-color: #f472b6; color: #9d174d;">🔮 QUANTICO</button>
-                                    <button type="button" class="sup-chip-btn" data-val="CRITICO" style="border-color: #ef4444; color: #b91c1c;">🚨 CRITICO</button>
-                                    <button type="button" class="sup-chip-btn" data-val="VENCIDO" style="border-color: #f97316; color: #c2410c;">⏱️ VENCIDO</button>
+                                    <button type="button" class="sup-chip-btn" data-val="QUANTICO">🔮 QUANTICO</button>
+                                    <button type="button" class="sup-chip-btn" data-val="CRITICO">🚨 CRITICO</button>
+                                    <button type="button" class="sup-chip-btn" data-val="VENCIDO">⏱️ VENCIDO</button>
                                 </div>
-                                <div style="display: grid; grid-template-columns: 0.7fr 1.3fr; gap: 6px;">
-                                    <input type="text" id="supInputEstadoCritico" placeholder="Estado criticidad..." style="width: 100%; box-sizing: border-box; padding: 5px 8px; font-size: 11px; border: 1px solid #cbd5e1; border-radius: 4px; outline: none;">
-                                    <textarea id="supInputDetalleCritico" rows="1" placeholder="Detalle de criticidad (quántico, plazo vencido, cliente sensible...)" style="width: 100%; box-sizing: border-box; padding: 5px 8px; font-size: 11px; border: 1px solid #cbd5e1; border-radius: 4px; outline: none; resize: vertical; font-family: inherit;"></textarea>
+                                <div class="sup-grid-crit">
+                                    <input type="text" id="supInputEstadoCritico" class="ops-input ops-input--compact" placeholder="Estado criticidad...">
+                                    <textarea id="supInputDetalleCritico" class="ops-textarea ops-textarea--compact" rows="1" placeholder="Detalle de criticidad (quántico, plazo vencido, cliente sensible...)"></textarea>
                                 </div>
                             </div>
 
                             <!-- Botón Guardar -->
-                            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
-                                <span id="supSaveFeedback" style="font-size: 11px; font-weight: 600; display: none;"></span>
-                                <button type="button" id="btnSaveSupervisorLog" style="margin-left: auto; background: var(--pluz-blue); color: white; border: none; border-radius: 6px; padding: 6px 15px; font-size: 12px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: background 0.2s;">
+                            <div class="sup-form-footer">
+                                <span id="supSaveFeedback" class="sup-save-feedback" style="display: none;"></span>
+                                <button type="button" id="btnSaveSupervisorLog" class="ops-btn ops-btn-primary sup-save-btn">
                                     💾 Guardar Novedad
                                 </button>
                             </div>
                         </div>
 
                         <!-- Línea de Tiempo / Historial de Novedades del Ticket -->
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                            <h4 style="margin: 0; font-size: 12px; font-weight: 700; color: #334155; text-transform: uppercase; letter-spacing: 0.4px;">
+                        <div class="sup-timeline-head">
+                            <h4 class="sup-section-heading">
                                 📜 Línea de Tiempo (<span id="supTimelineCount">0</span>)
                             </h4>
-                            <span style="font-size: 11px; color: #64748b;">Más reciente primero</span>
+                            <span class="sup-timeline-meta">Más reciente primero</span>
                         </div>
                         
-                        <div id="supTimelineContainer" style="max-height: 230px; overflow-y: auto; padding-right: 4px;">
+                        <div id="supTimelineContainer" class="sup-timeline-list">
                             <!-- Se llena dinámicamente -->
                         </div>
                     </div>
@@ -971,11 +1074,11 @@
                         <!-- Mini Panel Colapsable de Configuración BD -->
                         <div id="supBitacoraBdConfig" class="sup-bitacora-bd-config" style="display: none;">
                             <div id="supBitacoraBdStatus" class="sup-bitacora-bd-status">Estado: verificando conexión...</div>
-                            <label for="inputSedBitacoraScriptUrl" style="font-size: 11px; font-weight: 700; color: #475569; display: block; margin-bottom: 3px;">
+                            <label for="inputSedBitacoraScriptUrl" class="sup-bitacora-label sup-bitacora-label--block">
                                 URL Apps Script personalizada (opcional):
                             </label>
-                            <input type="url" id="inputSedBitacoraScriptUrl" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" class="sup-bitacora-input" style="margin-bottom: 6px;">
-                            <div style="display: flex; gap: 6px; justify-content: flex-end;">
+                            <input type="url" id="inputSedBitacoraScriptUrl" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" class="sup-bitacora-input sup-bitacora-input--spaced">
+                            <div class="sup-bitacora-bd-actions">
                                 <button type="button" id="btnResetSedBitacoraConfig" class="sup-bd-secondary-btn">Restaurar</button>
                                 <button type="button" id="btnSaveSedBitacoraConfig" class="sup-bd-primary-btn">Guardar URL</button>
                             </div>
@@ -988,8 +1091,8 @@
                                 <input type="text" id="supBitacoraLlave" placeholder="Ej. L2, L1A..." autocomplete="off" class="sup-bitacora-input">
                             </div>
 
-                            <div style="margin-bottom: 7px;">
-                                <span class="sup-bitacora-label" style="display: block; margin-bottom: 4px;">TIPO DE FALLA (multi-selección):</span>
+                            <div class="sup-bitacora-field-group">
+                                <span class="sup-bitacora-label sup-bitacora-label--block">TIPO DE FALLA (multi-selección):</span>
                                 <div id="supBitacoraFallaChips" class="sup-sed-falla-chips">
                                     <button type="button" class="sup-sed-falla-chip" data-falla="SECCIONADOR" aria-pressed="false">🔌 Seccionador</button>
                                     <button type="button" class="sup-sed-falla-chip" data-falla="FUSIBLE" aria-pressed="false">💥 Fusible</button>
@@ -997,7 +1100,7 @@
                                 </div>
                             </div>
 
-                            <div style="margin-bottom: 7px;">
+                            <div class="sup-bitacora-field-group">
                                 <textarea id="supBitacoraDescripcion" rows="2" placeholder="Descripción técnica para futuros tickets de esta SED..." class="sup-bitacora-textarea"></textarea>
                             </div>
 
@@ -1018,6 +1121,86 @@
                         </div>
                     </div>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL DE SUPERVISIÓN CONTRATISTA (ALFACO / CONTRATISTAS HABILITADOS) -->
+    <div id="contractorSupModalOverlay" class="tech-modal-overlay supervisor-slide-drawer" role="dialog" aria-modal="true" aria-labelledby="contractorSupModalTitle" style="display: none;">
+        <div class="tech-detail-dialog contractor-sup-modal-dialog">
+            <div class="tech-detail-header sup-drawer-header">
+                <div>
+                    <div class="sup-header-top">
+                        <h3 id="contractorSupModalTitle" class="sup-header-title">
+                            👷 Supervisión Contratista — Ticket #<span id="contractorSupModalTicketNum">--</span>
+                        </h3>
+                    </div>
+                    <div class="contractor-sup-oms-pills">
+                        <span class="contractor-sup-pill">Ticket: <b id="contractorSupPillTicket">--</b></span>
+                        <span class="contractor-sup-pill">ODM: <b id="contractorSupPillOdm">--</b></span>
+                        <span class="contractor-sup-pill">SED: <b id="contractorSupPillSed">--</b></span>
+                        <span class="contractor-sup-pill">Suministro: <b id="contractorSupPillSuministro">--</b></span>
+                        <span class="contractor-sup-pill">Intervalo: <b id="contractorSupPillIntervalo">--</b></span>
+                    </div>
+                </div>
+                <button id="btnCloseContractorSupModal" class="btn-close-modal" title="Cerrar (Esc)" type="button">✕</button>
+            </div>
+            <div class="tech-detail-body sup-drawer-body">
+                <form id="contractorSupForm" class="sup-ticket-form-box" autocomplete="off">
+                    <div class="sup-form-subcard sup-form-subcard--operativo">
+                        <label class="sup-subcard-label">
+                            <span>ESTADO DE SUPERVISIÓN:</span>
+                            <span class="sup-subcard-hint">(Obligatorio)</span>
+                        </label>
+                        <div class="sup-chips-row" id="contractorSupEstadoChips">
+                            <button type="button" class="sup-chip-btn" data-val="PENDIENTE">⏳ PENDIENTE</button>
+                            <button type="button" class="sup-chip-btn" data-val="EN CAMINO">🚗 EN CAMINO</button>
+                            <button type="button" class="sup-chip-btn" data-val="EN EJECUCION">⚙️ EN EJECUCIÓN</button>
+                            <button type="button" class="sup-chip-btn" data-val="IMPEDIDO">⛔ IMPEDIDO</button>
+                            <button type="button" class="sup-chip-btn" data-val="DERIVADO">↗️ DERIVADO</button>
+                            <button type="button" class="sup-chip-btn" data-val="C. CAMPO">✅ C. CAMPO</button>
+                            <button type="button" class="sup-chip-btn" data-val="EJECUTADO">🏁 EJECUTADO</button>
+                        </div>
+                        <div class="sup-field-spaced">
+                            <input type="text" id="contractorSupInputEstado" class="ops-input ops-input--compact" placeholder="Estado operativo..." required>
+                        </div>
+
+                        <div class="sup-grid-2 contractor-sup-grid-spaced">
+                            <div>
+                                <label for="contractorSupInputTecnico" class="sup-field-label">
+                                    <span>Técnico (JC):</span>
+                                    <button type="button" id="btnRefreshContractorOperaLogJc" class="sup-jc-refresh-btn" title="Actualizar lista de JC desde OperaLog">🔄 OperaLog</button>
+                                </label>
+                                <div class="sup-jc-combobox">
+                                    <input type="text" id="contractorSupInputTecnico" class="ops-input ops-input--compact" autocomplete="off" placeholder="Buscar o escribir JC...">
+                                    <div id="contractorSupJcDropdown" class="sup-jc-dropdown" role="listbox" hidden></div>
+                                </div>
+                            </div>
+                            <div>
+                                <label for="contractorSupInputCodigo" class="sup-field-label">Código:</label>
+                                <input type="text" id="contractorSupInputCodigo" class="ops-input ops-input--compact" placeholder="Código de cierre / falla...">
+                            </div>
+                        </div>
+
+                        <div class="sup-field-spaced contractor-sup-field-spaced">
+                            <label for="contractorSupInputHoraRest" class="sup-field-label sup-field-label--eta">⏱️ Hora de Restauración (Fecha y Hora):</label>
+                            <input type="datetime-local" id="contractorSupInputHoraRest" class="ops-input ops-input--compact sup-input-eta">
+                        </div>
+
+                        <div class="sup-field-spaced contractor-sup-field-spaced">
+                            <label for="contractorSupInputDescargo" class="sup-field-label">Descargo / Observación:</label>
+                            <textarea id="contractorSupInputDescargo" class="ops-textarea ops-textarea--compact" rows="3" placeholder="Detalle del trabajo realizado, descargo técnico o impedimento..."></textarea>
+                        </div>
+                    </div>
+
+                    <div class="sup-form-footer">
+                        <span id="contractorSupFeedback" class="sup-save-feedback" style="display: none;"></span>
+                        <div class="contractor-sup-footer-actions">
+                            <button type="button" id="btnCancelContractorSupModal" class="ops-btn ops-btn-secondary">Cancelar</button>
+                            <button type="submit" id="btnSaveContractorSupLog" class="ops-btn ops-btn-primary sup-save-btn">💾 Guardar Supervisión</button>
+                        </div>
+                    </div>
+                </form>
             </div>
         </div>
     </div>
@@ -1066,7 +1249,20 @@
             </div>
             <div class="calls-table-scroll">
                 <table class="calls-table">
-                    <thead><tr style="background: var(--pluz-dark); color: white; position: sticky; top: 0; z-index: 5;"><th data-call-sort="aviso" data-label="Aviso" onclick="sortLlamadasTable('aviso')" style="padding: 9px 10px; white-space: nowrap; cursor: pointer; user-select: none;" title="Ordenar por Aviso">Aviso <span style="opacity: .3; font-size: 9px;">↕</span></th><th data-call-sort="ticket" data-label="Ticket" onclick="sortLlamadasTable('ticket')" style="padding: 9px 10px; white-space: nowrap; cursor: pointer; user-select: none;" title="Ordenar por Ticket">Ticket <span style="opacity: .3; font-size: 9px;">↕</span></th><th data-call-sort="suministro" data-label="Suministro" onclick="sortLlamadasTable('suministro')" style="padding: 9px 10px; white-space: nowrap; cursor: pointer; user-select: none;" title="Ordenar por Suministro">Suministro <span style="opacity: .3; font-size: 9px;">↕</span></th><th data-call-sort="odm" data-label="ODM" onclick="sortLlamadasTable('odm')" style="padding: 9px 10px; white-space: nowrap; cursor: pointer; user-select: none;" title="Ordenar por ODM">ODM <span style="opacity: .3; font-size: 9px;">↕</span></th><th data-call-sort="nombre" data-label="Nombre" onclick="sortLlamadasTable('nombre')" style="padding: 9px 10px; white-space: nowrap; cursor: pointer; user-select: none;" title="Ordenar por Nombre">Nombre <span style="opacity: .3; font-size: 9px;">↕</span></th><th data-call-sort="horaRegistro" data-label="Hora de registro" onclick="sortLlamadasTable('horaRegistro')" style="padding: 9px 10px; white-space: nowrap; cursor: pointer; user-select: none;" title="Ordenar por Hora de registro">Hora de registro <span style="opacity: .3; font-size: 9px;">↕</span></th><th data-call-sort="distrito" data-label="Distrito" onclick="sortLlamadasTable('distrito')" style="padding: 9px 10px; white-space: nowrap; cursor: pointer; user-select: none;" title="Ordenar por Distrito">Distrito <span style="opacity: .3; font-size: 9px;">↕</span></th><th data-call-sort="direccion" data-label="Dirección" onclick="sortLlamadasTable('direccion')" style="padding: 9px 10px; cursor: pointer; user-select: none;" title="Ordenar por Dirección">Dirección <span style="opacity: .3; font-size: 9px;">↕</span></th><th data-call-sort="estado" data-label="Estado del aviso" onclick="sortLlamadasTable('estado')" style="padding: 9px 10px; white-space: nowrap; cursor: pointer; user-select: none;" title="Ordenar por Estado del aviso">Estado del aviso <span style="opacity: .3; font-size: 9px;">↕</span></th><th data-call-sort="nota" data-label="Nota específica" onclick="sortLlamadasTable('nota')" style="padding: 9px 10px; cursor: pointer; user-select: none;" title="Ordenar por Nota específica">Nota específica <span style="opacity: .3; font-size: 9px;">↕</span></th></tr></thead>
+                    <thead>
+                        <tr>
+                            <th class="calls-th-sortable" data-call-sort="aviso" data-label="Aviso" onclick="sortLlamadasTable('aviso')" title="Ordenar por Aviso">Aviso <span class="calls-sort-icon" aria-hidden="true">↕</span></th>
+                            <th class="calls-th-sortable" data-call-sort="ticket" data-label="Ticket" onclick="sortLlamadasTable('ticket')" title="Ordenar por Ticket">Ticket <span class="calls-sort-icon" aria-hidden="true">↕</span></th>
+                            <th class="calls-th-sortable" data-call-sort="suministro" data-label="Suministro" onclick="sortLlamadasTable('suministro')" title="Ordenar por Suministro">Suministro <span class="calls-sort-icon" aria-hidden="true">↕</span></th>
+                            <th class="calls-th-sortable" data-call-sort="odm" data-label="ODM" onclick="sortLlamadasTable('odm')" title="Ordenar por ODM">ODM <span class="calls-sort-icon" aria-hidden="true">↕</span></th>
+                            <th class="calls-th-sortable" data-call-sort="nombre" data-label="Nombre" onclick="sortLlamadasTable('nombre')" title="Ordenar por Nombre">Nombre <span class="calls-sort-icon" aria-hidden="true">↕</span></th>
+                            <th class="calls-th-sortable" data-call-sort="horaRegistro" data-label="Hora de registro" onclick="sortLlamadasTable('horaRegistro')" title="Ordenar por Hora de registro">Hora de registro <span class="calls-sort-icon" aria-hidden="true">↕</span></th>
+                            <th class="calls-th-sortable" data-call-sort="distrito" data-label="Distrito" onclick="sortLlamadasTable('distrito')" title="Ordenar por Distrito">Distrito <span class="calls-sort-icon" aria-hidden="true">↕</span></th>
+                            <th class="calls-th-sortable" data-call-sort="direccion" data-label="Dirección" onclick="sortLlamadasTable('direccion')" title="Ordenar por Dirección">Dirección <span class="calls-sort-icon" aria-hidden="true">↕</span></th>
+                            <th class="calls-th-sortable" data-call-sort="estado" data-label="Estado del aviso" onclick="sortLlamadasTable('estado')" title="Ordenar por Estado del aviso">Estado del aviso <span class="calls-sort-icon" aria-hidden="true">↕</span></th>
+                            <th class="calls-th-sortable" data-call-sort="nota" data-label="Nota específica" onclick="sortLlamadasTable('nota')" title="Ordenar por Nota específica">Nota específica <span class="calls-sort-icon" aria-hidden="true">↕</span></th>
+                        </tr>
+                    </thead>
                     <tbody id="llamadasTableBody"></tbody>
                 </table>
             </div>
@@ -1085,166 +1281,89 @@
     </div>
 
     <!-- MODAL GESTIÓN DE CAPAS DE SEDS (EXCLUSIVO PLUZ) -->
-    <div id="sedLayersModalOverlay" style="
-        display: none;
-        position: fixed;
-        top: 0;
-        left: 0;
-        width: 100vw;
-        height: 100vh;
-        background: rgba(15, 23, 42, 0.85);
-        backdrop-filter: blur(8px);
-        align-items: center;
-        justify-content: center;
-        z-index: 10050;
-        font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
-        padding: 16px;
-        box-sizing: border-box;
-    ">
-        <div style="
-            background: #ffffff;
-            width: 100%;
-            max-width: 780px;
-            max-height: 90vh;
-            border-radius: 14px;
-            box-shadow: 0 25px 50px rgba(0,0,0,0.45);
-            border: 2px solid #0284c7;
-            display: flex;
-            flex-direction: column;
-            overflow: hidden;
-        ">
-            <div style="background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%); color: #ffffff; padding: 14px 20px; display: flex; justify-content: space-between; align-items: center;">
+    <div id="sedLayersModalOverlay" class="ops-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="sedLayersModalTitle" style="display: none;">
+        <div class="ops-modal-dialog ops-modal-dialog--lg">
+            <div class="ops-modal-header">
                 <div>
-                    <h3 style="margin: 0; font-size: 16px; font-weight: 800; display: flex; align-items: center; gap: 8px;">
+                    <h3 id="sedLayersModalTitle" class="ops-modal-title">
                         <span>🗂️</span>
                         <span>Gestor de Capas de SEDs (PLUZ)</span>
                     </h3>
-                    <p style="margin: 3px 0 0; font-size: 11.5px; color: #93c5fd;">
+                    <p class="ops-modal-subtitle">
                         Crea agrupaciones personalizadas de SEDs (ej. <b>DAN</b>) para filtrar tickets en el Mapa y en Plazos &amp; Reportes.
                     </p>
                 </div>
-                <button type="button" id="btnCloseSedLayersModal" onclick="if(typeof closeSedLayersModal==='function') closeSedLayersModal();" style="background: rgba(255,255,255,0.12); color: #fff; border: 1px solid rgba(255,255,255,0.25); border-radius: 6px; width: 32px; height: 32px; font-size: 15px; font-weight: 700; cursor: pointer;">✕</button>
+                <button type="button" id="btnCloseSedLayersModal" class="btn-close-modal" title="Cerrar (Esc)" onclick="if(typeof closeSedLayersModal==='function') closeSedLayersModal();">✕</button>
             </div>
 
-            <div style="padding: 18px 20px; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px;">
+            <div class="ops-modal-body sed-layers-grid">
                 <!-- Formulario Crear / Editar Capa -->
-                <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px;">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-                        <h4 id="sedLayerFormTitle" style="margin: 0; font-size: 13px; font-weight: 800; color: #0f172a; text-transform: uppercase;">➕ Nueva / Editar Capa</h4>
-                        <button type="button" id="btnClearSedLayerForm" style="background: none; border: none; color: #0284c7; font-size: 11px; font-weight: 700; cursor: pointer; text-decoration: underline;">Limpiar formulario</button>
+                <div class="sed-layers-form-card">
+                    <div class="sed-layers-form-head">
+                        <h4 id="sedLayerFormTitle" class="sed-layers-form-title">➕ Nueva / Editar Capa</h4>
+                        <button type="button" id="btnClearSedLayerForm" class="sed-layers-clear-btn">Limpiar formulario</button>
                     </div>
 
-                    <div style="margin-bottom: 10px;">
-                        <label for="sedLayerNameInput" style="display: block; font-size: 11px; font-weight: 700; color: #475569; margin-bottom: 4px; text-transform: uppercase;">Nombre de la Capa</label>
-                        <input type="text" id="sedLayerNameInput" placeholder="Ej: DAN, ZONA NORTE, PRIORITARIAS..." style="width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px; font-weight: 700; color: #0f172a; box-sizing: border-box; text-transform: uppercase;">
+                    <div class="sed-layers-field">
+                        <label for="sedLayerNameInput" class="ops-label">Nombre de la Capa</label>
+                        <input type="text" id="sedLayerNameInput" class="ops-input sed-layers-name-input" placeholder="Ej: DAN, ZONA NORTE, PRIORITARIAS...">
                     </div>
 
-                    <div style="margin-bottom: 10px;">
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                            <label for="sedLayerSedsInput" style="font-size: 11px; font-weight: 700; color: #475569; text-transform: uppercase;">Lista de SEDs (Pega desde Excel o texto)</label>
-                            <span id="sedLayerLiveCounter" style="font-size: 11px; font-weight: 700; color: #0284c7; background: #e0f2fe; padding: 2px 7px; border-radius: 999px;">0 SEDs · 0 tickets activos</span>
+                    <div class="sed-layers-field">
+                        <div class="sed-layers-field-head">
+                            <label for="sedLayerSedsInput" class="ops-label">Lista de SEDs (Pega desde Excel o texto)</label>
+                            <span id="sedLayerLiveCounter" class="sed-layers-counter">0 SEDs · 0 tickets activos</span>
                         </div>
-                        <textarea id="sedLayerSedsInput" rows="7" placeholder="Pega una columna de Excel o códigos separados por coma, espacio o salto de línea:&#10;03033A&#10;04512B&#10;01920C" style="width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12px; font-family: monospace; color: #1e293b; box-sizing: border-box; resize: vertical;"></textarea>
+                        <textarea id="sedLayerSedsInput" class="ops-textarea sed-layers-seds-input" rows="7" placeholder="Pega una columna de Excel o códigos separados por coma, espacio o salto de línea:&#10;03033A&#10;04512B&#10;01920C"></textarea>
                     </div>
 
-                    <div id="sedLayerModalAlert" style="display: none; padding: 8px 10px; border-radius: 6px; font-size: 11.5px; font-weight: 600; margin-bottom: 10px;"></div>
+                    <div id="sedLayerModalAlert" class="ops-alert" style="display: none;"></div>
 
-                    <button type="button" id="btnSaveSedLayer" style="width: 100%; background: #0284c7; color: #ffffff; border: none; border-radius: 8px; padding: 10px 14px; font-size: 13px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; box-shadow: 0 2px 6px rgba(2,132,199,0.3);">
+                    <button type="button" id="btnSaveSedLayer" class="ops-btn ops-btn-primary ops-btn-block">
                         <span>💾</span>
                         <span id="btnSaveSedLayerText">Guardar Capa y Sincronizar con Sheets</span>
                     </button>
                 </div>
 
                 <!-- Listado de Capas Guardadas -->
-                <div style="display: flex; flex-direction: column;">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                        <h4 style="margin: 0; font-size: 13px; font-weight: 800; color: #0f172a; text-transform: uppercase;">📋 Capas Guardadas (<span id="sedLayersTotalCount">0</span>)</h4>
-                        <span style="font-size: 11px; color: #64748b;">Hoja: <b>CAPAS_SED</b></span>
+                <div class="sed-layers-list-col">
+                    <div class="sed-layers-list-head">
+                        <h4 class="sed-layers-form-title">📋 Capas Guardadas (<span id="sedLayersTotalCount">0</span>)</h4>
+                        <span class="sed-layers-sheet-hint">Hoja: <b>CAPAS_SED</b></span>
                     </div>
-                    <div id="sedLayersSavedList" style="flex: 1; max-height: 330px; overflow-y: auto; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px; background: #ffffff;">
-                        <div style="text-align: center; padding: 24px 10px; color: #64748b; font-size: 12px;">No hay capas registradas aún.</div>
+                    <div id="sedLayersSavedList" class="sed-layers-saved-list">
+                        <div class="sed-layers-empty">No hay capas registradas aún.</div>
                     </div>
                 </div>
             </div>
 
-            <div style="background: #f1f5f9; padding: 10px 20px; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-                <span style="font-size: 11px; color: #475569;">💡 Tip: Puedes seleccionar una o varias capas a la vez en el filtro <b>Capa SED</b> del Mapa o Plazos &amp; Reportes.</span>
-                <button type="button" onclick="if(typeof closeSedLayersModal==='function') closeSedLayersModal();" style="background: #334155; color: #ffffff; border: none; border-radius: 6px; padding: 6px 16px; font-size: 12px; font-weight: 700; cursor: pointer;">Cerrar</button>
+            <div class="ops-modal-footer">
+                <span class="sed-layers-tip">💡 Tip: Puedes seleccionar una o varias capas a la vez en el filtro <b>Capa SED</b> del Mapa o Plazos &amp; Reportes.</span>
+                <button type="button" class="ops-btn ops-btn-secondary" onclick="if(typeof closeSedLayersModal==='function') closeSedLayersModal();">Cerrar</button>
             </div>
         </div>
     </div>
 
     <!-- MODAL PARA INGRESAR CONTRASEÑA MAESTRA / PIN DE CONFIGURACIÓN -->
-    <div id="configPinModalOverlay" style="
-        display: none;
-        position: fixed;
-        top: 0;
-        left: 0;
-        width: 100vw;
-        height: 100vh;
-        background: rgba(15, 23, 42, 0.85);
-        backdrop-filter: blur(8px);
-        align-items: center;
-        justify-content: center;
-        z-index: 10000;
-        font-family: 'Segoe UI', system-ui, sans-serif;
-    ">
-        <div style="
-            background: #ffffff;
-            width: 90%;
-            max-width: 360px;
-            border-radius: 12px;
-            padding: 24px 20px;
-            box-shadow: 0 20px 40px rgba(0,0,0,0.4);
-            text-align: center;
-            border: 2px solid var(--pluz-blue);
-        ">
-            <div style="font-size: 36px; margin-bottom: 6px;">🔐</div>
-            <h3 style="font-size: 16px; font-weight: 700; color: var(--pluz-dark); margin: 0 0 4px;">Seguridad de Configuración</h3>
-            <p style="font-size: 11px; color: #64748b; margin: 0 0 16px;">Ingresa la clave maestra o PIN de Administrador (PLUZ)</p>
+    <div id="configPinModalOverlay" class="ops-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="configPinModalTitle" style="display: none;">
+        <div class="ops-modal-dialog ops-modal-dialog--sm config-pin-card">
+            <div class="config-pin-icon">🔐</div>
+            <h3 id="configPinModalTitle" class="config-pin-title">Seguridad de Configuración</h3>
+            <p class="config-pin-subtitle">Ingresa la clave maestra o PIN de Administrador (PLUZ)</p>
 
-            <form id="configPinForm" onsubmit="event.preventDefault();" style="margin: 0;">
-                <div style="text-align: left; margin-bottom: 12px;">
-                    <label for="configPinInput" style="font-size: 11px; font-weight: 700; color: #475569; text-transform: uppercase; margin-bottom: 4px; display: block;">Contraseña o PIN</label>
-                    <input type="password" id="configPinInput" name="pin" autocomplete="current-password" placeholder="Contraseña de Configuración..." style="
-                        width: 100%;
-                        padding: 10px 12px;
-                        border: 1px solid #cbd5e1;
-                        border-radius: 8px;
-                        font-size: 13px;
-                        outline: none;
-                        box-sizing: border-box;
-                        text-align: center;
-                    ">
+            <form id="configPinForm" class="config-pin-form" onsubmit="event.preventDefault();">
+                <div class="config-pin-field">
+                    <label for="configPinInput" class="ops-label">Contraseña o PIN</label>
+                    <input type="password" id="configPinInput" class="ops-input config-pin-input" name="pin" autocomplete="current-password" placeholder="Contraseña de Configuración...">
                 </div>
 
-                <div id="configPinErrMsg" style="color: #ef4444; font-size: 11.5px; font-weight: 600; margin-bottom: 10px; display: none;">
+                <div id="configPinErrMsg" class="config-pin-error" role="alert" style="display: none;">
                     ❌ Clave incorrecta
                 </div>
 
-                <div style="display: flex; gap: 8px;">
-                    <button type="button" id="btnCancelConfigPin" style="
-                        flex: 1;
-                        background: #f1f5f9;
-                        color: #475569;
-                        border: 1px solid #cbd5e1;
-                        padding: 8px;
-                        border-radius: 6px;
-                        font-size: 12px;
-                        font-weight: 600;
-                        cursor: pointer;
-                    ">Cancelar</button>
-                    <button type="submit" id="btnSubmitConfigPin" style="
-                        flex: 2;
-                        background: var(--pluz-blue);
-                        color: white;
-                        border: 0;
-                        padding: 8px;
-                        border-radius: 6px;
-                        font-size: 12px;
-                        font-weight: 700;
-                        cursor: pointer;
-                    ">Desbloquear</button>
+                <div class="config-pin-actions">
+                    <button type="button" id="btnCancelConfigPin" class="ops-btn ops-btn-secondary">Cancelar</button>
+                    <button type="submit" id="btnSubmitConfigPin" class="ops-btn ops-btn-primary">Desbloquear</button>
                 </div>
             </form>
         </div>
@@ -1252,61 +1371,61 @@
 
     <!-- MODAL DE PANEL DE CONFIGURACIÓN Y GESTIÓN DE ACCESOS -->
     <div id="configAdminModalOverlay" class="td-oms-full-view" style="display: none;">
-        <div class="view-header-bar" style="background: #0f172a; border-bottom: 2px solid var(--pluz-blue);">
-            <div class="modal-header-title" style="display: flex; align-items: center; gap: 8px;">
+        <div class="view-header-bar admin-panel-header">
+            <div class="modal-header-title admin-panel-title">
                 ⚙️ <span>Configuración y Gestión de Accesos (PLUZ Admin)</span>
             </div>
-            <button id="btnCloseConfigAdmin" class="btn-action-sm btn-search" style="background: var(--pluz-blue); display: inline-flex; align-items: center; gap: 6px;" title="Cerrar configuración (Esc)">Cerrar configuración</button>
+            <button id="btnCloseConfigAdmin" class="ops-btn ops-btn-primary" title="Cerrar configuración (Esc)" type="button">Cerrar configuración</button>
         </div>
-        <div style="max-width: 1000px; margin: 20px auto; padding: 0 15px; font-family: 'Segoe UI', system-ui, sans-serif;">
+        <div class="admin-panel-wrap">
             
             <!-- TARJETA 1: GESTIÓN DINÁMICA DE USUARIOS Y CONTRASEÑAS -->
-            <div style="background: white; border-radius: 12px; padding: 22px; margin-bottom: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.06); border: 1px solid #e2e8f0;">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; border-bottom: 2px solid #f1f5f9; padding-bottom: 10px; flex-wrap: wrap; gap: 10px;">
+            <div class="admin-panel-card">
+                <div class="admin-panel-card-head">
                     <div>
-                        <h3 style="margin: 0; font-size: 15px; font-weight: 700; color: var(--pluz-blue); display: flex; align-items: center; gap: 8px;">
+                        <h3 class="admin-panel-card-title">
                             👥 Gestión y Cambio de Contraseñas de Usuarios
                         </h3>
-                        <p style="margin: 4px 0 0; font-size: 12px; color: #64748b;">
+                        <p class="admin-panel-card-desc">
                             Modifica las contraseñas de los contratistas o del administrador PLUZ y actualízalas directamente en Google Sheets.
                         </p>
                     </div>
-                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                        <button id="btnAddNewUserProfile" type="button" style="background: var(--pluz-blue); color: white; border: 0; padding: 7px 14px; border-radius: 6px; font-size: 12.5px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;">
+                    <div class="admin-panel-actions">
+                        <button id="btnAddNewUserProfile" type="button" class="ops-btn ops-btn-primary">
                             ➕ Nuevo Perfil
                         </button>
-                        <button id="btnSaveUsersConfig" style="background: #16a34a; color: white; border: 0; padding: 7px 16px; border-radius: 6px; font-size: 12.5px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 2px 6px rgba(22,163,74,0.3);">
+                        <button id="btnSaveUsersConfig" type="button" class="ops-btn ops-btn-success">
                             💾 Guardar y Actualizar Sheets
                         </button>
                     </div>
                 </div>
 
-                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; padding: 8px 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;">
-                    <span style="font-size: 11.5px; font-weight: 700; color: #334155;">🏢 Catálogo de Contratas:</span>
-                    <input id="inputNewContractorName" type="text" placeholder="Ej. CONCYSSA" style="padding: 5px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12px; text-transform: uppercase; width: 160px;">
-                    <button id="btnAddNewContractorOption" type="button" style="background: #0f172a; color: white; border: 0; padding: 5px 12px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer;">
+                <div class="admin-catalog-bar">
+                    <span class="admin-catalog-label">🏢 Catálogo de Contratas:</span>
+                    <input id="inputNewContractorName" class="ops-input ops-input--compact admin-catalog-input" type="text" placeholder="Ej. CONCYSSA">
+                    <button id="btnAddNewContractorOption" type="button" class="ops-btn ops-btn-secondary ops-btn-sm">
                         + Agregar Contrata
                     </button>
                 </div>
 
-                <div id="configSaveAlert" style="display: none; padding: 10px 14px; border-radius: 6px; font-size: 12px; font-weight: 600; margin-bottom: 14px;"></div>
+                <div id="configSaveAlert" class="ops-alert" style="display: none;"></div>
 
                 <!-- TABLA DE USUARIOS EDITABLE -->
-                <div style="overflow-x: auto; border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 16px;">
-                    <table style="width: 100%; border-collapse: collapse; font-size: 12px; text-align: left;">
+                <div class="admin-table-wrap">
+                    <table class="admin-table">
                         <thead>
-                            <tr style="background: var(--pluz-dark); color: white;">
-                                <th style="padding: 9px 12px;">Usuario / Perfil</th>
-                                <th style="padding: 9px 12px;">Rol</th>
-                                <th style="padding: 9px 12px;">Contratistas que puede ver</th>
-                                <th style="padding: 9px 12px; width: 200px;">Contraseña</th>
-                                <th style="padding: 9px 12px; width: 130px;">Estado</th>
-                                <th style="padding: 9px 12px; width: 70px; text-align: center;">Acciones</th>
+                            <tr>
+                                <th>Usuario / Perfil</th>
+                                <th>Rol</th>
+                                <th>Contratistas que puede ver</th>
+                                <th class="admin-th-pass">Contraseña</th>
+                                <th class="admin-th-estado">Estado</th>
+                                <th class="admin-th-actions">Acciones</th>
                             </tr>
                         </thead>
                         <tbody id="tbodyUsersConfig">
                             <tr>
-                                <td colspan="6" style="padding: 16px; text-align: center; color: #64748b;">
+                                <td colspan="6" class="admin-table-state">
                                     ⏳ Cargando usuarios desde Google Sheets...
                                 </td>
                             </tr>
@@ -1326,25 +1445,26 @@
     <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 
     <!-- Paquete unificado de Estado, Utilidades, Componentes y Servicios Modulares (1 petición en lugar de 13) -->
-    <script src="assets/js/00-modules.bundle.js?v=e684226f"></script>
+    <script src="assets/js/00-modules.bundle.js?v=18534428"></script>
 
-    <script src="assets/js/00-core.js?v=54baacf3"></script>
+    <script src="assets/js/00-core.js?v=24e9a9ac"></script>
     <script src="assets/js/sed-geometry.js?v=3bed3b46"></script>
-    <script src="assets/js/10-map.js?v=e23f8360"></script>
+    <script src="assets/js/10-map.js?v=1ed4a145"></script>
     <script src="assets/js/components/pluz24hMatrix.js?v=3224b8e6"></script>
-    <script src="assets/js/20-dashboard.js?v=807273fe"></script>
-    <script src="assets/js/22-seguimiento-dia.js?v=853730de"></script>
-    <script src="assets/js/23-creacion-ordenes.js?v=b0c1c193"></script>
+    <script src="assets/js/20-dashboard.js?v=0bb53c64"></script>
+    <script src="assets/js/22-seguimiento-dia.js?v=eb0e95f5"></script>
+    <script src="assets/js/23-creacion-ordenes.js?v=56caaab4"></script>
     <script src="assets/js/25-contractor-report.js?v=365acd1a"></script>
-    <script src="assets/js/30-llamadas.js?v=a1479eae"></script>
+    <script src="assets/js/30-llamadas.js?v=a52d8348"></script>
     <script src="assets/js/35-critical-panel.js?v=f418f54f"></script>
-    <script src="assets/js/40-tecnicos.js?v=ecdd82ac"></script>
+    <script src="assets/js/40-tecnicos.js?v=e9e19414"></script>
     <script src="assets/js/services/cerradosService.js?v=5af52dff"></script>
-    <script src="assets/js/42-seguimiento-cerrados.js?v=215c14ba"></script>
-    <script src="assets/js/45-historial-pluz.js?v=7320059f"></script>
-    <script src="assets/js/50-navigation.js?v=05a4b866"></script>
-    <script src="assets/js/60-auth.js?v=d310d884"></script>
-    <script src="assets/js/70-admin.js?v=8b2c90a2"></script>
+    <script src="assets/js/42-seguimiento-cerrados.js?v=aeb1a052"></script>
+    <script src="assets/js/45-historial-pluz.js?v=1acd0624"></script>
+    <script src="assets/js/46-contratista-view.js?v=6f00c6dd"></script>
+    <script src="assets/js/50-navigation.js?v=b49c6352"></script>
+    <script src="assets/js/60-auth.js?v=d0f32cbe"></script>
+    <script src="assets/js/70-admin.js?v=75d2f1a6"></script>
     <script src="assets/js/80-bootstrap.js?v=d0fcc834"></script>
 </body>
 </html>

@@ -539,6 +539,15 @@
             heroEl.innerHTML = "";
         }
 
+        const contractorCardEl = document.getElementById("supContractorReportCard");
+        if (contractorCardEl) {
+            const cardHtml = (typeof window !== 'undefined' && window.ContractorSupervisionService && typeof window.ContractorSupervisionService.renderPluzModalContractorCardHtml === 'function')
+                ? window.ContractorSupervisionService.renderPluzModalContractorCardHtml(cleanTicket)
+                : '';
+            contractorCardEl.innerHTML = cardHtml;
+            contractorCardEl.style.display = cardHtml ? "block" : "none";
+        }
+
         if (inJc) inJc.value = clean(supLatest ? supLatest.jefeCuadrilla : '');
         hideJcDropdown();
         updateJcContactCard(inJc ? inJc.value : '');

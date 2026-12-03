@@ -71,7 +71,7 @@ test('index.html define el modal de Supervisión en 2 columnas con la Bitácora 
     }
 });
 
-test('assets/css/30-tables-modals.css define estilos de 2 columnas, Bitácora SED y responsive @media (max-width: 920px)', () => {
+test('assets/css/30-tables-modals.css define estilos de 2 columnas, Bitácora SED y responsive @media (max-width: 1024px)', () => {
     const css = fs.readFileSync(path.join(root, 'assets', 'css', '30-tables-modals.css'), 'utf-8');
 
     assert.ok(css.includes('.sup-modal-wide-dialog'), 'CSS debe definir .sup-modal-wide-dialog');
@@ -80,7 +80,7 @@ test('assets/css/30-tables-modals.css define estilos de 2 columnas, Bitácora SE
     assert.ok(css.includes('.sup-sed-falla-chip'), 'CSS debe definir .sup-sed-falla-chip');
     assert.ok(css.includes('.sup-sed-history-card'), 'CSS debe definir .sup-sed-history-card');
     assert.ok(css.includes('.sup-timeline-latest-badge'), 'CSS debe definir .sup-timeline-latest-badge');
-    assert.match(css, /@media\s*\(\s*max-width\s*:\s*920px\s*\)/, 'CSS debe incluir breakpoint responsive @media (max-width: 920px)');
+    assert.match(css, /@media\s*\(\s*max-width\s*:\s*1024px\s*\)/, 'CSS debe incluir breakpoint responsive @media (max-width: 1024px)');
 });
 
 test('assets/js/components/modalsManager.js define renderSedBitacoraPanel, maneja btnSaveSedBitacora y destaca ÚLTIMA en renderSupervisorTimeline', () => {

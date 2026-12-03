@@ -39,6 +39,33 @@ var BITACORA_SED_HEADERS = [
   "Usuario"
 ];
 
+var CONTRACTOR_SHEET_NAME = "SEGUIMIENTO_CONTRATISTA";
+var CONTRACTOR_CLOSED_SHEET_NAME = "SEGUIMIENTO_CONTRATISTA_CERRADOS";
+// Configurar ID del segundo Spreadsheet en Propiedades del Script ("CLOSED_CONTRACTOR_SPREADSHEET_ID")
+// o directamente aquí como fallback:
+var CLOSED_CONTRACTOR_SPREADSHEET_ID = "1aGzQcrE_bRONsWSygQPK_J2wfjoZRz0uZkVIdkupqy0";
+
+var CONTRACTOR_HEADERS = [
+  "Fecha_Actualizacion",
+  "Ticket",
+  "ODM",
+  "Empresa",
+  "Estado",
+  "Tecnico",
+  "Codigo",
+  "Hora_Restauracion",
+  "Descargo",
+  "SED",
+  "Suministro",
+  "Intervalo",
+  "Usuario",
+  "Historial_JSON",
+  "Telefono_Tecnico",
+  "Info_Tecnico"
+];
+
+var CONTRACTOR_CLOSED_HEADERS = CONTRACTOR_HEADERS.concat(["Fecha_Migracion"]);
+
 function doPost(e) {
   var lock = LockService.getScriptLock();
   var locked = lock.tryLock(15000);
@@ -65,6 +92,22 @@ function doPost(e) {
       var singleEntries = Array.isArray(data.entries) ? data.entries : [data];
       var singleResult = upsertSupervisorEntries(ss, singleEntries);
       return jsonResponse(singleResult);
+    }
+
+    // --------------------------------------------------------------------------
+    // 1B. SUPERVISIÓN CONTRATISTA (ALFACO) - UPSERT INDIVIDUAL Y EN LOTE
+    // --------------------------------------------------------------------------
+    if (data.action === "upsert_contractor_batch" && Array.isArray(data.entries)) {
+      var contractorBatchResult = upsertContractorEntries(ss, data.entries);
+      return jsonResponse(contractorBatchResult);
+    }
+
+    if (data.action === "upsert_contractor_status") {
+      var contractorEntries = Array.isArray(data.entries)
+        ? data.entries
+        : [data.entry || data];
+      var contractorSingleResult = upsertContractorEntries(ss, contractorEntries);
+      return jsonResponse(contractorSingleResult);
     }
 
     // --------------------------------------------------------------------------
@@ -706,6 +749,496 @@ function readBitacoraSedFromSheet(ss) {
     });
   }
   return out;
+}
+
+// ============================================================================
+// SUPERVISIÓN CONTRATISTA (ALFACO): UPSERT 1 FILA/TICKET + MIGRACIÓN CERRADOS
+// ============================================================================
+
+function ensureContractorHeaders(sheet, expectedHeaders) {
+  var headers = (Array.isArray(expectedHeaders) && expectedHeaders.length > 0)
+    ? expectedHeaders
+    : CONTRACTOR_HEADERS;
+
+  if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+    if (typeof sheet.setFrozenRows === "function") {
+      sheet.setFrozenRows(1);
+    }
+    return headers.slice();
+  }
+
+  var lastCol = Math.max(sheet.getLastColumn(), 1);
+  var headerRow = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function(h) {
+    return String(h || "").trim();
+  });
+
+  var existingKeys = {};
+  for (var i = 0; i < headerRow.length; i++) {
+    existingKeys[normalizeSupHeaderKey(headerRow[i])] = i;
+  }
+
+  var added = false;
+  for (var r = 0; r < headers.length; r++) {
+    var colName = headers[r];
+    var colKey = normalizeSupHeaderKey(colName);
+    if (!existingKeys.hasOwnProperty(colKey)) {
+      headerRow.push(colName);
+      existingKeys[colKey] = headerRow.length - 1;
+      added = true;
+    }
+  }
+
+  if (added) {
+    sheet.getRange(1, 1, 1, headerRow.length).setValues([headerRow]);
+  }
+  if (typeof sheet.setFrozenRows === "function") {
+    sheet.setFrozenRows(1);
+  }
+  return headerRow;
+}
+
+function buildContractorColIndexMap(headerRow) {
+  var map = {};
+  for (var i = 0; i < headerRow.length; i++) {
+    var k = normalizeSupHeaderKey(headerRow[i]);
+    if (k && !map.hasOwnProperty(k)) {
+      map[k] = i;
+    }
+  }
+  return {
+    fecha: map.fecha_actualizacion !== undefined ? map.fecha_actualizacion : 0,
+    ticket: map.ticket !== undefined ? map.ticket : 1,
+    odm: map.odm !== undefined ? map.odm : 2,
+    empresa: map.empresa !== undefined ? map.empresa : 3,
+    estado: map.estado !== undefined ? map.estado : 4,
+    tecnico: map.tecnico !== undefined ? map.tecnico : 5,
+    telefonoTecnico: map.telefono_tecnico !== undefined ? map.telefono_tecnico : -1,
+    infoTecnico: map.info_tecnico !== undefined ? map.info_tecnico : -1,
+    codigo: map.codigo !== undefined ? map.codigo : 6,
+    horaRestauracion: map.hora_restauracion !== undefined ? map.hora_restauracion : 7,
+    descargo: map.descargo !== undefined ? map.descargo : 8,
+    sed: map.sed !== undefined ? map.sed : 9,
+    suministro: map.suministro !== undefined ? map.suministro : 10,
+    intervalo: map.intervalo !== undefined ? map.intervalo : 11,
+    usuario: map.usuario !== undefined ? map.usuario : 12,
+    historialJson: map.historial_json !== undefined ? map.historial_json : 13,
+    fechaMigracion: map.fecha_migracion !== undefined ? map.fecha_migracion : -1
+  };
+}
+
+function buildContractorStateSignature(estado, tecnico, telefonoTecnico, infoTecnico, codigo, horaRest, descargo, odm, empresa, sed, suministro, intervalo) {
+  return [
+    String(estado || "").trim().toUpperCase(),
+    String(tecnico || "").trim().toUpperCase(),
+    String(telefonoTecnico || "").trim(),
+    String(infoTecnico || "").trim().toUpperCase(),
+    String(codigo || "").trim().toUpperCase(),
+    String(horaRest || "").trim(),
+    String(descargo || "").trim(),
+    String(odm || "").trim().toUpperCase(),
+    String(empresa || "").trim().toUpperCase(),
+    String(sed || "").trim().toUpperCase(),
+    String(suministro || "").trim(),
+    String(intervalo || "").trim()
+  ].join("||");
+}
+
+function buildContractorHistoryEvent(fecha, estado, tecnico, codigo, horaRest, descargo, usuario) {
+  var ev = { f: fecha || "" };
+  if (estado) ev.est = estado;
+  if (tecnico) ev.tec = tecnico;
+  if (codigo) ev.cod = codigo;
+  if (horaRest) ev.hr = horaRest;
+  if (descargo) ev.d = descargo;
+  if (usuario) ev.u = usuario;
+  return ev;
+}
+
+function upsertContractorEntries(ss, rawEntries) {
+  var lock = LockService.getScriptLock();
+  var acquiredHere = false;
+  if (typeof lock.hasLock !== "function" || !lock.hasLock()) {
+    if (!lock.tryLock(25000)) {
+      return {
+        success: false,
+        inserted: 0,
+        updated: 0,
+        skipped: 0,
+        message: "Servidor ocupado, reintenta en unos segundos."
+      };
+    }
+    acquiredHere = true;
+  }
+
+  try {
+    var targetSs = ss || SpreadsheetApp.getActiveSpreadsheet();
+    var entries = Array.isArray(rawEntries) ? rawEntries : (rawEntries ? [rawEntries] : []);
+
+    var sheet = targetSs.getSheetByName(CONTRACTOR_SHEET_NAME)
+      || targetSs.getSheetByName(CONTRACTOR_SHEET_NAME.toLowerCase());
+    if (!sheet) {
+      sheet = targetSs.insertSheet(CONTRACTOR_SHEET_NAME);
+    }
+
+    var headerRow = ensureContractorHeaders(sheet, CONTRACTOR_HEADERS);
+    var numCols = headerRow.length;
+    var idx = buildContractorColIndexMap(headerRow);
+
+    var lastRow = sheet.getLastRow();
+    var allValues = lastRow > 1
+      ? sheet.getRange(2, 1, lastRow - 1, numCols).getValues()
+      : [];
+
+    var ticketToIdx = {};
+    for (var r = 0; r < allValues.length; r++) {
+      var tExisting = cleanSupField(allValues[r][idx.ticket]).toUpperCase();
+      if (tExisting) {
+        ticketToIdx[tExisting] = r;
+      }
+    }
+
+    var inserted = 0;
+    var updated = 0;
+    var skipped = 0;
+    var dirtyRows = {};
+    var rowsToAppend = [];
+
+    for (var i = 0; i < entries.length; i++) {
+      var entry = entries[i] || {};
+      var ticket = cleanSupField(entry.ticket !== undefined ? entry.ticket : entry.Ticket);
+      if (!ticket) continue;
+
+      var tKey = ticket.toUpperCase();
+      var odm = cleanSupField(entry.odm !== undefined ? entry.odm : entry.ODM);
+      var empresa = cleanSupField(
+        entry.empresa !== undefined ? entry.empresa
+          : (entry.Empresa !== undefined ? entry.Empresa
+            : (entry.contratista !== undefined ? entry.contratista : entry.Contratista))
+      ).toUpperCase();
+      var estado = cleanSupField(entry.estado !== undefined ? entry.estado : entry.Estado).toUpperCase();
+      var tecnico = cleanSupField(entry.tecnico !== undefined ? entry.tecnico : entry.Tecnico);
+      var telefonoTecnico = cleanSupField(
+        entry.tecnicoTelefono !== undefined ? entry.tecnicoTelefono
+          : (entry.telefonoTecnico !== undefined ? entry.telefonoTecnico : entry.Telefono_Tecnico)
+      );
+      var infoTecnico = cleanSupField(
+        entry.tecnicoInfo !== undefined ? entry.tecnicoInfo
+          : (entry.infoTecnico !== undefined ? entry.infoTecnico : entry.Info_Tecnico)
+      );
+      var codigo = cleanSupField(entry.codigo !== undefined ? entry.codigo : entry.Codigo);
+      var horaRest = cleanSupField(
+        entry.horaRestauracion !== undefined ? entry.horaRestauracion
+          : (entry.hora_restauracion !== undefined ? entry.hora_restauracion : entry.Hora_Restauracion)
+      );
+      var descargo = cleanSupField(entry.descargo !== undefined ? entry.descargo : entry.Descargo);
+      var sed = cleanSupField(entry.sed !== undefined ? entry.sed : entry.SED).toUpperCase();
+      var suministro = cleanSupField(entry.suministro !== undefined ? entry.suministro : entry.Suministro);
+      var intervalo = cleanSupField(entry.intervalo !== undefined ? entry.intervalo : entry.Intervalo);
+      var usuario = cleanSupField(entry.usuario !== undefined ? entry.usuario : entry.Usuario) || "CONTRATISTA";
+      var fechaAct = cleanSupField(entry.fechaActualizacion || entry.Fecha_Actualizacion || entry.fecha)
+        || Utilities.formatDate(new Date(), "GMT-5", "yyyy-MM-dd HH:mm:ss");
+
+      if (ticketToIdx.hasOwnProperty(tKey)) {
+        var rowIdx = ticketToIdx[tKey];
+        var row = rowIdx < allValues.length ? allValues[rowIdx] : rowsToAppend[rowIdx - allValues.length];
+
+        var curFecha = formatCellDateLima(row[idx.fecha]);
+        var curOdm = cleanSupField(row[idx.odm]);
+        var curEmpresa = cleanSupField(row[idx.empresa]).toUpperCase();
+        var curEstado = cleanSupField(row[idx.estado]).toUpperCase();
+        var curTecnico = cleanSupField(row[idx.tecnico]);
+        var curTelefonoTecnico = idx.telefonoTecnico >= 0 ? cleanSupField(row[idx.telefonoTecnico]) : "";
+        var curInfoTecnico = idx.infoTecnico >= 0 ? cleanSupField(row[idx.infoTecnico]) : "";
+        var curCodigo = cleanSupField(row[idx.codigo]);
+        var curHoraRest = formatCellDateLima(row[idx.horaRestauracion]);
+        var curDescargo = cleanSupField(row[idx.descargo]);
+        var curSed = cleanSupField(row[idx.sed]).toUpperCase();
+        var curSuministro = cleanSupField(row[idx.suministro]);
+        var curIntervalo = cleanSupField(row[idx.intervalo]);
+        var curUser = cleanSupField(row[idx.usuario]) || "CONTRATISTA";
+
+        var nextOdm = odm || curOdm;
+        var nextEmpresa = empresa || curEmpresa;
+        var nextEstado = estado || curEstado;
+        var nextTecnico = tecnico || curTecnico;
+        var nextTelefonoTecnico = telefonoTecnico || curTelefonoTecnico;
+        var nextInfoTecnico = infoTecnico || curInfoTecnico;
+        var nextCodigo = codigo || curCodigo;
+        var nextHoraRest = horaRest || curHoraRest;
+        var nextDescargo = descargo || curDescargo;
+        var nextSed = sed || curSed;
+        var nextSuministro = suministro || curSuministro;
+        var nextIntervalo = intervalo || curIntervalo;
+        var nextUser = usuario || curUser;
+
+        var curSig = buildContractorStateSignature(
+          curEstado, curTecnico, curTelefonoTecnico, curInfoTecnico, curCodigo, curHoraRest, curDescargo,
+          curOdm, curEmpresa, curSed, curSuministro, curIntervalo
+        );
+        var newSig = buildContractorStateSignature(
+          nextEstado, nextTecnico, nextTelefonoTecnico, nextInfoTecnico, nextCodigo, nextHoraRest, nextDescargo,
+          nextOdm, nextEmpresa, nextSed, nextSuministro, nextIntervalo
+        );
+
+        if (curSig === newSig) {
+          skipped++;
+          continue;
+        }
+
+        var histArr = [];
+        var rawHist = cleanSupField(row[idx.historialJson]);
+        if (rawHist) {
+          try {
+            var parsed = JSON.parse(rawHist);
+            if (Array.isArray(parsed)) histArr = parsed;
+          } catch (parseErr) {
+            histArr = [];
+          }
+        }
+        if (histArr.length === 0 && (curEstado || curTecnico || curCodigo || curHoraRest || curDescargo)) {
+          histArr.push(buildContractorHistoryEvent(
+            curFecha, curEstado, curTecnico, curCodigo, curHoraRest, curDescargo, curUser
+          ));
+        }
+        histArr.push(buildContractorHistoryEvent(
+          fechaAct, nextEstado, nextTecnico, nextCodigo, nextHoraRest, nextDescargo, nextUser
+        ));
+
+        row[idx.fecha] = fechaAct;
+        row[idx.ticket] = ticket;
+        row[idx.odm] = nextOdm;
+        row[idx.empresa] = nextEmpresa;
+        row[idx.estado] = nextEstado;
+        row[idx.tecnico] = nextTecnico;
+        if (idx.telefonoTecnico >= 0) row[idx.telefonoTecnico] = nextTelefonoTecnico;
+        if (idx.infoTecnico >= 0) row[idx.infoTecnico] = nextInfoTecnico;
+        row[idx.codigo] = nextCodigo;
+        row[idx.horaRestauracion] = nextHoraRest;
+        row[idx.descargo] = nextDescargo;
+        row[idx.sed] = nextSed;
+        row[idx.suministro] = nextSuministro;
+        row[idx.intervalo] = nextIntervalo;
+        row[idx.usuario] = nextUser;
+        row[idx.historialJson] = serializeHistorySafe(histArr);
+
+        if (rowIdx < allValues.length) {
+          dirtyRows[rowIdx] = true;
+        }
+        updated++;
+      } else {
+        var newRow = [];
+        for (var c = 0; c < numCols; c++) newRow.push("");
+        var initHist = [buildContractorHistoryEvent(
+          fechaAct, estado, tecnico, codigo, horaRest, descargo, usuario
+        )];
+
+        newRow[idx.fecha] = fechaAct;
+        newRow[idx.ticket] = ticket;
+        newRow[idx.odm] = odm;
+        newRow[idx.empresa] = empresa;
+        newRow[idx.estado] = estado;
+        newRow[idx.tecnico] = tecnico;
+        if (idx.telefonoTecnico >= 0) newRow[idx.telefonoTecnico] = telefonoTecnico;
+        if (idx.infoTecnico >= 0) newRow[idx.infoTecnico] = infoTecnico;
+        newRow[idx.codigo] = codigo;
+        newRow[idx.horaRestauracion] = horaRest;
+        newRow[idx.descargo] = descargo;
+        newRow[idx.sed] = sed;
+        newRow[idx.suministro] = suministro;
+        newRow[idx.intervalo] = intervalo;
+        newRow[idx.usuario] = usuario;
+        newRow[idx.historialJson] = serializeHistorySafe(initHist);
+
+        ticketToIdx[tKey] = allValues.length + rowsToAppend.length;
+        rowsToAppend.push(newRow);
+        inserted++;
+      }
+    }
+
+    var dirtyKeys = Object.keys(dirtyRows);
+    for (var d = 0; d < dirtyKeys.length; d++) {
+      var rIdx = parseInt(dirtyKeys[d], 10);
+      sheet.getRange(rIdx + 2, 1, 1, numCols).setValues([allValues[rIdx]]);
+    }
+
+    if (rowsToAppend.length > 0) {
+      sheet.getRange(lastRow + 1, 1, rowsToAppend.length, numCols).setValues(rowsToAppend);
+    }
+
+    var msgParts = [];
+    if (inserted > 0) msgParts.push(inserted + " nuevos");
+    if (updated > 0) msgParts.push(updated + " actualizados");
+    if (skipped > 0) msgParts.push(skipped + " sin cambios");
+    var summaryMsg = msgParts.length > 0
+      ? CONTRACTOR_SHEET_NAME + ": " + msgParts.join(", ") + "."
+      : "Sin cambios para registrar.";
+
+    return {
+      success: true,
+      inserted: inserted,
+      updated: updated,
+      skipped: skipped,
+      message: summaryMsg
+    };
+  } finally {
+    if (acquiredHere) {
+      lock.releaseLock();
+    }
+  }
+}
+
+/**
+ * Migra los tickets de SEGUIMIENTO_CONTRATISTA que ya no figuran en BASE_PENDIENTES
+ * hacia SEGUIMIENTO_CONTRATISTA_CERRADOS en un Spreadsheet separado (o fallback seguro al activo).
+ */
+function migrarSeguimientoContratistaCerrados() {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) {
+    Logger.log("migrarSeguimientoContratistaCerrados: no se pudo adquirir LockService.");
+    return { migrated: 0, kept: 0 };
+  }
+
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = ss.getSheetByName(CONTRACTOR_SHEET_NAME)
+      || ss.getSheetByName(CONTRACTOR_SHEET_NAME.toLowerCase());
+    if (!sheet || sheet.getLastRow() <= 1) {
+      return { migrated: 0, kept: 0 };
+    }
+
+    var headerRow = ensureContractorHeaders(sheet, CONTRACTOR_HEADERS);
+    var numCols = headerRow.length;
+    var idx = buildContractorColIndexMap(headerRow);
+    var lastRow = sheet.getLastRow();
+    var dataRows = sheet.getRange(2, 1, lastRow - 1, numCols).getValues();
+
+    // 1. Leer tickets activos desde BASE_PENDIENTES
+    var pendSheet = ss.getSheetByName("BASE_PENDIENTES");
+    if (!pendSheet || pendSheet.getLastRow() <= 1) {
+      Logger.log("migrarSeguimientoContratistaCerrados: BASE_PENDIENTES no existe o está vacía. Migración abortada por seguridad.");
+      return { migrated: 0, kept: dataRows.length };
+    }
+
+    var pendVals = pendSheet.getDataRange().getValues();
+    var pendHeaders = pendVals[0] || [];
+    var pendTicketCol = 0;
+    for (var c = 0; c < pendHeaders.length; c++) {
+      var ph = normalizeSupHeaderKey(pendHeaders[c]);
+      if (ph.indexOf("ticket") !== -1 || ph.indexOf("incidencia") !== -1 || ph.indexOf("aviso") !== -1) {
+        pendTicketCol = c;
+        break;
+      }
+    }
+
+    var activeTickets = {};
+    var activeCount = 0;
+    for (var p = 1; p < pendVals.length; p++) {
+      var pt = cleanSupField(pendVals[p][pendTicketCol]).toUpperCase();
+      if (pt && !activeTickets.hasOwnProperty(pt)) {
+        activeTickets[pt] = true;
+        activeCount++;
+      }
+    }
+
+    if (activeCount === 0) {
+      Logger.log("migrarSeguimientoContratistaCerrados: 0 tickets activos detectados en BASE_PENDIENTES. Migración abortada por seguridad.");
+      return { migrated: 0, kept: dataRows.length };
+    }
+
+    // 2. Particionar filas activas vs cerradas
+    var keepRows = [];
+    var migrateSourceRows = [];
+    for (var r = 0; r < dataRows.length; r++) {
+      var row = dataRows[r];
+      var tKey = cleanSupField(row[idx.ticket]).toUpperCase();
+      if (!tKey) continue;
+
+      if (activeTickets.hasOwnProperty(tKey)) {
+        keepRows.push(row);
+      } else {
+        migrateSourceRows.push(row);
+      }
+    }
+
+    if (migrateSourceRows.length === 0) {
+      return { migrated: 0, kept: keepRows.length };
+    }
+
+    // 3. Resolver Spreadsheet destino para cerrados
+    var propId = "";
+    try {
+      if (typeof PropertiesService !== "undefined" && PropertiesService.getScriptProperties) {
+        var props = PropertiesService.getScriptProperties();
+        if (props && typeof props.getProperty === "function") {
+          propId = String(props.getProperty("CLOSED_CONTRACTOR_SPREADSHEET_ID") || "").trim();
+        }
+      }
+    } catch (propErr) {
+      Logger.log("migrarSeguimientoContratistaCerrados: error leyendo ScriptProperties: " + propErr);
+    }
+
+    var targetId = propId || String(CLOSED_CONTRACTOR_SPREADSHEET_ID || "").trim();
+    var targetSs = ss;
+    if (targetId) {
+      targetSs = SpreadsheetApp.openById(targetId);
+    } else {
+      Logger.log("migrarSeguimientoContratistaCerrados: CLOSED_CONTRACTOR_SPREADSHEET_ID no configurado; usando Spreadsheet activo como fallback seguro.");
+    }
+
+    var closedSheet = targetSs.getSheetByName(CONTRACTOR_CLOSED_SHEET_NAME)
+      || targetSs.getSheetByName(CONTRACTOR_CLOSED_SHEET_NAME.toLowerCase());
+    if (!closedSheet) {
+      closedSheet = targetSs.insertSheet(CONTRACTOR_CLOSED_SHEET_NAME);
+    }
+
+    var destHeaderRow = ensureContractorHeaders(closedSheet, CONTRACTOR_CLOSED_HEADERS);
+    var destNumCols = destHeaderRow.length;
+    var destKeyToIdx = {};
+    for (var dc = 0; dc < destHeaderRow.length; dc++) {
+      destKeyToIdx[normalizeSupHeaderKey(destHeaderRow[dc])] = dc;
+    }
+
+    var migrationDateStr = Utilities.formatDate(new Date(), "GMT-5", "yyyy-MM-dd HH:mm:ss");
+    var destRows = [];
+    for (var m = 0; m < migrateSourceRows.length; m++) {
+      var srcRow = migrateSourceRows[m];
+      var outRow = [];
+      for (var oc = 0; oc < destNumCols; oc++) outRow.push("");
+      for (var sc = 0; sc < headerRow.length; sc++) {
+        var sKey = normalizeSupHeaderKey(headerRow[sc]);
+        if (destKeyToIdx.hasOwnProperty(sKey)) {
+          outRow[destKeyToIdx[sKey]] = srcRow[sc];
+        }
+      }
+      if (destKeyToIdx.hasOwnProperty("fecha_migracion")) {
+        outRow[destKeyToIdx["fecha_migracion"]] = migrationDateStr;
+      }
+      destRows.push(outRow);
+    }
+
+    // 4. Escribir lote migrado en SEGUIMIENTO_CONTRATISTA_CERRADOS
+    var closedLastRow = closedSheet.getLastRow();
+    closedSheet.getRange(closedLastRow + 1, 1, destRows.length, destNumCols).setValues(destRows);
+
+    // 5. Reescribir SEGUIMIENTO_CONTRATISTA en bloque (preserva gid)
+    if (keepRows.length > 0) {
+      sheet.getRange(2, 1, keepRows.length, numCols).setValues(keepRows);
+    }
+    var remainingRows = (lastRow - 1) - keepRows.length;
+    if (remainingRows > 0) {
+      sheet.getRange(2 + keepRows.length, 1, remainingRows, numCols).clearContent();
+    }
+
+    Logger.log("migrarSeguimientoContratistaCerrados: migradas " + destRows.length + " filas, conservadas " + keepRows.length + " filas.");
+    return {
+      migrated: destRows.length,
+      kept: keepRows.length,
+      targetSpreadsheetId: targetId || "active"
+    };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function jsonResponse(obj) {

@@ -262,7 +262,9 @@
         function updateTechSortHeaderIcons() {
             document.querySelectorAll('[data-tech-sort]').forEach(header => {
                 const key = header.dataset.techSort, label = header.dataset.label;
-                header.innerHTML = `${escapeHtml(label)} <span style="opacity:${key === currentTechSortCol ? '1' : '.35'}">${key === currentTechSortCol ? (currentTechSortDir === 'asc' ? '▲' : '▼') : '↕'}</span>`;
+                const isActive = key === currentTechSortCol;
+                const arrow = isActive ? (currentTechSortDir === 'asc' ? '▲' : '▼') : '↕';
+                header.innerHTML = `${escapeHtml(label)} <span class="tech-sort-indicator ${isActive ? 'is-active' : ''}">${arrow}</span>`;
             });
         }
         function sortTecnicosTable(key) {
@@ -291,7 +293,7 @@
             if (!target) return;
             const scope = techChartScope();
             if (!records.length) {
-                target.innerHTML = `<section class="tech-chart-card" style="grid-column:1 / -1"><h3 class="tech-chart-title">${escapeHtml(scope.title)}</h3><p class="tech-chart-subtitle">No hay registros para los filtros seleccionados.</p></section>`;
+                target.innerHTML = `<section class="tech-chart-card tech-chart-card--full"><h3 class="tech-chart-title">${escapeHtml(scope.title)}</h3><p class="tech-chart-subtitle">No hay registros para los filtros seleccionados.</p></section>`;
                 return;
             }
             const grouped = new Map();
@@ -308,7 +310,7 @@
                 const y = top + index * rowHeight + 4, barWidth = Math.max(1, (row.value / maxValue) * plotWidth);
                 const label = row.label.length > 25 ? `${row.label.slice(0, 24)}…` : row.label;
                 const color = row.value < average ? '#fbc140' : '#6cab5e';
-                return `<text x="${left - 9}" y="${y + 12}" text-anchor="end" font-size="11" font-weight="600" fill="#334155">${escapeHtml(label)}</text><rect x="${left}" y="${y}" width="${barWidth}" height="15" rx="4" fill="${color}"><title>${escapeHtml(row.label)}: ${row.value} cierres</title></rect><text x="${Math.min(width - right + 3, left + barWidth + 6)}" y="${y + 12}" font-size="10" font-weight="700" fill="#334155">${row.value}</text>`;
+                return `<text x="${left - 9}" y="${y + 12}" text-anchor="end" font-size="11" font-weight="600" fill="#17213a">${escapeHtml(label)}</text><rect x="${left}" y="${y}" width="${barWidth}" height="15" rx="4" fill="${color}"><title>${escapeHtml(row.label)}: ${row.value} cierres</title></rect><text x="${Math.min(width - right + 3, left + barWidth + 6)}" y="${y + 12}" font-size="11" font-weight="700" fill="#475569">${row.value}</text>`;
             }).join('');
             const realRecords = records.filter(row => !row.__isSynthetic);
             const totalJobs = records.reduce((sum,row) => sum + (Number(row['Cantidad de trabajos']) || 0), 0);
@@ -333,37 +335,37 @@
                 }
             });
             const outcomes = [
-                {label:'Cerrados', value:closed, color:'#6cab5e'},
-                {label:'Restaurados', value:restored, color:'#3c5a9f'},
-                ...(forced ? [{label:'Cierre Forzoso', value:forced, color:'#d97706'}] : []),
-                ...(other ? [{label:'Otros estados', value:other, color:'#94a3b8'}] : [])
+                {label:'Cerrados', value:closed, modifier:'closed'},
+                {label:'Restaurados', value:restored, modifier:'restored'},
+                ...(forced ? [{label:'Cierre Forzoso', value:forced, modifier:'forced'}] : []),
+                ...(other ? [{label:'Otros estados', value:other, modifier:'other'}] : [])
             ];
             const outcomeHtml = outcomes.map(item => {
                 const pct = totalJobs ? (item.value / totalJobs * 100).toFixed(1) : '0.0';
-                return `<div style="border-left:4px solid ${item.color};background:#f8fafc;border-radius:7px;padding:10px 11px"><div style="font-size:11px;font-weight:800;color:#475569">${item.label}</div><div style="font-size:23px;font-weight:800;color:#0f172a;margin-top:2px">${item.value}</div><div style="font-size:11px;color:#64748b">${pct}% de trabajos</div></div>`;
+                return `<div class="tech-outcome-card tech-outcome-card--${item.modifier}"><div class="tech-outcome-lbl">${item.label}</div><div class="tech-outcome-val">${item.value}</div><div class="tech-outcome-pct">${pct}% de trabajos</div></div>`;
             }).join('');
             const activityCounts = realRecords.reduce((summary, row) => {
                 summary[techActivityStatus(techSecondsSinceLast(row)).key] += 1;
                 return summary;
             }, { recent: 0, attention: 0, alert: 0 });
             const activityHtml = [
-                { key:'recent', label:'Activos recientemente', color:'#6cab5e' },
-                { key:'attention', label:'Atención requerida', color:'#f0ad2f' },
-                { key:'alert', label:'Sin cierre >4h', color:'#ef5b66' }
-            ].map(item => `<div class="tech-activity-summary" style="--activity-color:${item.color}"><strong>${activityCounts[item.key]}</strong><span>${item.label}</span></div>`).join('');
+                { key:'recent', label:'Activos recientemente', color:'var(--pluz-green)' },
+                { key:'attention', label:'Atención requerida', color:'var(--plazo-warning)' },
+                { key:'alert', label:'Sin cierre >4h', color:'var(--plazo-overdue)' }
+            ].map(item => `<div class="tech-activity-summary tech-activity-summary--${item.key}" style="--activity-color:${item.color}"><strong>${activityCounts[item.key]}</strong><span>${item.label}</span></div>`).join('');
             target.innerHTML = `
                 <section class="tech-chart-card">
                     <h3 class="tech-chart-title">${escapeHtml(scope.title)} <span class="tech-average-legend"><i></i>Promedio: ${average.toFixed(1)}</span></h3>
                     <p class="tech-chart-subtitle">${escapeHtml(scope.subtitle)} · ${rows.length} ${scope.label}${rows.length === 1 ? '' : 's'} · barras ámbar bajo el promedio</p>
-                    <div class="tech-chart-scroll"><svg viewBox="0 0 ${width} ${height}" style="display:block;width:100%;min-width:560px;height:${height}px" role="img" aria-label="${escapeHtml(scope.title)}"><line x1="${avgX}" y1="${top - 8}" x2="${avgX}" y2="${height - 14}" stroke="#fbc140" stroke-width="2" stroke-dasharray="5 4"/>${bars}</svg></div>
+                    <div class="tech-chart-scroll"><svg class="tech-chart-svg" viewBox="0 0 ${width} ${height}" height="${height}" role="img" aria-label="${escapeHtml(scope.title)}"><line x1="${avgX}" y1="${top - 8}" x2="${avgX}" y2="${height - 14}" stroke="#fbc140" stroke-width="2" stroke-dasharray="5 4"/>${bars}</svg></div>
                 </section>
                 <section class="tech-chart-card">
                     <h3 class="tech-chart-title">Resumen operativo</h3>
                     <p class="tech-chart-subtitle">${escapeHtml(scope.subtitle)} · actividad reciente y resultado de los cierres</p>
                     <div class="tech-activity-grid">${activityHtml}</div>
-                    <div style="background:var(--pluz-blue);color:#fff;border-radius:8px;padding:14px 15px;margin:12px 0 10px"><div style="font-size:11px;font-weight:700;opacity:.88;text-transform:uppercase">Trabajos registrados</div><div style="font-size:31px;font-weight:800;line-height:1.1">${totalJobs}</div></div>
-                    <div style="height:14px;width:0;border-left:12px solid transparent;border-right:12px solid transparent;border-top:14px solid var(--pluz-blue);margin:-10px auto 10px"></div>
-                    <div style="display:grid;gap:8px">${outcomeHtml}</div>
+                    <div class="tech-total-banner"><div class="tech-total-banner-lbl">Trabajos registrados</div><div class="tech-total-banner-num">${totalJobs}</div></div>
+                    <div class="tech-total-arrow" aria-hidden="true"></div>
+                    <div class="tech-outcome-list">${outcomeHtml}</div>
                 </section>`;
         }
         let currentActiveTechRow = null;
@@ -417,7 +419,7 @@
             target.innerHTML = matches.map((match, index) => `
                 <button type="button" class="tech-search-result" role="option" onclick="openTechGlobalSearchResult(${index})">
                     <strong>Ticket ${escapeHtml(match.ticket.ticket || '--')}</strong> · ODM ${escapeHtml(match.ticket.odm || '--')}
-                    <span style="display:block;margin-top:2px;font-size:10.5px;color:#64748b">${escapeHtml(match.row['Tecnico visible'] || 'Sin técnico')} · ${escapeHtml(match.row.Empresa || 'Sin empresa')} · ${escapeHtml(match.row['día'] || '')}</span>
+                    <span class="tech-search-result-meta">${escapeHtml(match.row['Tecnico visible'] || 'Sin técnico')} · ${escapeHtml(match.row.Empresa || 'Sin empresa')} · ${escapeHtml(match.row['día'] || '')}</span>
                 </button>`).join('');
             target.classList.add('show');
         }
@@ -455,7 +457,7 @@
             currentActiveTechTickets = parseTechTickets(row);
             const selectedNote = document.getElementById('techTimelineNote');
             if (selectedNote) {
-                selectedNote.style.display = 'none';
+                selectedNote.classList.remove('is-visible');
                 selectedNote.innerHTML = '';
             }
 
@@ -507,12 +509,18 @@
 
             // Abrir Modal
             const overlay = document.getElementById('techDetailModalOverlay');
-            if (overlay) overlay.style.display = 'flex';
+            if (overlay) {
+                overlay.classList.add('is-open');
+                overlay.setAttribute('aria-hidden', 'false');
+            }
         }
 
         function closeTechDetailModal() {
             const overlay = document.getElementById('techDetailModalOverlay');
-            if (overlay) overlay.style.display = 'none';
+            if (overlay) {
+                overlay.classList.remove('is-open');
+                overlay.setAttribute('aria-hidden', 'true');
+            }
         }
 
         function renderTechDetailTimeline(tickets, firstDate, lastDate) {
@@ -521,7 +529,7 @@
             if (!track) return;
 
             if (!tickets || tickets.length === 0) {
-                track.innerHTML = '<div style="color: #64748b; font-size: 12px; padding: 8px;">No hay desglose de tickets en este registro (se actualizará en el siguiente ciclo).</div>';
+                track.innerHTML = '<div class="tech-timeline-empty">No hay desglose de tickets en este registro (se actualizará en el siguiente ciclo).</div>';
                 if (legend) legend.innerText = '';
                 return;
             }
@@ -550,21 +558,23 @@
                     if (gapSecs > 0) {
                         const isAlert = gapSecs > 4 * 3600;
                         const isWarning = gapSecs > 2.5 * 3600;
-                        const gapClass = isAlert ? 'tech-timeline-gap gap-alert' : 'tech-timeline-gap';
+                        const gapClass = isAlert
+                            ? 'tech-timeline-gap gap-alert'
+                            : (isWarning ? 'tech-timeline-gap gap-warning' : 'tech-timeline-gap');
                         const icon = isAlert ? '⚠️ ' : (isWarning ? '⏳ ' : '⏱️ ');
                         html += `<div class="${gapClass}" title="Intervalo de inactividad: ${techDurationLabel(gapSecs)}">${icon}${techDurationLabel(gapSecs)}</div>`;
                     }
                 }
 
                 html += `
-                    <button type="button" class="tech-timeline-item" onclick="showTechTimelineNote(${idx})" title="Clic para ver la nota del ticket ${escapeHtml(item.ticket)}">
-                        <div style="font-weight: 800; color: var(--pluz-blue); display: flex; align-items: center; gap: 4px;">
+                    <button type="button" class="tech-timeline-item" data-timeline-idx="${idx}" aria-pressed="false" onclick="showTechTimelineNote(${idx})" title="Clic para ver la nota del ticket ${escapeHtml(item.ticket)}">
+                        <div class="tech-timeline-item-time">
                             <span>#${idx + 1}</span> <span>${escapeHtml(timeStr)}</span>
                         </div>
-                        <div style="font-weight: 600; color: #0f172a; font-size: 11px;">
+                        <div class="tech-timeline-item-ticket">
                             T: ${escapeHtml(item.ticket || '--')}
                         </div>
-                        <div style="color: #64748b; font-size: 9.5px; max-width: 110px; overflow: hidden; text-overflow: ellipsis;">
+                        <div class="tech-timeline-item-loc">
                             ${escapeHtml(item.sed || item.distrito || 'SED/Distrito')}
                         </div>
                     </button>
@@ -581,9 +591,14 @@
             const target = document.getElementById('techTimelineNote');
             const ticket = currentTechTimelineTickets[index] || currentActiveTechTickets[index];
             if (!target || !ticket) return;
-            const mapBtn = ticket.ticket ? `<button type="button" class="ticket-map-link" style="margin-left: 8px; vertical-align: middle;" onclick="navigateToTicketOnMap('${escapeHtml(ticket.ticket)}')">🗺️ Ver en Mapa</button>` : '';
+            document.querySelectorAll('#techTimelineTrack .tech-timeline-item').forEach(btn => {
+                const isSelected = Number(btn.dataset.timelineIdx) === Number(index);
+                btn.classList.toggle('is-selected', isSelected);
+                btn.setAttribute('aria-pressed', String(isSelected));
+            });
+            const mapBtn = ticket.ticket ? `<button type="button" class="ticket-map-link tech-timeline-map-btn" onclick="navigateToTicketOnMap('${escapeHtml(ticket.ticket)}')">🗺️ Ver en Mapa</button>` : '';
             target.innerHTML = `<strong>Ticket ${escapeHtml(ticket.ticket || '--')} · ODM ${escapeHtml(ticket.odm || '--')}</strong> ${mapBtn}<br>${escapeHtml(techTicketNoteText(ticket))}`;
-            target.style.display = 'block';
+            target.classList.add('is-visible');
         }
 
         function renderTechDetailTable() {
@@ -601,38 +616,39 @@
             if (count) count.innerText = rows.length;
 
             if (!rows.length) {
-                body.innerHTML = `<tr><td colspan="11" style="padding: 18px; text-align: center; color: #64748b;">${currentActiveTechTickets.length ? 'No hay tickets que coincidan con la búsqueda.' : 'No hay detalle de tickets en este registro.'}</td></tr>`;
+                body.innerHTML = `<tr><td colspan="11" class="tech-empty-cell">${currentActiveTechTickets.length ? 'No hay tickets que coincidan con la búsqueda.' : 'No hay detalle de tickets en este registro.'}</td></tr>`;
                 return;
             }
 
             body.innerHTML = rows.map((item, idx) => {
-                const bg = idx % 2 === 0 ? '#ffffff' : '#f8fafc';
                 const st = String(item.estado || '').toLowerCase();
-                const stateColor = st.includes('cerrad') ? '#047857' : (st.includes('restaur') ? '#2563eb' : '#475569');
+                const stateClass = st.includes('cerrad')
+                    ? 'tech-state-text--closed'
+                    : (st.includes('restaur') ? 'tech-state-text--restored' : 'tech-state-text--other');
                 return `
-                    <tr style="background: ${bg};">
-                        <td data-label="#" style="font-weight: 700; color: #64748b;">${idx + 1}</td>
-                        <td data-label="Ticket" style="white-space: nowrap;">
+                    <tr>
+                        <td data-label="#" class="tech-cell-index">${idx + 1}</td>
+                        <td data-label="Ticket" class="tech-cell-mono">
                             <div class="ticket-cell">
                                 <span class="ticket-number">${escapeHtml(item.ticket || '--')}</span>
                                 ${item.ticket ? `<button type="button" class="btn-ticket-pin" onclick="navigateToTicketOnMap('${escapeHtml(item.ticket)}')" title="Localizar ticket #${escapeHtml(item.ticket)} en el mapa" aria-label="Localizar ticket #${escapeHtml(item.ticket)} en el mapa">📍</button>` : ''}
                             </div>
                         </td>
-                        <td data-label="ODM" style="white-space: nowrap; font-weight: 600; color: #334155;">${escapeHtml(item.odm || '--')}</td>
-                        <td data-label="Tipo de falla" style="white-space: nowrap;"><span style="background: #e0f2fe; color: #0369a1; padding: 2px 6px; border-radius: 4px; font-weight: 600; font-size: 10px;">${escapeHtml(item.tipo || 'Sin tipo')}</span></td>
-                        <td data-label="SED" style="white-space: nowrap; font-weight: 600; color: #0f766e;">
+                        <td data-label="ODM" class="tech-cell-mono">${escapeHtml(item.odm || '--')}</td>
+                        <td data-label="Tipo de falla"><span class="tech-fault-pill">${escapeHtml(item.tipo || 'Sin tipo')}</span></td>
+                        <td data-label="SED" class="tech-cell-mono tech-sed-cell">
                             ${item.sed && item.sed !== '--' ? (
                                 (typeof isTopCriticalSed === 'function' && isTopCriticalSed(item.sed))
                                     ? `<button type="button" class="sed-critical-link" onclick="if(typeof openCriticalSedPanel==='function'&&isCurrentUserAdmin()) openCriticalSedPanel('${escapeHtml(item.sed)}')" title="SED Crítica Top 4 (Click para ver análisis)">${escapeHtml(item.sed)} 🚨</button>`
                                     : escapeHtml(item.sed)
                             ) : '--'}
                         </td>
-                        <td data-label="Distrito" style="white-space: nowrap;">${escapeHtml(item.distrito || '--')}</td>
-                        <td data-label="Inicio" style="white-space: nowrap; font-size: 10.5px;">${escapeHtml(item.inicio || '--')}</td>
-                        <td data-label="Restauración / fin" style="white-space: nowrap; font-size: 10.5px; font-weight: 600;">${escapeHtml(item.fin || '--')}</td>
-                        <td data-label="Duración" style="white-space: nowrap; font-weight: 700; color: #0f172a;">${escapeHtml(item.duracion || '--')}</td>
-                        <td data-label="Estado" style="white-space: nowrap;"><span style="color: ${stateColor}; font-weight: 700;">${escapeHtml(item.estado || '--')}</span></td>
-                        <td data-label="Nota" style="min-width: 200px; color: #475569; font-size: 10.5px; line-height: 1.3;">${escapeHtml(item.nota || '')}</td>
+                        <td data-label="Distrito">${escapeHtml(item.distrito || '--')}</td>
+                        <td data-label="Inicio" class="tech-cell-mono">${escapeHtml(item.inicio || '--')}</td>
+                        <td data-label="Restauración / fin" class="tech-cell-mono">${escapeHtml(item.fin || '--')}</td>
+                        <td data-label="Duración" class="tech-cell-num">${escapeHtml(item.duracion || '--')}</td>
+                        <td data-label="Estado"><span class="${stateClass}">${escapeHtml(item.estado || '--')}</span></td>
+                        <td data-label="Nota" class="tech-note-cell">${escapeHtml(item.nota || '')}</td>
                     </tr>
                 `;
             }).join('');
@@ -664,10 +680,10 @@
                 const hour = value => value ? value.toLocaleTimeString('es-PE',{hour:'2-digit',minute:'2-digit'}) : '--';
                 const sinceLastCell = isSynthetic ? '--' : techDurationLabel(seconds);
                 const activityBadge = isSynthetic
-                    ? '<span class="tech-activity-status" style="background:#f1f5f9;color:#475569;border:1px solid #cbd5e1;">Solo OMS</span>'
+                    ? '<span class="tech-activity-status tech-activity-status--oms">Solo OMS</span>'
                     : `<span class="tech-activity-status tech-activity-status--${activity.key}">${activity.label}</span>`;
-                return `<tr class="tech-row-clickable" onclick="openTechDetailByIndex(${idx})" title="Ver cierres y cronología de ${escapeHtml(row['Tecnico visible'])}"><td data-label="Fecha">${escapeHtml(row['día'])}</td><td data-label="Técnico"><strong>${escapeHtml(row['Tecnico visible'])}</strong></td><td data-label="Skill">${escapeHtml(row.Skill)}</td><td data-label="Empresa">${escapeHtml(row.Empresa)}</td><td data-label="Zona / SET">${escapeHtml(row['Zona / SET'])}</td><td data-label="Estado">${escapeHtml(row['Estado de orden'])}</td><td data-label="Primer cierre">${hour(first)}</td><td data-label="Último cierre">${hour(last)}</td><td data-label="Trabajos" style="text-align:center;font-weight:700;">${escapeHtml(row['Cantidad de trabajos'])}</td><td data-label="Desde último cierre">${sinceLastCell}</td><td data-label="Estado de actividad">${activityBadge}</td></tr>`;
-            }).join('') : '<tr><td colspan="11" style="padding:18px;text-align:center">No hay registros para el filtro actual.</td></tr>';
+                return `<tr class="tech-row-clickable" onclick="openTechDetailByIndex(${idx})" title="Ver cierres y cronología de ${escapeHtml(row['Tecnico visible'])}"><td data-label="Fecha" class="tech-cell-mono">${escapeHtml(row['día'])}</td><td data-label="Técnico"><strong>${escapeHtml(row['Tecnico visible'])}</strong></td><td data-label="Skill">${escapeHtml(row.Skill)}</td><td data-label="Empresa">${escapeHtml(row.Empresa)}</td><td data-label="Zona / SET">${escapeHtml(row['Zona / SET'])}</td><td data-label="Estado">${escapeHtml(row['Estado de orden'])}</td><td data-label="Primer cierre" class="tech-cell-mono">${hour(first)}</td><td data-label="Último cierre" class="tech-cell-mono">${hour(last)}</td><td data-label="Trabajos" class="tech-cell-num">${escapeHtml(row['Cantidad de trabajos'])}</td><td data-label="Desde último cierre" class="tech-cell-mono">${sinceLastCell}</td><td data-label="Estado de actividad">${activityBadge}</td></tr>`;
+            }).join('') : '<tr><td colspan="11" class="tech-empty-cell">No hay registros para el filtro actual.</td></tr>';
         }
 
         if (typeof window !== 'undefined') {
