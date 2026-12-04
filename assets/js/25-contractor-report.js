@@ -7,9 +7,9 @@
     'use strict';
 
     // Paleta oficial de colores OMS Pluz
-    const COLOR_EJECUCION = '#3b599f'; // Azul PLUZ / ejecución
-    const COLOR_ASIGNADO = '#0284c7';  // Celeste operativo / asignado
-    const COLOR_PENDIENTE = '#ea580c'; // Naranja / pendiente
+    const COLOR_EJECUCION = '#6cab5e'; // Verde PLUZ / en ejecución
+    const COLOR_ASIGNADO = '#3c5a9f';  // Azul PLUZ / asignado
+    const COLOR_PENDIENTE = '#e63946'; // Rojo semántico PLUZ / pendiente
     const COLOR_FONDO_GRID = '#f8fafc';
     const COLOR_LINEA = '#e2e8f0';
     const COLOR_TEXTO_MAIN = '#0f172a';

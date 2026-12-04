@@ -102,8 +102,8 @@ function withMockEnv({ canEdit, contractorMapEntries = [], isAdmin = false, extr
     }
 }
 
-test('renderModernCharts splits Pendiente with contractor PENDIENTE into Asignado por fuera (#0D9488) and preserves legend order', () => {
-    assert.equal(DomUtils.OMS_STATUS_COLORS.asignado_fuera, '#0D9488');
+test('renderModernCharts splits Pendiente with contractor PENDIENTE into Asignado por fuera (#FBC140) and preserves legend order', () => {
+    assert.equal(DomUtils.OMS_STATUS_COLORS.asignado_fuera, '#FBC140');
 
     const records = [
         { ticket: 'T-100', empresa: 'ALFACO', falla: 'RED AEREA', intervalo: '0-2h', dia: '01/12', estado: 'En Ejecución' },
@@ -131,12 +131,12 @@ test('renderModernCharts splits Pendiente with contractor PENDIENTE into Asignad
     );
 
     assert.ok(
-        hasRect('Asignado por fuera', '#0D9488'),
-        'Expected rect with data-state="Asignado por fuera" and fill="#0D9488"'
+        hasRect('Asignado por fuera', '#FBC140'),
+        'Expected rect with data-state="Asignado por fuera" and fill="#FBC140"'
     );
     assert.ok(
-        hasRect('Pendiente', '#FBC13F'),
-        'Expected rect with data-state="Pendiente" and fill="#FBC13F"'
+        hasRect('Pendiente', '#E63946'),
+        'Expected rect with data-state="Pendiente" and fill="#E63946"'
     );
 
     const firstLegendMatch = html.match(/<div class="chart-legend">[\s\S]*?<\/div>\s*<\/section>/);
@@ -169,7 +169,7 @@ test('renderModernCharts does NOT emit Asignado por fuera when canEditContractor
     });
 
     assert.ok(htmlPluz.includes('data-state="Asignado por fuera"'), 'Expected "Asignado por fuera" visible for PLUZ admin profile');
-    assert.ok(htmlPluz.includes('fill="#0D9488"'), 'Expected teal #0D9488 bar for PLUZ admin profile');
+    assert.ok(htmlPluz.includes('fill="#FBC140"'), 'Expected PLUZ yellow #FBC140 bar for PLUZ admin profile');
     assert.ok(html.includes('data-state="Pendiente"'), 'Expected Pendiente series to remain present');
 });
 

@@ -181,7 +181,7 @@ test('domUtils: escapeHtml, normalizeKey, getProp con caché, debounce y helpers
     assert.equal(domUtils.getOmsStatusClass('Pendiente de atención'), 'pendiente');
     assert.equal(domUtils.getOmsStatusClass('En Ejecución'), 'ejecucion');
     assert.equal(domUtils.getOmsStatusClass('Ejecutado conforme'), 'ejecutado');
-    assert.equal(domUtils.getOmsStatusColor('Pendiente'), '#FBC13F');
+    assert.equal(domUtils.getOmsStatusColor('Pendiente'), '#E63946');
 
     // Faceted filtering
     const dataset = [

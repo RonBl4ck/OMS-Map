@@ -43,10 +43,11 @@
   --critico-quantico-subtle: #fdf2f8;
 
   /* --- ALIAS RETROCOMPATIBLES DE ESTADOS OPERATIVOS --- */
-  --color-pendiente: var(--pluz-yellow);
-  --color-asignado: var(--pluz-cyan);
-  --color-ejecucion: var(--pluz-blue);
-  --color-ejecutado: var(--pluz-green);
+  --color-pendiente: var(--pluz-red);
+  --color-asignado-fuera: var(--pluz-yellow);
+  --color-asignado: var(--pluz-blue);
+  --color-ejecucion: var(--pluz-green);
+  --color-ejecutado: #94a3b8;
   --color-otros: #c1cbd6;
   --color-critico: var(--plazo-overdue);
   --color-warning: var(--plazo-warning);
@@ -2826,10 +2827,11 @@ body:not([data-primary-view="map"]) .map-legend {
   color: var(--ink-muted);
 }
 
-#tdOmsTable .status-badge.pendiente { background: var(--pluz-yellow); color: var(--pluz-dark); }
-#tdOmsTable .status-badge.asignado { background: var(--pluz-cyan); color: #ffffff; }
-#tdOmsTable .status-badge.ejecucion { background: var(--pluz-blue); color: #ffffff; }
-#tdOmsTable .status-badge.ejecutado { background: var(--pluz-green); color: #ffffff; }
+#tdOmsTable .status-badge.pendiente { background: var(--pluz-red); color: #ffffff; }
+#tdOmsTable .status-badge.asignado_fuera { background: var(--pluz-yellow); color: var(--pluz-dark); }
+#tdOmsTable .status-badge.asignado { background: var(--pluz-blue); color: #ffffff; }
+#tdOmsTable .status-badge.ejecucion { background: var(--pluz-green); color: #ffffff; }
+#tdOmsTable .status-badge.ejecutado { background: var(--color-ejecutado, #94a3b8); color: var(--pluz-dark); }
 #tdOmsTable .status-badge.otros { background: var(--color-otros); color: var(--pluz-dark); }
 
 @media (hover: hover) and (pointer: fine) {

@@ -12,12 +12,12 @@ const domUtils = require(path.join(root, 'assets', 'js', 'utils', 'domUtils.js')
 
 test('los estados OMS tienen una semántica PLUZ compartida', () => {
     assert.match(core, /function getOmsStatusClass\(status\)/);
-    assert.match(core, /pendiente:\s*'#FBC13F'/);
-    assert.match(core, /ejecucion:\s*'#3B599F'/);
-    assert.match(core, /ejecutado:\s*'#6CAC5E'/);
+    assert.match(core, /pendiente:\s*'#E63946'/);
+    assert.match(core, /ejecucion:\s*'#6CAB5E'/);
+    assert.match(core, /ejecutado:\s*'#94A3B8'/);
     assert.match(core, /otros:\s*'#C1CBD6'/);
     assert.match(dashboard, /getOmsStatusColor\(s\.name\)/);
-    assert.match(dashboardCss, /\.status-badge\.ejecutado\s*\{[^}]*(?:var\(--pluz-green\)|#6CAC5E)/is);
+    assert.match(dashboardCss, /\.status-badge\.ejecutado\s*\{[^}]*(?:var\(--color-ejecutado[^)]*\)|#94A3B8)/is);
 });
 
 test('los tickets en ejecución muestran el vehículo detrás de su icono de falla', () => {
@@ -27,14 +27,14 @@ test('los tickets en ejecución muestran el vehículo detrás de su icono de fal
 });
 
 test('el estado OMS Asignado tiene color, clase, orden operativo y estilos compartidos', () => {
-    assert.equal(domUtils.OMS_STATUS_COLORS.asignado, '#0284C7');
+    assert.equal(domUtils.OMS_STATUS_COLORS.asignado, '#3C5A9F');
     assert.equal(domUtils.getOmsStatusClass('Asignado'), 'asignado');
     assert.equal(domUtils.getOmsStatusClass('ASIGNADA'), 'asignado');
-    assert.equal(domUtils.getOmsStatusColor('Asignado'), '#0284C7');
+    assert.equal(domUtils.getOmsStatusColor('Asignado'), '#3C5A9F');
     assert.deepEqual(
         ['En Ejecución', 'Pendiente', 'Asignado'].sort(domUtils.sortOmsStatuses),
         ['Pendiente', 'Asignado', 'En Ejecución']
     );
-    assert.match(core, /asignado:\s*'#0284C7'/);
-    assert.match(dashboardCss, /\.status-badge\.asignado\s*\{[^}]*(?:var\(--pluz-cyan\)|#0284C7)/i);
+    assert.match(core, /asignado:\s*'#3C5A9F'/);
+    assert.match(dashboardCss, /\.status-badge\.asignado\s*\{[^}]*(?:var\(--pluz-blue\)|#3C5A9F)/i);
 });

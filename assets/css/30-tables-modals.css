@@ -307,10 +307,11 @@
   color: var(--ink-muted);
 }
 
-#tdOmsTable .status-badge.pendiente { background: var(--pluz-yellow); color: var(--pluz-dark); }
-#tdOmsTable .status-badge.asignado { background: var(--pluz-cyan); color: #ffffff; }
-#tdOmsTable .status-badge.ejecucion { background: var(--pluz-blue); color: #ffffff; }
-#tdOmsTable .status-badge.ejecutado { background: var(--pluz-green); color: #ffffff; }
+#tdOmsTable .status-badge.pendiente { background: var(--pluz-red); color: #ffffff; }
+#tdOmsTable .status-badge.asignado_fuera { background: var(--pluz-yellow); color: var(--pluz-dark); }
+#tdOmsTable .status-badge.asignado { background: var(--pluz-blue); color: #ffffff; }
+#tdOmsTable .status-badge.ejecucion { background: var(--pluz-green); color: #ffffff; }
+#tdOmsTable .status-badge.ejecutado { background: var(--color-ejecutado, #94a3b8); color: var(--pluz-dark); }
 #tdOmsTable .status-badge.otros { background: var(--color-otros); color: var(--pluz-dark); }
 
 @media (hover: hover) and (pointer: fine) {

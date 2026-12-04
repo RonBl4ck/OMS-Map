@@ -172,7 +172,7 @@ test('drawVerticalGroupedBarChart dibuja 3 barras (En Ejecución, Asignado, Pend
     assert.ok(drawnTexts.includes('7'), 'Debe dibujar valor 7 para Pendiente');
 
     const fillColors = new Set(rects.map(r => String(r.fillStyle).toLowerCase()));
-    assert.ok(fillColors.has('#3b599f'), 'Debe utilizar #3b599f para En Ejecución');
-    assert.ok(fillColors.has('#0284c7'), 'Debe utilizar #0284c7 para Asignado');
-    assert.ok(fillColors.has('#ea580c'), 'Debe utilizar #ea580c para Pendiente');
+    assert.ok(fillColors.has('#6cab5e'), 'Debe utilizar #6cab5e para En Ejecución');
+    assert.ok(fillColors.has('#3c5a9f'), 'Debe utilizar #3c5a9f para Asignado');
+    assert.ok(fillColors.has('#e63946'), 'Debe utilizar #e63946 para Pendiente');
 });

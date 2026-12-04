@@ -9,16 +9,16 @@ const contractorService = require(path.join(root, 'assets', 'js', 'services', 'c
 const mapSource = fs.readFileSync(path.join(root, 'assets', 'js', '10-map.js'), 'utf8');
 const coreSource = fs.readFileSync(path.join(root, 'assets', 'js', '00-core.js'), 'utf8');
 
-test('DomUtils soporta el estado Asignado por fuera (#0D9488) y orden operativo', () => {
-    assert.equal(domUtils.OMS_STATUS_COLORS.asignado_fuera, '#0D9488');
+test('DomUtils soporta el estado Asignado por fuera (#FBC140) y orden operativo', () => {
+    assert.equal(domUtils.OMS_STATUS_COLORS.asignado_fuera, '#FBC140');
     assert.equal(domUtils.getOmsStatusClass('Asignado por fuera'), 'asignado_fuera');
     assert.equal(domUtils.getOmsStatusClass('asignado_fuera'), 'asignado_fuera');
-    assert.equal(domUtils.getOmsStatusColor('Asignado por fuera'), '#0D9488');
+    assert.equal(domUtils.getOmsStatusColor('Asignado por fuera'), '#FBC140');
     assert.deepEqual(
         ['En Ejecución', 'Asignado', 'Asignado por fuera', 'Pendiente'].sort(domUtils.sortOmsStatuses),
         ['Pendiente', 'Asignado por fuera', 'Asignado', 'En Ejecución']
     );
-    assert.match(coreSource, /asignado_fuera:\s*'#0D9488'/);
+    assert.match(coreSource, /asignado_fuera:\s*'#FBC140'/);
     assert.match(coreSource, /por fuera/);
 });
 

@@ -844,11 +844,11 @@
     const debounceUi = debounce;
 
     const OMS_STATUS_COLORS = Object.freeze({
-        pendiente: '#FBC13F',
-        asignado_fuera: '#0D9488',
-        asignado: '#0284C7',
-        ejecucion: '#3B599F',
-        ejecutado: '#6CAC5E',
+        pendiente: '#E63946',
+        asignado_fuera: '#FBC140',
+        asignado: '#3C5A9F',
+        ejecucion: '#6CAB5E',
+        ejecutado: '#94A3B8',
         otros: '#C1CBD6'
     });
 
@@ -12734,9 +12734,9 @@
             return window.ContractorReport.drawVerticalGroupedBarChart(ctx, opts);
         }
 
-        const COLOR_EJECUCION = '#3b599f';
-        const COLOR_ASIGNADO = '#0284c7';
-        const COLOR_PENDIENTE = '#ea580c';
+        const COLOR_EJECUCION = '#6cab5e';
+        const COLOR_ASIGNADO = '#3c5a9f';
+        const COLOR_PENDIENTE = '#e63946';
         const COLOR_LINEA = '#e2e8f0';
         const COLOR_TEXTO_MUTED = '#64748b';
 

@@ -34,7 +34,7 @@ function renderWithMockDom(records) {
 }
 
 test('renderModernCharts renders Asignado, Pendiente and En Ejecución rects with canonical colors', () => {
-    assert.equal(DomUtils.OMS_STATUS_COLORS.asignado, '#0284C7');
+    assert.equal(DomUtils.OMS_STATUS_COLORS.asignado, '#3C5A9F');
 
     const html = renderWithMockDom(SAMPLE_RECORDS);
     assert.ok(html.length > 0, 'Expected #tdOmsCharts innerHTML to be populated');
@@ -46,9 +46,9 @@ test('renderModernCharts renders Asignado, Pendiente and En Ejecución rects wit
         (tag) => tag.includes(`data-state="${state}"`) && tag.includes(`fill="${fill}"`)
     );
 
-    assert.ok(hasRect('Asignado', '#0284C7'), 'Expected rect with data-state="Asignado" and fill="#0284C7"');
-    assert.ok(hasRect('Pendiente', '#FBC13F'), 'Expected rect with data-state="Pendiente" and fill="#FBC13F"');
-    assert.ok(hasRect('En Ejecución', '#3B599F'), 'Expected rect with data-state="En Ejecución" and fill="#3B599F"');
+    assert.ok(hasRect('Asignado', '#3C5A9F'), 'Expected rect with data-state="Asignado" and fill="#3C5A9F"');
+    assert.ok(hasRect('Pendiente', '#E63946'), 'Expected rect with data-state="Pendiente" and fill="#E63946"');
+    assert.ok(hasRect('En Ejecución', '#6CAB5E'), 'Expected rect with data-state="En Ejecución" and fill="#6CAB5E"');
 });
 
 test('renderModernCharts orders legend and SVG series as Pendiente -> Asignado -> En Ejecución', () => {
@@ -109,9 +109,9 @@ test('drawVerticalGroupedBarChart fallback supports 3 series (ejecucion, asignad
 
     // Data bars (height > 9 distinguishes bars from 9x9 legend swatches)
     const barFills = fillRectCalls.filter((c) => c.h > 9 && c.fillStyle !== '#ffffff').map((c) => c.fillStyle);
-    assert.ok(barFills.includes('#3b599f'), 'Expected bar fill #3b599f for En Ejecución');
-    assert.ok(barFills.includes('#0284c7'), 'Expected bar fill #0284c7 for Asignado');
-    assert.ok(barFills.includes('#ea580c'), 'Expected bar fill #ea580c for Pendiente');
+    assert.ok(barFills.includes('#6cab5e'), 'Expected bar fill #6cab5e for En Ejecución');
+    assert.ok(barFills.includes('#3c5a9f'), 'Expected bar fill #3c5a9f for Asignado');
+    assert.ok(barFills.includes('#e63946'), 'Expected bar fill #e63946 for Pendiente');
 
     assert.ok(texts.includes('5'), 'Expected value label for ejecucion');
     assert.ok(texts.includes('3'), 'Expected value label for asignado');

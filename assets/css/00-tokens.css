@@ -32,10 +32,11 @@
   --critico-quantico-subtle: #fdf2f8;
 
   /* --- ALIAS RETROCOMPATIBLES DE ESTADOS OPERATIVOS --- */
-  --color-pendiente: var(--pluz-yellow);
-  --color-asignado: var(--pluz-cyan);
-  --color-ejecucion: var(--pluz-blue);
-  --color-ejecutado: var(--pluz-green);
+  --color-pendiente: var(--pluz-red);
+  --color-asignado-fuera: var(--pluz-yellow);
+  --color-asignado: var(--pluz-blue);
+  --color-ejecucion: var(--pluz-green);
+  --color-ejecutado: #94a3b8;
   --color-otros: #c1cbd6;
   --color-critico: var(--plazo-overdue);
   --color-warning: var(--plazo-warning);

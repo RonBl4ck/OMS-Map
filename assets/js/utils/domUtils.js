@@ -76,11 +76,11 @@
     const debounceUi = debounce;
 
     const OMS_STATUS_COLORS = Object.freeze({
-        pendiente: '#FBC13F',
-        asignado_fuera: '#0D9488',
-        asignado: '#0284C7',
-        ejecucion: '#3B599F',
-        ejecutado: '#6CAC5E',
+        pendiente: '#E63946',
+        asignado_fuera: '#FBC140',
+        asignado: '#3C5A9F',
+        ejecucion: '#6CAB5E',
+        ejecutado: '#94A3B8',
         otros: '#C1CBD6'
     });
 

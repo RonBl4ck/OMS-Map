@@ -321,9 +321,9 @@
             return window.ContractorReport.drawVerticalGroupedBarChart(ctx, opts);
         }
 
-        const COLOR_EJECUCION = '#3b599f';
-        const COLOR_ASIGNADO = '#0284c7';
-        const COLOR_PENDIENTE = '#ea580c';
+        const COLOR_EJECUCION = '#6cab5e';
+        const COLOR_ASIGNADO = '#3c5a9f';
+        const COLOR_PENDIENTE = '#e63946';
         const COLOR_LINEA = '#e2e8f0';
         const COLOR_TEXTO_MUTED = '#64748b';
 
