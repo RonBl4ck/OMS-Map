@@ -20,12 +20,12 @@
     <!-- PapaParse -->
     <script src="https://unpkg.com/papaparse@5.4.1/papaparse.min.js"></script>
 
-    <link rel="stylesheet" href="assets/css/00-foundation.css?v=7ee4f81e">
+    <link rel="stylesheet" href="assets/css/00-foundation.css?v=c6078c1c">
     <link rel="stylesheet" href="assets/css/10-map.css?v=b3d6e422">
-    <link rel="stylesheet" href="assets/css/20-dashboard.css?v=6e8dd661">
-    <link rel="stylesheet" href="assets/css/40-technicians.css?v=515fd62a">
-    <link rel="stylesheet" href="assets/css/90-modern.css?v=8efa0c09">
-    <link rel="stylesheet" href="assets/css/30-responsive.css?v=f9cd0d42">
+    <link rel="stylesheet" href="assets/css/20-dashboard.css?v=4278fbef">
+    <link rel="stylesheet" href="assets/css/40-technicians.css?v=708a75fd">
+    <link rel="stylesheet" href="assets/css/90-modern.css?v=ac5e01c0">
+    <link rel="stylesheet" href="assets/css/30-responsive.css?v=5f3f9b98">
 </head>
 <body>
 
@@ -194,6 +194,9 @@
 
     <!-- Panel de Resultados de Búsqueda por Dirección -->
     <div id="addressResultBox" class="address-result-box" role="status" aria-live="polite"></div>
+
+    <!-- Indicador flotante de Distrito Actual en el Mapa -->
+    <div id="mapCurrentDistrictHud" class="map-current-district-hud" role="status" aria-live="polite" hidden></div>
 
     <!-- Leyenda de iconos y estado del plazo -->
     <div class="map-legend-bottom-right" id="mapEmojiLegend">
@@ -936,6 +939,7 @@
                             <th>Empresa</th>
                             <th>Estado</th>
                             <th>Técnico (JC)</th>
+                            <th>Ruta</th>
                             <th>Código</th>
                             <th>Hora Restauración</th>
                             <th>Descargo</th>
@@ -948,7 +952,7 @@
                     </thead>
                     <tbody id="contratistaTableBody">
                         <tr>
-                            <td colspan="13" class="td-empty-cell">Aún no existen registros activos de supervisión del contratista.</td>
+                            <td colspan="14" class="td-empty-cell">Aún no existen registros activos de supervisión del contratista.</td>
                         </tr>
                     </tbody>
                 </table>
@@ -1274,6 +1278,7 @@
                     <div class="sup-form-footer">
                         <span id="contractorSupFeedback" class="sup-save-feedback" style="display: none;"></span>
                         <div class="contractor-sup-footer-actions">
+                            <button type="button" id="btnDeleteContractorSupLog" class="ops-btn ops-btn-danger" style="display: none;" title="Eliminar este seguimiento de la base de contratista">🗑️ Eliminar</button>
                             <button type="button" id="btnCancelContractorSupModal" class="ops-btn ops-btn-secondary">Cancelar</button>
                             <button type="button" id="btnCloseOmsContractor" class="ops-btn ops-btn-danger" style="display: none;" title="Guardar cierre y enviar ticket a base CIERRE_OMS">🔒 Cerrar OMS</button>
                             <button type="submit" id="btnSaveContractorSupLog" class="ops-btn ops-btn-primary sup-save-btn">💾 Guardar Supervisión</button>
@@ -1298,6 +1303,13 @@
                 <button id="btnCloseContractorBulkModal" class="btn-close-modal" title="Cerrar (Esc)" type="button">✕</button>
             </div>
             <div class="tech-detail-body sup-drawer-body">
+                <div class="contractor-bulk-route-bar">
+                    <label class="contractor-bulk-route-toggle" title="Guardar la numeración 1°, 2°, 3°... como orden de ruta para WhatsApp">
+                        <input type="checkbox" id="chkContractorBulkAssignRoute" checked>
+                        <span>🧭 Guardar como ruta (1°, 2°, 3°...)</span>
+                    </label>
+                    <button type="button" id="btnContractorBulkSortProximity" class="ops-btn ops-btn-secondary ops-btn-sm" title="Reordenar tickets automáticamente por cercanía GPS partiendo del #1">📍 Ordenar por cercanía</button>
+                </div>
                 <div id="contractorBulkTicketChips" class="contractor-bulk-ticket-chips"></div>
                 <form id="contractorBulkForm" class="sup-ticket-form-box" autocomplete="off">
                     <div class="sup-form-subcard sup-form-subcard--operativo">
@@ -1386,6 +1398,10 @@
                     <div class="bulk-pluz-meta">
                         <span class="bulk-pluz-count">🔍 <strong id="contractorExcelDetectionCount">0</strong> tickets detectados</span>
                         <span class="bulk-pluz-matched">(<strong id="contractorExcelMatchedCount">0</strong> activos en OMS)</span>
+                        <label class="contractor-excel-route-toggle" title="Asignar orden de ruta 1°, 2°, 3° por cada técnico según el orden pegado">
+                            <input type="checkbox" id="chkContractorExcelAssignRoute">
+                            <span>🧭 Numerar ruta por JC</span>
+                        </label>
                     </div>
                 </div>
                 <div id="contractorExcelBulkPreviewContainer" class="bulk-pluz-preview" style="display: none;">
@@ -1644,26 +1660,26 @@
     <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 
     <!-- Paquete unificado de Estado, Utilidades, Componentes y Servicios Modulares (1 petición en lugar de 13) -->
-    <script src="assets/js/00-modules.bundle.js?v=e5ecbb56"></script>
+    <script src="assets/js/00-modules.bundle.js?v=3b954565"></script>
 
     <script src="assets/js/00-core.js?v=24e9a9ac"></script>
     <script src="assets/js/sed-geometry.js?v=3bed3b46"></script>
-    <script src="assets/js/10-map.js?v=653fbe19"></script>
-    <script src="assets/js/components/pluz24hMatrix.js?v=3224b8e6"></script>
+    <script src="assets/js/10-map.js?v=9e7c697a"></script>
+    <script src="assets/js/components/pluz24hMatrix.js?v=f81669cf"></script>
     <script src="assets/js/20-dashboard.js?v=0bb53c64"></script>
     <script src="assets/js/22-seguimiento-dia.js?v=eb0e95f5"></script>
-    <script src="assets/js/23-creacion-ordenes.js?v=56caaab4"></script>
-    <script src="assets/js/25-contractor-report.js?v=365acd1a"></script>
+    <script src="assets/js/23-creacion-ordenes.js?v=fb3e6360"></script>
+    <script src="assets/js/25-contractor-report.js?v=113e4802"></script>
     <script src="assets/js/30-llamadas.js?v=a52d8348"></script>
     <script src="assets/js/35-critical-panel.js?v=f418f54f"></script>
     <script src="assets/js/40-tecnicos.js?v=e9e19414"></script>
-    <script src="assets/js/services/cerradosService.js?v=5af52dff"></script>
-    <script src="assets/js/42-seguimiento-cerrados.js?v=aeb1a052"></script>
+    <script src="assets/js/services/cerradosService.js?v=bbd06a7e"></script>
+    <script src="assets/js/42-seguimiento-cerrados.js?v=3c0a114e"></script>
     <script src="assets/js/45-historial-pluz.js?v=1acd0624"></script>
-    <script src="assets/js/46-contratista-view.js?v=fe959fd4"></script>
+    <script src="assets/js/46-contratista-view.js?v=a259a1cb"></script>
     <script src="assets/js/50-navigation.js?v=6b447e53"></script>
-    <script src="assets/js/60-auth.js?v=11e3c0b8"></script>
+    <script src="assets/js/60-auth.js?v=e994bee4"></script>
     <script src="assets/js/70-admin.js?v=75d2f1a6"></script>
-    <script src="assets/js/80-bootstrap.js?v=d0fcc834"></script>
+    <script src="assets/js/80-bootstrap.js?v=4b1fba4f"></script>
 </body>
 </html>

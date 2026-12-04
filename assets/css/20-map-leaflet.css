@@ -1444,3 +1444,73 @@ body:not([data-primary-view="map"]) .map-legend {
     transition: opacity 120ms ease;
   }
 }
+
+/* --- INDICADOR FLOTANTE DE DISTRITO ACTUAL EN MAPA --- */
+.map-current-district-hud {
+  position: fixed;
+  left: 14px;
+  bottom: 24px;
+  z-index: 950;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: min(360px, calc(100vw - 28px));
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(17, 28, 56, 0.86);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.24);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.map-current-district-hud[hidden] {
+  display: none !important;
+}
+
+.map-district-hud__meta {
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- BADGE NUMÉRICO DE ORDEN DE RUTA EN PINES SELECCIONADOS --- */
+.marker-bulk-order-badge {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--pluz-blue);
+  color: #ffffff;
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.45);
+  font-family: var(--font-sans);
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  z-index: 12;
+  pointer-events: none;
+}
+
+@media (max-width: 640px) {
+  .map-current-district-hud {
+    left: 10px;
+    bottom: 66px;
+    font-size: 11px;
+    padding: 5px 10px;
+  }
+}

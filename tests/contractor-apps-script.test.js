@@ -282,7 +282,9 @@ test('upsert_contractor_status inserts ticket with SED/Suministro/Intervalo, upd
     'Usuario',
     'Historial_JSON',
     'Telefono_Tecnico',
-    'Info_Tecnico'
+    'Info_Tecnico',
+    'Orden_Ruta',
+    'Cerrado_OMS'
   ]);
   assert.equal(rows[1][1], 'INC-2026-001');
   assert.equal(rows[1][9], 'S0412');
@@ -452,7 +454,9 @@ test('migrarSeguimientoContratistaCerrados moves closed tickets (C. CAMPO and EN
 
   const closedRows = closedSheet._dump();
   assert.equal(closedRows.length, 3, 'Header + 2 migrated rows');
-  assert.equal(closedRows[0][16], 'Fecha_Migracion');
+  assert.equal(closedRows[0][16], 'Orden_Ruta');
+  assert.equal(closedRows[0][17], 'Cerrado_OMS');
+  assert.equal(closedRows[0][18], 'Fecha_Migracion');
 
   const ccRow = closedRows.find((r) => r[1] === 'T-CLOSED-CC');
   assert.ok(ccRow, 'C. CAMPO closed ticket migrated');
@@ -463,7 +467,7 @@ test('migrarSeguimientoContratistaCerrados moves closed tickets (C. CAMPO and EN
   assert.equal(ccRow[9], 'S002');
   assert.equal(ccRow[10], '555002');
   assert.equal(ccRow[11], '09:00 - 11:00');
-  assert.match(ccRow[16], /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/, 'Fecha_Migracion populated');
+  assert.match(ccRow[18], /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/, 'Fecha_Migracion populated');
 
   const ejRow = closedRows.find((r) => r[1] === 'T-CLOSED-EJ');
   assert.ok(ejRow, 'EN EJECUCION closed ticket migrated');
@@ -474,7 +478,7 @@ test('migrarSeguimientoContratistaCerrados moves closed tickets (C. CAMPO and EN
   assert.equal(ejRow[9], 'S003');
   assert.equal(ejRow[10], '555003');
   assert.equal(ejRow[11], '09:15 - 11:15');
-  assert.match(ejRow[16], /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/, 'Fecha_Migracion populated');
+  assert.match(ejRow[18], /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/, 'Fecha_Migracion populated');
 });
 
 test('migrarSeguimientoContratistaCerrados safety guard aborts when BASE_PENDIENTES is empty or missing', () => {
@@ -576,6 +580,7 @@ test('close_oms_contractor syncs SEGUIMIENTO_CONTRATISTA, opens target spreadshe
   assert.equal(segRows.length, 2);
   assert.equal(segRows[1][1], 'INC-2026-777');
   assert.equal(segRows[1][4], 'EJECUTADO');
+  assert.equal(segRows[1][17], 'SI', 'Cerrado_OMS must be SI in SEGUIMIENTO_CONTRATISTA');
 
   // 2. External spreadsheet has CIERRE_OMS with 14 headers including Hora_Inicio
   const targetSs = externalSpreadsheets.get(TARGET_ID);
@@ -650,4 +655,377 @@ test('close_oms_contractor syncs SEGUIMIENTO_CONTRATISTA, opens target spreadshe
   assert.equal(cierreRows[1][9], 'Descargo corregido con medicion final.');
   assert.equal(cierreRows[1][10], 'S0777', 'Existing SED preserved');
   assert.equal(cierreRows[1][13], 'ALFACO_SUP2');
+});
+
+test('upsert_contractor_status clears Telefono_Tecnico and Info_Tecnico when Tecnico is reassigned to a manual JC, while preserving them for same/omitted Tecnico', () => {
+  const { ctx, activeSs } = createGasContext();
+
+  postJson(ctx, {
+    action: 'upsert_contractor_status',
+    entry: {
+      ticket: 'T-TECH-1',
+      empresa: 'ALFACO',
+      estado: 'EN CAMINO',
+      tecnico: 'VILLEJAS JOSE',
+      tecnicoTelefono: '999888777',
+      tecnicoInfo: 'BT SUR - MOVIL 12'
+    }
+  });
+
+  const sheet = activeSs.getSheetByName('SEGUIMIENTO_CONTRATISTA');
+  let row = sheet._dump()[1];
+  assert.equal(row[5], 'VILLEJAS JOSE');
+  assert.equal(row[14], '999888777');
+  assert.equal(row[15], 'BT SUR - MOVIL 12');
+
+  // Same technician (case-insensitive) without resending phone/info preserves them
+  postJson(ctx, {
+    action: 'upsert_contractor_status',
+    entry: {
+      ticket: 'T-TECH-1',
+      empresa: 'ALFACO',
+      estado: 'EN EJECUCION',
+      tecnico: 'villejas jose',
+      tecnicoTelefono: '',
+      tecnicoInfo: ''
+    }
+  });
+  row = sheet._dump()[1];
+  assert.equal(row[14], '999888777', 'Same technician keeps existing phone');
+  assert.equal(row[15], 'BT SUR - MOVIL 12', 'Same technician keeps existing info');
+
+  // Omitted technician property also preserves phone/info
+  postJson(ctx, {
+    action: 'upsert_contractor_status',
+    entry: {
+      ticket: 'T-TECH-1',
+      empresa: 'ALFACO',
+      estado: 'IMPEDIDO',
+      descargo: 'Bloqueo vehicular'
+    }
+  });
+  row = sheet._dump()[1];
+  assert.equal(row[5], 'villejas jose');
+  assert.equal(row[14], '999888777', 'Omitted technician keeps existing phone');
+  assert.equal(row[15], 'BT SUR - MOVIL 12', 'Omitted technician keeps existing info');
+
+  // Reassigning to manual JC FEDERICO with empty phone/info clears old phone/info!
+  const reassignRes = postJson(ctx, {
+    action: 'upsert_contractor_status',
+    entry: {
+      ticket: 'T-TECH-1',
+      empresa: 'ALFACO',
+      estado: 'EN CAMINO',
+      tecnico: 'FEDERICO',
+      tecnicoTelefono: '',
+      tecnicoInfo: ''
+    }
+  });
+  assert.equal(reassignRes.updated, 1);
+  row = sheet._dump()[1];
+  assert.equal(row[5], 'FEDERICO');
+  assert.equal(row[14], '', 'Reassigned manual technician must clear old phone');
+  assert.equal(row[15], '', 'Reassigned manual technician must clear old info');
+});
+
+test('upsert_contractor_status persists Orden_Ruta, preserves on undefined, clears on 0/empty/null, and includes Orden_Ruta & Cerrado_OMS in state signature', () => {
+  const { ctx, activeSs } = createGasContext();
+
+  // 1. Insert with ordenRuta = 3
+  const ins = postJson(ctx, {
+    action: 'upsert_contractor_status',
+    entry: {
+      ticket: 'T-ROUTE-1',
+      empresa: 'ALFACO',
+      estado: 'EN CAMINO',
+      tecnico: 'JC RUTA',
+      ordenRuta: 3
+    }
+  });
+  assert.equal(ins.inserted, 1);
+  const sheet = activeSs.getSheetByName('SEGUIMIENTO_CONTRATISTA');
+  assert.equal(sheet._dump()[1][16], '3');
+  assert.equal(sheet._dump()[1][17], '');
+
+  // 2. Update without ordenRuta property preserves '3'
+  const updNoOrden = postJson(ctx, {
+    action: 'upsert_contractor_status',
+    entry: {
+      ticket: 'T-ROUTE-1',
+      empresa: 'ALFACO',
+      estado: 'EN EJECUCION',
+      tecnico: 'JC RUTA'
+    }
+  });
+  assert.equal(updNoOrden.updated, 1);
+  assert.equal(sheet._dump()[1][16], '3', 'Undefined ordenRuta preserves existing value');
+
+  // 3. Updating ONLY ordenRuta is NOT skipped as duplicate
+  const updOrdenOnly = postJson(ctx, {
+    action: 'upsert_contractor_status',
+    entry: {
+      ticket: 'T-ROUTE-1',
+      empresa: 'ALFACO',
+      estado: 'EN EJECUCION',
+      tecnico: 'JC RUTA',
+      ordenRuta: 1.9
+    }
+  });
+  assert.equal(updOrdenOnly.updated, 1);
+  assert.equal(updOrdenOnly.skipped, 0);
+  assert.equal(sheet._dump()[1][16], '1');
+
+  // 4. Duplicate with same ordenRuta is skipped
+  const dupOrden = postJson(ctx, {
+    action: 'upsert_contractor_status',
+    entry: {
+      ticket: 'T-ROUTE-1',
+      empresa: 'ALFACO',
+      estado: 'EN EJECUCION',
+      tecnico: 'JC RUTA',
+      ordenRuta: 1
+    }
+  });
+  assert.equal(dupOrden.skipped, 1);
+
+  // 5. Explicit clear with 0, "0", "", null
+  for (const clearVal of [0, '0', '', null]) {
+    postJson(ctx, {
+      action: 'upsert_contractor_status',
+      entry: { ticket: 'T-ROUTE-1', empresa: 'ALFACO', estado: 'EN EJECUCION', tecnico: 'JC RUTA', ordenRuta: 5 }
+    });
+    assert.equal(sheet._dump()[1][16], '5');
+
+    const clrRes = postJson(ctx, {
+      action: 'upsert_contractor_status',
+      entry: { ticket: 'T-ROUTE-1', empresa: 'ALFACO', estado: 'EN EJECUCION', tecnico: 'JC RUTA', ordenRuta: clearVal }
+    });
+    assert.equal(clrRes.updated, 1, `Should update when clearing with ${JSON.stringify(clearVal)}`);
+    assert.equal(sheet._dump()[1][16], '', `Should clear Orden_Ruta for ${JSON.stringify(clearVal)}`);
+  }
+
+  // 6. Sticky Cerrado_OMS (Option 4A) even when closing an already-saved EJECUTADO ticket with identical fields
+  postJson(ctx, {
+    action: 'upsert_contractor_status',
+    entry: {
+      ticket: 'T-STICKY-CLOSE',
+      empresa: 'ALFACO',
+      estado: 'EJECUTADO',
+      tecnico: 'ANA',
+      codigo: 'C-10',
+      horaRestauracion: '2026-12-04 10:00:00',
+      descargo: 'Normalizado'
+    }
+  });
+  let stickyRow = sheet._dump().find((r) => r[1] === 'T-STICKY-CLOSE');
+  assert.equal(stickyRow[17], '');
+
+  const closeSameFields = postJson(ctx, {
+    action: 'close_oms_contractor',
+    entry: {
+      ticket: 'T-STICKY-CLOSE',
+      empresa: 'ALFACO',
+      estado: 'EJECUTADO',
+      tecnico: 'ANA',
+      codigo: 'C-10',
+      horaInicio: '2026-12-04 09:00:00',
+      horaRestauracion: '2026-12-04 10:00:00',
+      descargo: 'Normalizado'
+    }
+  });
+  assert.equal(closeSameFields.success, true);
+  stickyRow = sheet._dump().find((r) => r[1] === 'T-STICKY-CLOSE');
+  assert.equal(stickyRow[17], 'SI', 'close_oms_contractor must not skip setting Cerrado_OMS=SI');
+
+  // Subsequent normal update preserves sticky Cerrado_OMS = 'SI'
+  postJson(ctx, {
+    action: 'upsert_contractor_status',
+    entry: {
+      ticket: 'T-STICKY-CLOSE',
+      empresa: 'ALFACO',
+      estado: 'EJECUTADO',
+      tecnico: 'ANA',
+      codigo: 'C-10',
+      horaRestauracion: '2026-12-04 10:00:00',
+      descargo: 'Normalizado con acta'
+    }
+  });
+  stickyRow = sheet._dump().find((r) => r[1] === 'T-STICKY-CLOSE');
+  assert.equal(stickyRow[17], 'SI', 'Cerrado_OMS remains SI after subsequent normal update');
+});
+
+test('get_contractor_logs (doGet & doPost) returns live rows with all 18 headers and formats Date cells', () => {
+  const { ctx, activeSs } = createGasContext();
+
+  // Empty/non-existent sheet returns empty array
+  const emptyGet = JSON.parse(ctx.doGet({ parameter: { action: 'get_contractor_logs' } }).getContent());
+  assert.deepEqual(emptyGet, { success: true, rows: [] });
+
+  postJson(ctx, {
+    action: 'upsert_contractor_batch',
+    entries: [
+      {
+        fechaActualizacion: '2026-12-04 08:30:00',
+        ticket: 'INC-LIVE-1',
+        odm: 'ODM-L1',
+        empresa: 'alfaco',
+        estado: 'EN CAMINO',
+        tecnico: 'LUIS TORRES',
+        tecnicoTelefono: '911222333',
+        tecnicoInfo: 'BT NORTE',
+        sed: 'S101',
+        suministro: '888111',
+        intervalo: '08:00 - 10:00',
+        usuario: 'SUP_1',
+        ordenRuta: 2
+      },
+      {
+        fechaActualizacion: '2026-12-04 09:15:00',
+        ticket: 'INC-LIVE-2',
+        odm: 'ODM-L2',
+        empresa: 'COBRA',
+        estado: 'EJECUTADO',
+        tecnico: 'PEDRO DIAZ',
+        codigo: 'C-99',
+        horaRestauracion: '2026-12-04 09:10:00',
+        descargo: 'Reparado',
+        usuario: 'SUP_2',
+        closeOms: true
+      }
+    ]
+  });
+
+  // Simulate Google Sheets converting a date cell to a native Date instance (UTC 13:30 -> GMT-5 08:30)
+  const sheet = activeSs.getSheetByName('SEGUIMIENTO_CONTRATISTA');
+  sheet.getRange(2, 1, 1, 1).setValues([[new Date('2026-12-04T13:30:00Z')]]);
+
+  const getRes = JSON.parse(ctx.doGet({ parameter: { action: 'get_contractor_logs' } }).getContent());
+  const postRes = postJson(ctx, { action: 'get_contractor_logs' });
+
+  for (const res of [getRes, postRes]) {
+    assert.equal(res.success, true);
+    assert.equal(res.rows.length, 2);
+    assert.deepEqual(Object.keys(res.rows[0]), [
+      'Fecha_Actualizacion',
+      'Ticket',
+      'ODM',
+      'Empresa',
+      'Estado',
+      'Tecnico',
+      'Codigo',
+      'Hora_Restauracion',
+      'Descargo',
+      'SED',
+      'Suministro',
+      'Intervalo',
+      'Usuario',
+      'Historial_JSON',
+      'Telefono_Tecnico',
+      'Info_Tecnico',
+      'Orden_Ruta',
+      'Cerrado_OMS'
+    ]);
+    assert.equal(res.rows[0].Fecha_Actualizacion, '2026-12-04 08:30:00');
+    assert.equal(res.rows[0].Ticket, 'INC-LIVE-1');
+    assert.equal(res.rows[0].Empresa, 'ALFACO');
+    assert.equal(res.rows[0].Telefono_Tecnico, '911222333');
+    assert.equal(res.rows[0].Info_Tecnico, 'BT NORTE');
+    assert.equal(res.rows[0].Orden_Ruta, '2');
+    assert.equal(res.rows[0].Cerrado_OMS, '');
+
+    assert.equal(res.rows[1].Ticket, 'INC-LIVE-2');
+    assert.equal(res.rows[1].Empresa, 'COBRA');
+    assert.equal(res.rows[1].Cerrado_OMS, 'SI');
+  }
+});
+
+test('delete_contractor_status removes matching tickets case-insensitively, enforces optional empresa filter, and preserves sheet gid', () => {
+  const { ctx, activeSs } = createGasContext();
+
+  postJson(ctx, {
+    action: 'upsert_contractor_batch',
+    entries: [
+      { ticket: 'T-DEL-1', empresa: 'ALFACO', estado: 'EN CAMINO', ordenRuta: 1 },
+      { ticket: 'T-DEL-2', empresa: 'COBRA', estado: 'EN CAMINO', ordenRuta: 2 },
+      { ticket: 'T-KEEP-3', empresa: 'ALFACO', estado: 'PENDIENTE' }
+    ]
+  });
+
+  // Contractor-scoped delete: tries to delete T-DEL-1 (ALFACO) and T-DEL-2 (COBRA), only ALFACO row is deleted
+  const delScoped = postJson(ctx, {
+    action: 'delete_contractor_status',
+    tickets: ['  t-del-1 ', 'T-DEL-2'],
+    empresa: 'alfaco'
+  });
+
+  assert.equal(delScoped.success, true);
+  assert.equal(delScoped.deleted, 1);
+  assert.deepEqual(delScoped.tickets, ['T-DEL-1']);
+
+  const sheet = activeSs.getSheetByName('SEGUIMIENTO_CONTRATISTA');
+  let rows = sheet._dump();
+  assert.equal(rows.length, 3, 'Header + 2 remaining rows (trailing row cleared)');
+  assert.deepEqual(rows.slice(1).map((r) => r[1]), ['T-DEL-2', 'T-KEEP-3']);
+
+  // Admin delete (single ticket, no empresa restriction)
+  const delAdmin = postJson(ctx, {
+    action: 'delete_contractor_status',
+    ticket: 't-del-2'
+  });
+  assert.equal(delAdmin.success, true);
+  assert.equal(delAdmin.deleted, 1);
+  assert.deepEqual(delAdmin.tickets, ['T-DEL-2']);
+
+  rows = sheet._dump();
+  assert.equal(rows.length, 2, 'Header + 1 remaining row');
+  assert.equal(rows[1][1], 'T-KEEP-3');
+});
+
+test('upsert_contractor_status and close_oms_contractor block cross-tenant overwrites across different empresas', () => {
+  const { ctx, activeSs } = createGasContext();
+
+  // COBRA creates T-SEC-1
+  const cobraRes = postJson(ctx, {
+    action: 'upsert_contractor_status',
+    entry: {
+      ticket: 'T-SEC-1',
+      empresa: 'COBRA',
+      estado: 'EN EJECUCION',
+      tecnico: 'TECNICO COBRA'
+    }
+  });
+  assert.equal(cobraRes.success, true);
+
+  // ALFACO attempts to overwrite T-SEC-1 -> must be rejected
+  const hijackRes = postJson(ctx, {
+    action: 'upsert_contractor_status',
+    entry: {
+      ticket: 'T-SEC-1',
+      empresa: 'ALFACO',
+      estado: 'PENDIENTE',
+      tecnico: 'ATACANTE ALFACO'
+    }
+  });
+  assert.equal(hijackRes.success, false);
+  assert.equal(hijackRes.forbidden, 1);
+
+  const sheet = activeSs.getSheetByName('SEGUIMIENTO_CONTRATISTA');
+  const row = sheet._dump().find((r) => r[1] === 'T-SEC-1');
+  assert.equal(row[3], 'COBRA', 'Original empresa must not be hijacked');
+  assert.equal(row[5], 'TECNICO COBRA', 'Original tecnico must remain intact');
+
+  // ALFACO attempts close_oms_contractor on COBRA ticket -> must also be rejected
+  const closeHijack = postJson(ctx, {
+    action: 'close_oms_contractor',
+    entry: {
+      ticket: 'T-SEC-1',
+      empresa: 'ALFACO',
+      estado: 'EJECUTADO',
+      tecnico: 'ATACANTE',
+      codigo: 'C-1',
+      horaRestauracion: '2026-12-04 12:00:00',
+      descargo: 'Intento cruce'
+    }
+  });
+  assert.equal(closeHijack.success, false);
 });

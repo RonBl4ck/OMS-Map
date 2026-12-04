@@ -182,7 +182,7 @@ function buildSanitizedEntry(raw, tokenContractorUpper, tokenUser, fechaStr) {
     const cleanEstado = sanitize(src.estado);
     if (!cleanTicket || !cleanEstado) return null;
 
-    return {
+    const entryObj = {
         fecha: fechaStr || getPeruDateTimeString(),
         ticket: cleanTicket,
         odm: sanitize(src.odm),
@@ -200,6 +200,20 @@ function buildSanitizedEntry(raw, tokenContractorUpper, tokenUser, fechaStr) {
         intervalo: sanitize(src.intervalo),
         usuario: tokenUser || tokenContractorUpper
     };
+
+    const rawOrden = src.ordenRuta !== undefined ? src.ordenRuta : src.Orden_Ruta;
+    if (rawOrden !== undefined) {
+        if (rawOrden === null || String(rawOrden).trim() === '' || rawOrden === 0 || String(rawOrden).trim() === '0') {
+            entryObj.ordenRuta = '';
+        } else {
+            const numOrden = Number(rawOrden);
+            if (!Number.isNaN(numOrden) && Number.isFinite(numOrden) && Math.floor(numOrden) >= 1) {
+                entryObj.ordenRuta = Math.floor(numOrden);
+            }
+        }
+    }
+
+    return entryObj;
 }
 
 function resolveWebhookUrl(scriptUrl, localCfg) {
@@ -240,11 +254,75 @@ function appendLocalBackup(entriesToAppend) {
     } catch (_) {}
 }
 
+function deleteFromLocalBackup(ticketsToDelete, empresaRestriction) {
+    if (process.env.VERCEL === '1' || !Array.isArray(ticketsToDelete) || ticketsToDelete.length === 0) return;
+    try {
+        const backupPath = path.join(process.cwd(), 'data_contractor_logs.json');
+        if (!fs.existsSync(backupPath)) return;
+        const logs = JSON.parse(fs.readFileSync(backupPath, 'utf-8'));
+        if (!Array.isArray(logs)) return;
+        const targetSet = new Set(ticketsToDelete.map(t => String(t || '').trim().toUpperCase()).filter(Boolean));
+        const empFilter = String(empresaRestriction || '').trim().toUpperCase();
+        const filtered = logs.filter((item) => {
+            if (!item || typeof item !== 'object') return true;
+            const itemTicket = String(item.ticket || item.Ticket || '').trim().toUpperCase();
+            if (!targetSet.has(itemTicket)) return true;
+            if (empFilter) {
+                const itemEmp = String(item.empresa || item.Empresa || item.contratista || item.Contratista || '').trim().toUpperCase();
+                return itemEmp !== empFilter;
+            }
+            return false;
+        });
+        if (filtered.length !== logs.length) {
+            fs.writeFileSync(backupPath, JSON.stringify(filtered, null, 2), 'utf-8');
+        }
+    } catch (_) {}
+}
+
+async function parseGasJsonResponse(gasResp) {
+    if (!gasResp) return null;
+    try {
+        if (typeof gasResp.text === 'function') {
+            const rawText = await gasResp.text();
+            return rawText ? JSON.parse(rawText) : null;
+        }
+        if (typeof gasResp.json === 'function') {
+            return await gasResp.json();
+        }
+    } catch (_) {}
+    return null;
+}
+
+function authenticateContractorRequest(req, localCfg) {
+    const token = extractToken(req);
+    if (!token) {
+        return { ok: false, status: 401, message: 'Token de autenticación requerido.' };
+    }
+    const authResult = verifyAuthToken(token);
+    if (!authResult.valid || !authResult.payload) {
+        return { ok: false, status: 401, message: authResult.error || 'Token inválido o expirado.' };
+    }
+    const tokenRole = String(authResult.payload.role || '').trim().toLowerCase();
+    const tokenContractorUpper = String(authResult.payload.contractor || '').trim().toUpperCase();
+    const tokenUser = String(authResult.payload.user || '').trim();
+    const enabledList = getEnabledContractors(localCfg) || [];
+    const isEnabledContractor = tokenRole === 'contractor' && Boolean(tokenContractorUpper) && enabledList.includes(tokenContractorUpper);
+    return {
+        ok: true,
+        tokenRole,
+        tokenContractorUpper,
+        tokenUser,
+        enabledList,
+        isEnabledContractor
+    };
+}
+
 module.exports = async (req, res) => {
     res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'OPTIONS,POST');
+    res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,POST');
     res.setHeader('Access-Control-Allow-Headers', 'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version, Authorization, X-Auth-Token, X-User-Role');
+    res.setHeader('Cache-Control', 'private, no-cache, no-store, must-revalidate');
 
     if (req.method === 'OPTIONS') {
         if (typeof res.status === 'function') return res.status(200).end();
@@ -252,37 +330,69 @@ module.exports = async (req, res) => {
         return res.end();
     }
 
-    if (req.method !== 'POST') {
+    if (req.method !== 'GET' && req.method !== 'POST') {
         return sendJson(res, 405, { success: false, message: 'Método no permitido' });
     }
 
     try {
-        // 1. Autenticación estricta mediante token HMAC-SHA256
-        const token = extractToken(req);
-        if (!token) {
-            return sendJson(res, 401, { success: false, message: 'Token de autenticación requerido.' });
-        }
-
-        const authResult = verifyAuthToken(token);
-        if (!authResult.valid || !authResult.payload) {
-            return sendJson(res, 401, { success: false, message: authResult.error || 'Token inválido o expirado.' });
-        }
-
-        const tokenRole = String(authResult.payload.role || '').trim().toLowerCase();
-        const tokenContractorUpper = String(authResult.payload.contractor || '').trim().toUpperCase();
-        const tokenUser = String(authResult.payload.user || '').trim();
-
         const localCfg = readLocalConfig();
-        const enabledList = getEnabledContractors(localCfg);
-
-        if (tokenRole !== 'contractor' || !tokenContractorUpper || !enabledList.includes(tokenContractorUpper)) {
-            return sendJson(res, 403, {
-                success: false,
-                message: 'No autorizado. Tu contratista no está habilitado para registrar supervisión.'
-            });
+        const auth = authenticateContractorRequest(req, localCfg);
+        if (!auth.ok) {
+            return sendJson(res, auth.status, { success: false, message: auth.message });
         }
 
-        // 2. Parsear y sanitizar body
+        const { tokenRole, tokenContractorUpper, tokenUser, isEnabledContractor } = auth;
+
+        // 1A. Lectura en vivo desde GAS (GET /api/update-contractor-status)
+        if (req.method === 'GET') {
+            if (tokenRole !== 'admin' && !isEnabledContractor) {
+                return sendJson(res, 403, {
+                    success: false,
+                    message: 'No autorizado para consultar estados de supervisión de contratistas.'
+                });
+            }
+
+            const webhookUrl = resolveWebhookUrl('', localCfg);
+            if (!webhookUrl || !webhookUrl.startsWith('http')) {
+                return sendJson(res, 200, { success: true, liveSupported: false, rows: [] });
+            }
+
+            const sep = webhookUrl.includes('?') ? '&' : '?';
+            const liveUrl = `${webhookUrl}${sep}action=get_contractor_logs`;
+
+            try {
+                const gasResp = await fetch(liveUrl, {
+                    method: 'GET',
+                    redirect: 'follow'
+                });
+                if (!gasResp || !gasResp.ok) {
+                    return sendJson(res, 200, { success: true, liveSupported: false, rows: [] });
+                }
+
+                const data = await parseGasJsonResponse(gasResp);
+                if (data && data.success && Array.isArray(data.rows)) {
+                    const filteredRows = tokenRole === 'contractor'
+                        ? data.rows.filter((r) => {
+                            if (!r || typeof r !== 'object') return false;
+                            const rowEmp = String(r.Empresa || r.empresa || r.Contratista || r.contratista || '').trim().toUpperCase();
+                            return rowEmp === tokenContractorUpper;
+                        })
+                        : data.rows;
+
+                    return sendJson(res, 200, {
+                        success: true,
+                        liveSupported: true,
+                        rows: filteredRows
+                    });
+                }
+
+                return sendJson(res, 200, { success: true, liveSupported: false, rows: [] });
+            } catch (_) {
+                return sendJson(res, 200, { success: true, liveSupported: false, rows: [] });
+            }
+        }
+
+        // 2. Parsear y sanitizar body para POST
         let body = req.body;
         if (typeof body === 'string') {
             try {
@@ -293,6 +403,96 @@ module.exports = async (req, res) => {
         }
         const parsedBody = (body && typeof body === 'object') ? body : {};
         const webhookUrl = resolveWebhookUrl(parsedBody.scriptUrl, localCfg);
+        const isDeleteAction = String(parsedBody.action || '').trim().toLowerCase() === 'delete';
+
+        // 2A. Ruta de eliminación (POST con action === 'delete')
+        if (isDeleteAction) {
+            if (tokenRole !== 'admin' && !isEnabledContractor) {
+                return sendJson(res, 403, {
+                    success: false,
+                    message: 'No autorizado para eliminar registros de supervisión.'
+                });
+            }
+
+            const rawTicketsInput = Array.isArray(parsedBody.tickets)
+                ? parsedBody.tickets
+                : (parsedBody.ticket !== undefined && parsedBody.ticket !== null ? [parsedBody.ticket] : []);
+            const seenTicketUpper = new Set();
+            const tickets = [];
+            for (const rawT of rawTicketsInput) {
+                const cleanT = sanitize(rawT);
+                if (!cleanT) continue;
+                const upperT = cleanT.toUpperCase();
+                if (!seenTicketUpper.has(upperT)) {
+                    seenTicketUpper.add(upperT);
+                    tickets.push(cleanT);
+                }
+            }
+
+            if (tickets.length === 0) {
+                return sendJson(res, 400, {
+                    success: false,
+                    message: 'Debes especificar al menos un ticket válido para eliminar.'
+                });
+            }
+
+            const cleanEmpresaOptional = sanitize(parsedBody.empresa || parsedBody.contratista).toUpperCase();
+            const targetEmpresa = tokenRole === 'contractor' ? tokenContractorUpper : cleanEmpresaOptional;
+
+            let syncedToSheets = false;
+            let syncMsg = '';
+            let gasData = null;
+
+            if (webhookUrl && webhookUrl.startsWith('http')) {
+                try {
+                    const gasResp = await fetch(webhookUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            action: 'delete_contractor_status',
+                            tickets,
+                            empresa: targetEmpresa
+                        }),
+                        redirect: 'follow'
+                    });
+
+                    if (gasResp && gasResp.ok) {
+                        gasData = await parseGasJsonResponse(gasResp);
+                        if (!gasData || gasData.success !== false) {
+                            syncedToSheets = true;
+                            syncMsg = (gasData && gasData.message)
+                                ? gasData.message
+                                : `${tickets.length} registro(s) eliminado(s) en Google Sheets.`;
+                        } else {
+                            syncMsg = gasData.message || 'Google Sheets rechazó la eliminación.';
+                        }
+                    } else {
+                        syncMsg = 'No se pudo conectar con Google Sheets para eliminar.';
+                    }
+                } catch (err) {
+                    console.error('Error eliminando estado de contratista en Google Apps Script:', err);
+                    syncMsg = 'No se pudo conectar con Google Sheets para eliminar.';
+                }
+            }
+
+            deleteFromLocalBackup(tickets, targetEmpresa);
+
+            return sendJson(res, 200, {
+                success: true,
+                syncedToSheets,
+                deletedTickets: tickets,
+                deleted: gasData?.deleted ?? tickets.length,
+                message: syncMsg || `${tickets.length} registro(s) eliminado(s) exitosamente.`
+            });
+        }
+
+        // Regla estricta para upsert / close (solo rol contractor habilitado)
+        if (!isEnabledContractor) {
+            return sendJson(res, 403, {
+                success: false,
+                message: 'No autorizado. Tu contratista no está habilitado para registrar supervisión.'
+            });
+        }
 
         // 2b. Ruta batch cuando body.entries es un arreglo
         if (Array.isArray(parsedBody.entries)) {
@@ -391,6 +591,11 @@ module.exports = async (req, res) => {
                 success: false,
                 message: validation.message
             });
+        }
+
+        if (isCloseOms) {
+            entry.closeOms = true;
+            entry.closedOms = true;
         }
 
         let syncedToSheets = false;

@@ -477,7 +477,35 @@ function updateUserBadge() {
 }
 
 // Carga de Datos optimizada con Caché TTL y Descarga en Paralelo
+let _reloadCacheClearedOnce = false;
+
+function isPageReloadNavigation() {
+    try {
+        if (typeof performance !== 'undefined' && typeof performance.getEntriesByType === 'function') {
+            const navEntries = performance.getEntriesByType('navigation');
+            if (Array.isArray(navEntries) && navEntries.length > 0 && navEntries[0] && navEntries[0].type === 'reload') {
+                return true;
+            }
+        }
+    } catch (_) {}
+    return false;
+}
+
+function _resetReloadCacheFlagForTests() {
+    _reloadCacheClearedOnce = false;
+}
+
 async function loadData() {
+    if (!_reloadCacheClearedOnce && isPageReloadNavigation()) {
+        _reloadCacheClearedOnce = true;
+        const reloadStorage = (typeof sessionStorage !== 'undefined') ? sessionStorage : (typeof window !== 'undefined' ? window.sessionStorage : null);
+        if (reloadStorage) {
+            try {
+                reloadStorage.removeItem('oms_contractor_supervisor_csv');
+                reloadStorage.removeItem('oms_supervisor_csv');
+            } catch (_) {}
+        }
+    }
     if (typeof setAppDataLoadState === 'function') setAppDataLoadState('loading');
     const userRole = (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('oms_user_role') : null) || 'contractor';
     const isAdmin = userRole === 'admin';
@@ -553,6 +581,9 @@ async function loadData() {
                 if (window.ContractorMapBulkManager && typeof window.ContractorMapBulkManager.syncContractorMapToolbarVisibility === 'function') {
                     window.ContractorMapBulkManager.syncContractorMapToolbarVisibility();
                 }
+            }
+            if (CONTRACTOR_SUPERVISION_ACTIVE && !isAdmin && typeof ContractorSupervisionService !== 'undefined' && typeof ContractorSupervisionService.loadContractorOperaLogTurns === 'function') {
+                ContractorSupervisionService.loadContractorOperaLogTurns(false).catch(() => {});
             }
             GOOGLE_SHEET_CREACION_ODM_URL = (isAdmin && cfg.sheets_url_creacion_odm) ? cfg.sheets_url_creacion_odm : "";
             if (typeof window !== 'undefined') window.GOOGLE_SHEET_CREACION_ODM_URL = GOOGLE_SHEET_CREACION_ODM_URL;
@@ -823,52 +854,66 @@ async function loadData() {
         })();
 
         const contractorSupervisorPromise = (async () => {
-            if (CONTRACTOR_SUPERVISION_ACTIVE && GOOGLE_SHEET_CONTRACTOR_SUPERVISOR_URL) {
-                let cSupCsv = getSessionCache('oms_contractor_supervisor_csv', OMS_CACHE_TTL_MS);
-                if (!cSupCsv) {
-                    let cSupUrl = GOOGLE_SHEET_CONTRACTOR_SUPERVISOR_URL;
-                    if (cSupUrl.includes('docs.google.com/spreadsheets') && !cSupUrl.includes('gviz/tq') && !cSupUrl.includes('/pub')) {
-                        const match = cSupUrl.match(/\/d\/([a-zA-Z0-9-_]+)/);
-                        if (match) {
-                            cSupUrl = `https://docs.google.com/spreadsheets/d/${match[1]}/gviz/tq?tqx=out:csv&sheet=SEGUIMIENTO_CONTRATISTA`;
-                        }
-                    }
-                    if (cSupUrl.includes('docs.google.com')) {
-                        cSupUrl += (cSupUrl.includes('?') ? '&' : '?') + '_nocache=' + Date.now();
-                    }
-
+            if (CONTRACTOR_SUPERVISION_ACTIVE) {
+                if (typeof ContractorSupervisionService !== 'undefined' && typeof ContractorSupervisionService.loadContractorLogsLive === 'function') {
                     try {
-                        const resp = await fetchWithTimeout(cSupUrl, {}, 12000);
-                        if (resp && resp.ok) {
-                            cSupCsv = await resp.text();
-                            setSessionCache('oms_contractor_supervisor_csv', cSupCsv);
+                        const liveRes = await ContractorSupervisionService.loadContractorLogsLive();
+                        if (liveRes && liveRes.ok && liveRes.liveSupported) {
+                            console.log(`👷 [Supervisión Contratista] ${typeof contractorRecordsMap !== 'undefined' ? contractorRecordsMap.size : liveRes.rows.length} tickets con reporte contratista cargados en vivo.`);
+                            return;
                         }
                     } catch (e) {
-                        console.warn("⚠️ fetchWithTimeout falló para SEGUIMIENTO_CONTRATISTA:", e);
+                        console.warn("⚠️ Falló carga en vivo de SEGUIMIENTO_CONTRATISTA, usando respaldo CSV:", e);
                     }
                 }
 
-                if (cSupCsv) {
-                    await new Promise((resolve) => {
-                        Papa.parse(cSupCsv, {
-                            header: true,
-                            skipEmptyLines: true,
-                            complete: function(results) {
-                                if (typeof ContractorSupervisionService !== 'undefined' && typeof ContractorSupervisionService.buildContractorMapFromRows === 'function') {
-                                    ContractorSupervisionService.buildContractorMapFromRows(
-                                        results.data || [],
-                                        typeof contractorRecordsMap !== 'undefined' ? contractorRecordsMap : null
-                                    );
-                                }
-                                console.log(`👷 [Supervisión Contratista] ${typeof contractorRecordsMap !== 'undefined' ? contractorRecordsMap.size : 0} tickets con reporte contratista cargados.`);
-                                resolve();
-                            },
-                            error: function(err) {
-                                console.warn("⚠️ No se pudo cargar SEGUIMIENTO_CONTRATISTA:", err);
-                                resolve();
+                if (GOOGLE_SHEET_CONTRACTOR_SUPERVISOR_URL) {
+                    let cSupCsv = getSessionCache('oms_contractor_supervisor_csv', OMS_CACHE_TTL_MS);
+                    if (!cSupCsv) {
+                        let cSupUrl = GOOGLE_SHEET_CONTRACTOR_SUPERVISOR_URL;
+                        if (cSupUrl.includes('docs.google.com/spreadsheets') && !cSupUrl.includes('gviz/tq') && !cSupUrl.includes('/pub')) {
+                            const match = cSupUrl.match(/\/d\/([a-zA-Z0-9-_]+)/);
+                            if (match) {
+                                cSupUrl = `https://docs.google.com/spreadsheets/d/${match[1]}/gviz/tq?tqx=out:csv&sheet=SEGUIMIENTO_CONTRATISTA`;
                             }
+                        }
+                        if (cSupUrl.includes('docs.google.com')) {
+                            cSupUrl += (cSupUrl.includes('?') ? '&' : '?') + '_nocache=' + Date.now();
+                        }
+
+                        try {
+                            const resp = await fetchWithTimeout(cSupUrl, {}, 12000);
+                            if (resp && resp.ok) {
+                                cSupCsv = await resp.text();
+                                setSessionCache('oms_contractor_supervisor_csv', cSupCsv);
+                            }
+                        } catch (e) {
+                            console.warn("⚠️ fetchWithTimeout falló para SEGUIMIENTO_CONTRATISTA:", e);
+                        }
+                    }
+
+                    if (cSupCsv) {
+                        await new Promise((resolve) => {
+                            Papa.parse(cSupCsv, {
+                                header: true,
+                                skipEmptyLines: true,
+                                complete: function(results) {
+                                    if (typeof ContractorSupervisionService !== 'undefined' && typeof ContractorSupervisionService.buildContractorMapFromRows === 'function') {
+                                        ContractorSupervisionService.buildContractorMapFromRows(
+                                            results.data || [],
+                                            typeof contractorRecordsMap !== 'undefined' ? contractorRecordsMap : null
+                                        );
+                                    }
+                                    console.log(`👷 [Supervisión Contratista] ${typeof contractorRecordsMap !== 'undefined' ? contractorRecordsMap.size : 0} tickets con reporte contratista cargados.`);
+                                    resolve();
+                                },
+                                error: function(err) {
+                                    console.warn("⚠️ No se pudo cargar SEGUIMIENTO_CONTRATISTA:", err);
+                                    resolve();
+                                }
+                            });
                         });
-                    });
+                    }
                 }
             } else if (typeof contractorRecordsMap !== 'undefined' && contractorRecordsMap.clear) {
                 contractorRecordsMap.clear();
@@ -1286,6 +1331,8 @@ if (typeof module !== 'undefined' && module.exports) {
         setSessionCache,
         fetchWithTimeout,
         rebuildOmsTicketIndex,
+        isPageReloadNavigation,
+        _resetReloadCacheFlagForTests,
         get omsRecordsByTicketMap() {
             return (typeof window !== 'undefined' && window.omsRecordsByTicketMap)
                 || (typeof globalThis !== 'undefined' && globalThis.omsRecordsByTicketMap)

@@ -120,7 +120,10 @@ function getLimaTodayStr() {
     }
 }
 
-module.exports = async (req, res) => {
+const CACHE_TTL_MS = 90 * 1000;
+const turnApiCache = new Map();
+
+const handler = async (req, res) => {
     res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS');
@@ -183,39 +186,57 @@ module.exports = async (req, res) => {
         const requestedContractor = role === 'contractor'
             ? tokenContractorUpper
             : (getQueryParam(req, 'contratista') || 'ALL').toUpperCase();
+        const forceParam = getQueryParam(req, 'force');
+        const forceRefresh = forceParam === '1' || forceParam.toLowerCase() === 'true';
+        const cacheKey = `${operalogGasUrl}|${fecha}|${requestedContractor}|${grupo}`;
 
-        const targetUrl = new URL(operalogGasUrl);
-        targetUrl.searchParams.set('action', 'getTurn');
-        targetUrl.searchParams.set('fecha', fecha);
-        targetUrl.searchParams.set('rol', 'ADMIN');
-        targetUrl.searchParams.set('contratista', requestedContractor);
-        targetUrl.searchParams.set('grupo', grupo);
+        let rawRows = null;
+        if (!forceRefresh) {
+            const cached = turnApiCache.get(cacheKey);
+            if (cached && (Date.now() - cached.ts) < CACHE_TTL_MS && Array.isArray(cached.rawRows)) {
+                rawRows = cached.rawRows;
+            }
+        }
 
-        // 4. Consultar OperaLog GAS
-        const gasResp = await fetch(targetUrl.toString(), {
-            method: 'GET',
-            redirect: 'follow'
-        });
+        if (!rawRows) {
+            const targetUrl = new URL(operalogGasUrl);
+            targetUrl.searchParams.set('action', 'getTurn');
+            targetUrl.searchParams.set('fecha', fecha);
+            targetUrl.searchParams.set('rol', 'ADMIN');
+            targetUrl.searchParams.set('contratista', requestedContractor);
+            targetUrl.searchParams.set('grupo', grupo);
 
-        if (!gasResp || !gasResp.ok) {
-            return sendJson(res, 502, {
-                ok: false,
-                rows: [],
-                message: 'Error consultando OperaLog GAS.'
+            // 4. Consultar OperaLog GAS
+            const gasResp = await fetch(targetUrl.toString(), {
+                method: 'GET',
+                redirect: 'follow'
+            });
+
+            if (!gasResp || !gasResp.ok) {
+                return sendJson(res, 502, {
+                    ok: false,
+                    rows: [],
+                    message: 'Error consultando OperaLog GAS.'
+                });
+            }
+
+            let data = {};
+            if (typeof gasResp.json === 'function') {
+                data = await gasResp.json();
+            } else if (typeof gasResp.text === 'function') {
+                const rawText = await gasResp.text();
+                data = rawText ? JSON.parse(rawText) : {};
+            }
+
+            rawRows = Array.isArray(data && data.rows)
+                ? data.rows
+                : (Array.isArray(data && data.data) ? data.data : []);
+
+            turnApiCache.set(cacheKey, {
+                ts: Date.now(),
+                rawRows
             });
         }
-
-        let data = {};
-        if (typeof gasResp.json === 'function') {
-            data = await gasResp.json();
-        } else if (typeof gasResp.text === 'function') {
-            const rawText = await gasResp.text();
-            data = rawText ? JSON.parse(rawText) : {};
-        }
-
-        const rawRows = Array.isArray(data && data.rows)
-            ? data.rows
-            : (Array.isArray(data && data.data) ? data.data : []);
 
         // 5. Filtro crítico server-side para contratistas (evita fuga de datos de otros contratistas)
         const filteredRows = role === 'contractor'
@@ -232,3 +253,6 @@ module.exports = async (req, res) => {
         return sendJson(res, 500, { ok: false, rows: [], message: 'Error interno consultando OperaLog: ' + error.message });
     }
 };
+
+handler._clearOperaLogTurnsCache = () => turnApiCache.clear();
+module.exports = handler;

@@ -146,16 +146,36 @@
 
             if (typeof L !== 'undefined' && loc.lat && loc.lon) {
                 const popupTopPad = (typeof window !== 'undefined' && window.innerWidth <= 768) ? 132 : 196;
-                const marker = L.marker([loc.lat, loc.lon], { icon: customIcon }).bindPopup(popupHtml, {
+                const marker = L.marker([loc.lat, loc.lon], { icon: customIcon, keyboard: false }).bindPopup(popupHtml, {
                     autoPanPaddingTopLeft: L.point(16, popupTopPad),
                     autoPanPaddingBottomRight: L.point(16, 84),
                     maxWidth: 310
                 });
+                const hadDefaultPopupClick = Boolean(typeof marker.off === 'function' && marker._openPopup);
+                if (hadDefaultPopupClick) {
+                    marker.off('click', marker._openPopup);
+                }
 
-                marker.on('click', () => {
-                    if (typeof window !== 'undefined' && window.ContractorMapBulkManager && window.ContractorMapBulkManager.isBulkSelectMode()) {
-                        window.ContractorMapBulkManager.toggleTicketSelection(loc.ticket);
-                        marker.closePopup();
+                marker.on('click', (e) => {
+                    const bulkMgr = (typeof window !== 'undefined' && window.ContractorMapBulkManager)
+                        ? window.ContractorMapBulkManager
+                        : (typeof root !== 'undefined' && root && root.ContractorMapBulkManager ? root.ContractorMapBulkManager : null);
+                    const isBulk = Boolean(bulkMgr && typeof bulkMgr.isBulkSelectMode === 'function' && bulkMgr.isBulkSelectMode());
+                    if (isBulk) {
+                        if (typeof bulkMgr.toggleTicketSelection === 'function') {
+                            bulkMgr.toggleTicketSelection(loc.ticket);
+                        }
+                        if (typeof marker.isPopupOpen === 'function') {
+                            if (marker.isPopupOpen() && typeof marker.closePopup === 'function') {
+                                marker.closePopup();
+                            }
+                        } else if (!hadDefaultPopupClick && typeof marker.closePopup === 'function') {
+                            marker.closePopup();
+                        }
+                        return;
+                    }
+                    if (typeof marker.openPopup === 'function') {
+                        marker.openPopup(e && e.latlng ? e.latlng : undefined);
                     }
                 });
                 marker.on('popupopen', () => {
@@ -344,6 +364,21 @@
             if (typeof window.ContractorMapBulkManager.refreshContractorLegendCounts === 'function') {
                 window.ContractorMapBulkManager.refreshContractorLegendCounts();
             }
+        }
+
+        if (typeof window !== 'undefined') {
+            window.visibleMapLocations = visibleLocations;
+        }
+        if (root) {
+            root.visibleMapLocations = visibleLocations;
+        }
+        const mapMgr = (typeof window !== 'undefined' && window.MapManager)
+            ? window.MapManager
+            : (root && root.MapManager ? root.MapManager : null);
+        if (mapMgr && typeof mapMgr.updateCurrentDistrictHud === 'function') {
+            mapMgr.updateCurrentDistrictHud(visibleLocations);
+        } else if (typeof updateCurrentDistrictHud === 'function') {
+            updateCurrentDistrictHud(visibleLocations);
         }
     }
 

@@ -384,7 +384,474 @@ test('9. closeOmsContractorLog sends closeOms: true and horaInicio to /api/updat
         assert.equal(capturedBody.horaInicio, '03/12/2026 13:00:00');
         assert.equal(capturedBody.ticket, 'TK-CLOSE-1');
         assert.equal(svc.getContractorStatusLabelForMap('TK-CLOSE-1'), 'C. CAMPO');
+        assert.equal(svc.isTicketClosedForContractor('TK-CLOSE-1'), true);
     } finally {
         globalThis.fetch = prevFetch;
+    }
+});
+
+test('10. Option 4A closure lock: saving C. CAMPO / EJECUTADO stays editable until closeOmsContractorLog or Cerrado_OMS', async () => {
+    setupGlobals({ role: 'contractor', contractor: 'ALFACO', active: true });
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = async (url, opts) => {
+        const body = JSON.parse(opts.body);
+        return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+                success: true,
+                entry: Object.assign({ fecha: '2026-12-04 10:00:00', empresa: 'ALFACO' }, body)
+            })
+        };
+    };
+
+    try {
+        await svc.saveContractorLog({
+            ticket: 'TK-4A-1',
+            estado: 'EJECUTADO',
+            tecnico: 'JUAN PEREZ',
+            codigo: 'FUS-10',
+            horaRestauracion: '2026-12-04 09:50',
+            descargo: 'Fusible cambiado'
+        });
+
+        assert.equal(svc.isTicketClosedForContractor('TK-4A-1'), false, 'saveContractorLog must NOT lock ticket even with all 4 fields');
+
+        await svc.closeOmsContractorLog({
+            ticket: 'TK-4A-1',
+            estado: 'EJECUTADO',
+            tecnico: 'JUAN PEREZ',
+            codigo: 'FUS-10',
+            horaRestauracion: '2026-12-04 09:50',
+            descargo: 'Fusible cambiado'
+        });
+
+        assert.equal(svc.isTicketClosedForContractor('TK-4A-1'), true, 'closeOmsContractorLog MUST lock ticket with closedOms: true');
+
+        // CSV / Rows parsing for Cerrado_OMS
+        const mapRef = globalThis.contractorRecordsMap;
+        svc.buildContractorMapFromRows([
+            {
+                Ticket: 'TK-ROW-OPEN',
+                Estado: 'C. CAMPO',
+                Tecnico: 'ANA DIAZ',
+                Codigo: 'C1',
+                Hora_Restauracion: '10:00',
+                Descargo: 'En campo pero sin cerrar OMS',
+                Cerrado_OMS: 'NO'
+            },
+            {
+                Ticket: 'TK-ROW-CLOSED',
+                Estado: 'C. CAMPO',
+                Tecnico: 'ANA DIAZ',
+                Codigo: 'C1',
+                Hora_Restauracion: '10:00',
+                Descargo: 'Cerrado definitivo',
+                Cerrado_OMS: 'Sí'
+            }
+        ], mapRef);
+
+        assert.equal(svc.isTicketClosedForContractor('TK-ROW-OPEN'), false);
+        assert.equal(svc.isTicketClosedForContractor('TK-ROW-CLOSED'), true);
+    } finally {
+        globalThis.fetch = prevFetch;
+    }
+});
+
+test('11. Historial_JSON supports GAS {f, est, tec, cod} and legacy {f, e, t, c} and deduplicates trailing snapshot', () => {
+    setupGlobals({ role: 'admin', active: true });
+    const targetMap = new Map();
+    const historial = JSON.stringify([
+        {
+            f: '2026-12-04 08:00:00',
+            est: 'EN CAMINO',
+            tec: 'pedro soto',
+            cod: 'C-01',
+            hr: '',
+            d: 'En ruta',
+            u: 'ALFACO'
+        },
+        {
+            f: '2026-12-04 09:30:00',
+            est: 'EJECUTADO',
+            tec: 'PEDRO SOTO',
+            cod: 'C-99',
+            hr: '09:20',
+            d: 'Reparado empalme',
+            u: 'ALFACO'
+        }
+    ]);
+
+    svc.buildContractorMapFromRows([
+        {
+            Fecha_Actualizacion: '2026-12-04 09:30:00',
+            Ticket: 'TK-HIST-DEDUP',
+            Empresa: 'ALFACO',
+            Estado: 'EJECUTADO',
+            Tecnico: 'PEDRO SOTO',
+            Codigo: 'C-99',
+            Hora_Restauracion: '09:20',
+            Descargo: 'Reparado empalme',
+            Historial_JSON: historial
+        }
+    ], targetMap);
+
+    const rec = targetMap.get('tk-hist-dedup');
+    assert.ok(rec);
+    assert.equal(rec.history.length, 2, 'Duplicate trailing snapshot in Historial_JSON must be dropped');
+    assert.equal(rec.history[0].estado, 'EJECUTADO');
+    assert.equal(rec.history[1].estado, 'EN CAMINO');
+    assert.equal(rec.history[1].tecnico, 'PEDRO SOTO');
+    assert.equal(rec.history[1].codigo, 'C-01');
+});
+
+test('12. Live read, tombstone optimistic cache, 15s grace window, and deleteContractorLog', async () => {
+    setupGlobals({ role: 'contractor', contractor: 'ALFACO', active: true, enabled: ['ALFACO'] });
+    assert.equal(svc.canDeleteContractorSupervision(), true);
+
+    setupGlobals({ role: 'admin', contractor: '*', active: true, enabled: ['ALFACO'] });
+    assert.equal(svc.canDeleteContractorSupervision(), true);
+
+    setupGlobals({ role: 'contractor', contractor: 'NO_HAB', active: true, enabled: ['ALFACO'] });
+    assert.equal(svc.canDeleteContractorSupervision(), false);
+
+    // Back to authorized contractor
+    setupGlobals({ role: 'contractor', contractor: 'ALFACO', active: true, enabled: ['ALFACO'] });
+    globalThis.sessionStorage.setItem('oms_contractor_supervisor_csv', 'Ticket,Tecnico\nTK-DEL-1,FEDERICO');
+    svc.addContractorLogOptimistic({
+        ticket: 'TK-DEL-1',
+        estado: 'EN CAMINO',
+        tecnico: 'FEDERICO'
+    });
+    assert.ok(svc.getContractorDataForTicket('TK-DEL-1'));
+
+    const prevFetch = globalThis.fetch;
+    let deleteBody = null;
+    globalThis.fetch = async (url, opts) => {
+        if (opts && opts.method === 'POST') {
+            deleteBody = JSON.parse(opts.body);
+            return {
+                ok: true,
+                status: 200,
+                json: async () => ({ success: true, message: 'Eliminado OK' })
+            };
+        }
+        return { ok: false, status: 500, json: async () => ({}) };
+    };
+
+    try {
+        const delRes = await svc.deleteContractorLog('TK-DEL-1');
+        assert.equal(delRes.success, true);
+        assert.deepEqual(delRes.deletedTickets, ['TK-DEL-1']);
+        assert.deepEqual(deleteBody, { action: 'delete', tickets: ['TK-DEL-1'] });
+        assert.equal(svc.getContractorDataForTicket('TK-DEL-1'), null);
+        assert.equal(globalThis.sessionStorage.getItem('oms_contractor_supervisor_csv'), null);
+
+        // Stale 5-min CSV still has FEDERICO -> tombstone must keep it deleted!
+        svc.buildContractorMapFromRows([
+            { Ticket: 'TK-DEL-1', Estado: 'EN CAMINO', Tecnico: 'FEDERICO' },
+            { Ticket: 'TK-KEEP-1', Estado: 'PENDIENTE', Tecnico: 'MARIO' }
+        ], globalThis.contractorRecordsMap);
+
+        assert.equal(svc.getContractorDataForTicket('TK-DEL-1'), null, 'Tombstone must suppress stale CSV row');
+        assert.equal(svc.getContractorDataForTicket('TK-KEEP-1').latest.tecnico, 'MARIO');
+
+        // Live API 15s grace window vs >15s deleted in Google Sheets
+        const now = Date.now();
+        globalThis.sessionStorage.setItem('oms_contractor_optimistic_v1', JSON.stringify({
+            'tk-inflight': {
+                ts: now - 3000,
+                entry: { ticket: 'TK-INFLIGHT', estado: 'EN EJECUCION', tecnico: 'RECIENTE', fecha: '2026-12-04 12:00:00' }
+            },
+            'tk-stale-deleted': {
+                ts: now - 25000,
+                entry: { ticket: 'TK-STALE-DELETED', estado: 'EN CAMINO', tecnico: 'BORRADO_EN_SHEETS', fecha: '2026-12-04 11:00:00' }
+            }
+        }));
+
+        globalThis.fetch = async (url, opts) => {
+            assert.equal(url, '/api/update-contractor-status');
+            assert.equal(opts.method, 'GET');
+            return {
+                ok: true,
+                status: 200,
+                json: async () => ({
+                    success: true,
+                    liveSupported: true,
+                    rows: [
+                        { Ticket: 'TK-LIVE-1', Estado: 'PENDIENTE', Tecnico: 'JUAN LIVE' }
+                    ]
+                })
+            };
+        };
+
+        const liveRes = await svc.loadContractorLogsLive();
+        assert.equal(liveRes.ok, true);
+        assert.equal(liveRes.liveSupported, true);
+        assert.ok(svc.getContractorDataForTicket('TK-LIVE-1'), 'Live row loaded');
+        assert.ok(svc.getContractorDataForTicket('TK-INFLIGHT'), 'In-flight <=15s optimistic entry preserved');
+        assert.equal(svc.getContractorDataForTicket('TK-STALE-DELETED'), null, '>15s optimistic entry missing from live GAS must NOT resurrect');
+
+        const remainingOpt = JSON.parse(globalThis.sessionStorage.getItem('oms_contractor_optimistic_v1') || '{}');
+        assert.equal(remainingOpt['tk-stale-deleted'], undefined, 'Stale deleted entry removed from optimistic storage');
+    } finally {
+        globalThis.fetch = prevFetch;
+    }
+});
+
+test('13. Route order persistence (ordenRuta & saveContractorRouteOrder) and technician phone cleanup on JC change', async () => {
+    setupGlobals({ role: 'contractor', contractor: 'ALFACO', active: true, enabled: ['ALFACO'] });
+
+    // Parse Orden_Ruta from rows
+    svc.buildContractorMapFromRows([
+        {
+            Ticket: 'TK-RUTA-1',
+            Estado: 'EN CAMINO',
+            Tecnico: 'CARLOS PEREZ',
+            Telefono_Tecnico: '999 888 777',
+            Info_Tecnico: 'REPARACIONES · BT',
+            Orden_Ruta: '3'
+        }
+    ], globalThis.contractorRecordsMap);
+
+    assert.equal(svc.getContractorDataForTicket('TK-RUTA-1').latest.ordenRuta, 3);
+
+    // Updating status without ordenRuta preserves existing ordenRuta = 3;
+    // changing tecnico without phone clears old tecnicoTelefono & tecnicoInfo!
+    svc.addContractorLogOptimistic({
+        ticket: 'TK-RUTA-1',
+        estado: 'EN EJECUCION',
+        tecnico: 'NUEVO MANUAL'
+    });
+    const afterChange = svc.getContractorDataForTicket('TK-RUTA-1').latest;
+    assert.equal(afterChange.ordenRuta, 3, 'Should preserve existing ordenRuta when undefined');
+    assert.equal(afterChange.tecnicoTelefono, '', 'Should clear old phone when JC changed');
+    assert.equal(afterChange.tecnicoInfo, '', 'Should clear old info when JC changed');
+
+    // Clearing ordenRuta with '' sets null
+    svc.addContractorLogOptimistic({
+        ticket: 'TK-RUTA-1',
+        estado: 'EN EJECUCION',
+        tecnico: 'NUEVO MANUAL',
+        ordenRuta: ''
+    });
+    assert.equal(svc.getContractorDataForTicket('TK-RUTA-1').latest.ordenRuta, null);
+
+    // saveContractorRouteOrder batch save
+    const prevFetch = globalThis.fetch;
+    let capturedBatch = null;
+    globalThis.fetch = async (url, opts) => {
+        capturedBatch = JSON.parse(opts.body);
+        return {
+            ok: true,
+            status: 200,
+            json: async () => ({ success: true, syncedToSheets: true, count: 2 })
+        };
+    };
+
+    try {
+        const res = await svc.saveContractorRouteOrder([
+            { ticket: 'TK-RUTA-1', ordenRuta: 1 },
+            { ticket: 'TK-RUTA-NEW', ordenRuta: 2 }
+        ]);
+        assert.equal(res.success, true);
+        assert.equal(capturedBatch.entries.length, 2);
+        assert.equal(capturedBatch.entries[0].ticket, 'TK-RUTA-1');
+        assert.equal(capturedBatch.entries[0].estado, 'EN EJECUCION');
+        assert.equal(capturedBatch.entries[0].ordenRuta, 1);
+        assert.equal(capturedBatch.entries[1].ticket, 'TK-RUTA-NEW');
+        assert.equal(capturedBatch.entries[1].estado, 'PENDIENTE');
+        assert.equal(capturedBatch.entries[1].ordenRuta, 2);
+        assert.equal(svc.getContractorDataForTicket('TK-RUTA-1').latest.ordenRuta, 1);
+        assert.equal(svc.getContractorDataForTicket('TK-RUTA-NEW').latest.ordenRuta, 2);
+    } finally {
+        globalThis.fetch = prevFetch;
+    }
+});
+
+test('14. OperaLog sessionStorage cache, force=1 refresh, loading UI, resolveJcTurnSmart, and modal delete button', async () => {
+    setupGlobals({ role: 'contractor', contractor: 'ALFACO', active: true, enabled: ['ALFACO'] });
+    if (typeof svc._resetContractorServiceStateForTests === 'function') {
+        svc._resetContractorServiceStateForTests();
+    }
+
+    const sampleTurns = [
+        { nombres: 'JUAN CARLOS PEREZ GOMEZ', frente: 'REPARACIONES', skill: 'BT', celular: '987654321', contratista: 'ALFACO' },
+        { nombres: 'CARLOS PEREZ SOTO', frente: 'TEKO', skill: 'MT/BT', celular: '912345678', contratista: 'ALFACO' },
+        { nombres: 'MIGUEL ÁNGEL NÚÑEZ', frente: 'ADMINISTRATIVO', skill: 'OFICINA', celular: '900111222', contratista: 'ALFACO' }
+    ];
+
+    // Smart JC resolution: accents, tokens, startsWith + shortest name
+    const exactAccented = svc.resolveJcTurnSmart('miguel angel nunez', sampleTurns);
+    assert.ok(exactAccented);
+    assert.equal(exactAccented.nombres, 'MIGUEL ÁNGEL NÚÑEZ');
+    assert.equal(exactAccented.tecnicoInfo, 'ADMINISTRATIVO · OFICINA');
+
+    const tokenMatch = svc.resolveJcTurnSmart('carlos perez', sampleTurns);
+    assert.ok(tokenMatch);
+    assert.equal(tokenMatch.nombres, 'CARLOS PEREZ SOTO', 'Should prefer startsWith("CARLOS PEREZ") and shorter name');
+
+    const nonConsecutiveTokens = svc.resolveJcTurnSmart('juan gomez', sampleTurns);
+    assert.ok(nonConsecutiveTokens);
+    assert.equal(nonConsecutiveTokens.nombres, 'JUAN CARLOS PEREZ GOMEZ');
+
+    assert.equal(svc.resolveJcTurnSmart('NOMBRE INEXISTENTE', sampleTurns), null);
+
+    // OperaLog sessionStorage caching & force=1 + loading state
+    const prevFetch = globalThis.fetch;
+    const prevDocument = globalThis.document;
+    const prevConfirm = globalThis.confirm;
+    let fetchCalls = [];
+    let resolveInFlight;
+
+    // Minimal DOM mock for modal + JC dropdown + delete button
+    const elements = {};
+    const makeEl = (id, tag = 'div') => {
+        const listeners = {};
+        const el = {
+            id,
+            tagName: tag.toUpperCase(),
+            value: '',
+            textContent: '',
+            innerHTML: '',
+            hidden: false,
+            disabled: false,
+            style: { display: '' },
+            attributes: {},
+            classList: { toggle: () => {}, add: () => {}, remove: () => {} },
+            setAttribute(k, v) { this.attributes[k] = v; },
+            removeAttribute(k) { delete this.attributes[k]; },
+            addEventListener(type, fn) {
+                listeners[type] = listeners[type] || [];
+                listeners[type].push(fn);
+            },
+            dispatchEvent(evt) {
+                const list = listeners[evt.type] || [];
+                list.forEach(fn => fn(evt));
+            },
+            click() {
+                this.dispatchEvent({ type: 'click', target: this, preventDefault() {} });
+            },
+            focus() {
+                if (globalThis.document) {
+                    globalThis.document.activeElement = this;
+                }
+                this.dispatchEvent({ type: 'focus', target: this });
+            },
+            contains(target) { return target === this; },
+            querySelectorAll() { return []; }
+        };
+        elements[id] = el;
+        return el;
+    };
+
+    const overlay = makeEl('contractorSupModalOverlay');
+    overlay.style.display = 'none';
+    makeEl('contractorSupModalTicketNum');
+    makeEl('contractorSupPillTicket');
+    makeEl('contractorSupPillOdm');
+    makeEl('contractorSupPillSed');
+    makeEl('contractorSupPillSuministro');
+    makeEl('contractorSupPillIntervalo');
+    makeEl('contractorSupPillHoraInicio');
+    makeEl('contractorSupInputEstado', 'input');
+    const inTecnico = makeEl('contractorSupInputTecnico', 'input');
+    makeEl('contractorSupInputCodigo', 'input');
+    makeEl('contractorSupInputHoraRest', 'input');
+    makeEl('contractorSupInputDescargo', 'textarea');
+    makeEl('contractorSupFeedback');
+    const ddJc = makeEl('contractorSupJcDropdown');
+    ddJc.hidden = true;
+    makeEl('btnRefreshContractorOperaLogJc', 'button');
+    makeEl('btnSaveContractorSupLog', 'button');
+    makeEl('btnCloseOmsContractor', 'button');
+    const btnDelete = makeEl('btnDeleteContractorSupLog', 'button');
+    makeEl('btnCloseContractorSupModal', 'button');
+    makeEl('btnCancelContractorSupModal', 'button');
+    makeEl('contractorSupForm', 'form');
+    makeEl('contractorSupEstadoChips');
+
+    globalThis.document = {
+        readyState: 'complete',
+        activeElement: null,
+        getElementById: (id) => elements[id] || null,
+        querySelectorAll: () => [],
+        addEventListener: () => {}
+    };
+
+    globalThis.fetch = (url, opts) => {
+        fetchCalls.push({ url, method: (opts && opts.method) || 'GET' });
+        if (url.startsWith('/api/operalog-turns')) {
+            return new Promise((resolve) => {
+                resolveInFlight = () => resolve({
+                    ok: true,
+                    status: 200,
+                    json: async () => ({ ok: true, rows: sampleTurns, contratista: 'ALFACO' })
+                });
+            });
+        }
+        return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({ success: true, message: 'OK' })
+        });
+    };
+
+    try {
+        svc.initContractorSupModalEvents();
+
+        // Open modal for untracked ticket -> btnDelete must be hidden
+        svc.openContractorSupModal('TK-MODAL-1');
+        assert.equal(btnDelete.style.display, 'none', 'Delete button hidden when ticket has no log');
+        assert.equal(svc.isOperaLogLoading(), true, 'OperaLog request should be in flight');
+
+        // Focus technician input while in-flight -> shows loading message instead of Sin coincidencias
+        inTecnico.focus();
+        assert.equal(ddJc.hidden, false);
+        assert.ok(ddJc.innerHTML.includes('Cargando cuadrillas en turno de OperaLog'), 'Should show loading message while in-flight');
+
+        // Resolve OperaLog request -> dropdown automatically re-renders with candidates!
+        resolveInFlight();
+        await new Promise((r) => setTimeout(r, 15));
+        assert.equal(svc.isOperaLogLoading(), false);
+        assert.ok(ddJc.innerHTML.includes('CARLOS PEREZ SOTO'), 'Dropdown should re-render candidates once resolved');
+
+        // Subsequent loadContractorOperaLogTurns(false) with fresh sessionStorage in a new service state should NOT hit network
+        const callsAfterFirst = fetchCalls.length;
+        await svc.loadContractorOperaLogTurns(false);
+        assert.equal(fetchCalls.length, callsAfterFirst, 'Cached turns should avoid extra network fetch');
+
+        // Force refresh hits ?servicio=BT&force=1
+        const forcePromise = svc.loadContractorOperaLogTurns(true);
+        resolveInFlight();
+        await forcePromise;
+        assert.equal(fetchCalls[fetchCalls.length - 1].url, '/api/operalog-turns?servicio=BT&force=1');
+
+        // Submit form with partial JC name -> resolveJcTurnSmart normalizes to full name
+        inTecnico.value = 'juan gomez';
+        elements['contractorSupInputEstado'].value = 'EN CAMINO';
+        elements['contractorSupForm'].dispatchEvent({ type: 'submit', preventDefault() {} });
+        await new Promise((r) => setTimeout(r, 10));
+        const saved = svc.getContractorDataForTicket('TK-MODAL-1');
+        assert.ok(saved);
+        assert.equal(saved.latest.tecnico, 'JUAN CARLOS PEREZ GOMEZ');
+        assert.equal(saved.latest.tecnicoInfo, 'REPARACIONES · BT');
+
+        // Re-open modal for existing unlocked ticket -> btnDelete is visible!
+        svc.openContractorSupModal('TK-MODAL-1');
+        assert.equal(btnDelete.style.display, '', 'Delete button visible for existing unlocked log');
+
+        // Click btnDelete -> confirms, deletes log, closes modal
+        let confirmCalled = false;
+        globalThis.confirm = () => { confirmCalled = true; return true; };
+        btnDelete.click();
+        await new Promise((r) => setTimeout(r, 10));
+        assert.equal(confirmCalled, true);
+        assert.equal(overlay.style.display, 'none');
+        assert.equal(svc.getContractorDataForTicket('TK-MODAL-1'), null);
+    } finally {
+        globalThis.fetch = prevFetch;
+        globalThis.document = prevDocument;
+        globalThis.confirm = prevConfirm;
     }
 });

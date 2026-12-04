@@ -667,3 +667,554 @@ test('12. getScopedCompanyOmsRecords enforces strict contractor isolation and ad
     });
     assert.deepEqual(adminCobra.map(r => r.ticket), ['TK-3']);
 });
+
+function createMockSelect() {
+    let html = '';
+    let currentValue = '';
+    let options = [];
+    const listeners = {};
+    return {
+        style: {},
+        get options() {
+            return options;
+        },
+        get innerHTML() {
+            return html;
+        },
+        set innerHTML(val) {
+            html = String(val || '');
+            options = [];
+            const re = /<option\s+value="([^"]*)"[^>]*>([\s\S]*?)<\/option>/gi;
+            let m;
+            while ((m = re.exec(html)) !== null) {
+                options.push({ value: m[1], textContent: m[2] });
+            }
+            if (!options.some(o => o.value === currentValue)) {
+                currentValue = options.length > 0 ? options[0].value : '';
+            }
+        },
+        get value() {
+            return currentValue;
+        },
+        set value(val) {
+            const str = String(val === null || val === undefined ? '' : val);
+            if (options.length === 0 || options.some(o => o.value === str)) {
+                currentValue = str;
+            } else {
+                currentValue = '';
+            }
+        },
+        addEventListener(type, fn) {
+            if (!listeners[type]) listeners[type] = [];
+            listeners[type].push(fn);
+        },
+        dispatch(type, ev = {}) {
+            (listeners[type] || []).forEach(fn => fn(ev));
+        }
+    };
+}
+
+function createMockElement() {
+    const listeners = {};
+    return {
+        style: {},
+        innerHTML: '',
+        textContent: '',
+        value: '',
+        dataset: {},
+        addEventListener(type, fn) {
+            if (!listeners[type]) listeners[type] = [];
+            listeners[type].push(fn);
+        },
+        dispatch(type, ev = {}) {
+            (listeners[type] || []).forEach(fn => fn(ev));
+        }
+    };
+}
+
+function setupMockContratistaDom({ role = 'contractor', assignedContractor = 'ALFACO', recordsMap = new Map(), canEdit = true, closedTickets = new Set(), chartsMgr = null } = {}) {
+    const elements = {
+        contratistaOverlay: createMockElement(),
+        inputContratistaSearch: createMockElement(),
+        selectContratistaEstado: createMockSelect(),
+        selectContratistaTecnico: createMockSelect(),
+        selectContratistaEmpresa: createMockSelect(),
+        contratistaEmpresaFilterWrap: createMockElement(),
+        contratistaWorkloadGrid: createMockElement(),
+        contratistaWorkloadSection: createMockElement(),
+        contratistaActiveChartFilterBar: createMockElement(),
+        contratistaChartsGrid: createMockElement(),
+        contrKpiTotal: createMockElement(),
+        contrKpiEnCurso: createMockElement(),
+        contrKpiEjecutados: createMockElement(),
+        contrKpiConDescargo: createMockElement(),
+        contratistaFilteredCount: createMockElement(),
+        contratistaTableBody: createMockElement(),
+        btnExportContratistaCsv: createMockElement(),
+        btnCopyContratistaWhatsapp: createMockElement(),
+        btnCopyContratistaTable: createMockElement()
+    };
+
+    const calls = {
+        saveRoute: [],
+        deleteLog: [],
+        showMapView: 0,
+        navigateTicket: []
+    };
+
+    const svc = {
+        canEditContractorSupervision: () => canEdit,
+        isTicketClosedForContractor: (tk) => closedTickets.has(String(tk || '').toUpperCase()),
+        saveContractorRouteOrder: (updates) => {
+            calls.saveRoute.push(updates);
+            return Promise.resolve(true);
+        },
+        deleteContractorLog: (tk) => {
+            calls.deleteLog.push(tk);
+            return Promise.resolve(true);
+        }
+    };
+
+    const prevWindow = global.window;
+    const prevDocument = global.document;
+    const prevSessionStorage = global.sessionStorage;
+    const prevConfirm = global.confirm;
+
+    const storageData = {
+        oms_user_role: role,
+        oms_assigned_contractor: assignedContractor
+    };
+
+    global.sessionStorage = {
+        getItem: (k) => (Object.prototype.hasOwnProperty.call(storageData, k) ? storageData[k] : null)
+    };
+    global.document = {
+        getElementById: (id) => elements[id] || null
+    };
+    global.window = {
+        contractorRecordsMap: recordsMap,
+        ContractorSupervisionService: svc,
+        ContractorChartsManager: chartsMgr,
+        showMapView: () => { calls.showMapView++; },
+        navigateToTicketOnMap: (tk) => { calls.navigateTicket.push(tk); }
+    };
+
+    const restore = () => {
+        if (prevWindow === undefined) delete global.window; else global.window = prevWindow;
+        if (prevDocument === undefined) delete global.document; else global.document = prevDocument;
+        if (prevSessionStorage === undefined) delete global.sessionStorage; else global.sessionStorage = prevSessionStorage;
+        if (prevConfirm === undefined) delete global.confirm; else global.confirm = prevConfirm;
+    };
+
+    return { elements, calls, svc, restore };
+}
+
+test('13. Category cross-filtering (CAT_EN_CURSO, CAT_ALERTA, CAT_CERRADO) and syncEstadoSelectOptions grouped options', () => {
+    assert.equal(viewMod.CAT_EN_CURSO, '__CAT_EN_CURSO__');
+    assert.equal(viewMod.CAT_ALERTA, '__CAT_ALERTA__');
+    assert.equal(viewMod.CAT_CERRADO, '__CAT_CERRADO__');
+
+    const recordsMap = buildSampleRecordsMap();
+    recordsMap.set('tk-1006', {
+        latest: {
+            fecha: '2026-12-02 12:30:00',
+            ticket: 'TK-1006',
+            empresa: 'COBRA',
+            estado: 'EN SITIO',
+            tecnico: 'MARIO DIAZ'
+        },
+        history: []
+    });
+    recordsMap.set('tk-1007', {
+        latest: {
+            fecha: '2026-12-02 12:40:00',
+            ticket: 'TK-1007',
+            empresa: 'ALFACO',
+            estado: 'DERIVADO',
+            tecnico: 'LUIS RAMOS'
+        },
+        history: []
+    });
+    recordsMap.set('tk-1008', {
+        latest: {
+            fecha: '2026-12-02 12:50:00',
+            ticket: 'TK-1008',
+            empresa: 'ALFACO',
+            estado: 'C.CAMPO',
+            tecnico: 'ANA TORRES'
+        },
+        history: []
+    });
+
+    // CAT_EN_CURSO y 'EN_CURSO' coinciden con EN CAMINO, EN EJECUCION, EN SITIO
+    const enCursoByCat = viewMod.getVisibleContractorEntries({
+        recordsMap,
+        role: 'admin',
+        estadoFilter: viewMod.CAT_EN_CURSO
+    });
+    assert.deepEqual(enCursoByCat.map(r => r.ticket), ['TK-1006', 'TK-1003', 'TK-1001']);
+
+    const enCursoByChartKey = viewMod.getVisibleContractorEntries({
+        recordsMap,
+        role: 'admin',
+        estadoFilter: 'EN_CURSO'
+    });
+    assert.deepEqual(enCursoByChartKey.map(r => r.ticket), ['TK-1006', 'TK-1003', 'TK-1001']);
+
+    // CAT_ALERTA y 'ALERTA' coinciden con IMPEDIDO, DERIVADO
+    const alertaByCat = viewMod.getVisibleContractorEntries({
+        recordsMap,
+        role: 'admin',
+        estadoFilter: viewMod.CAT_ALERTA
+    });
+    assert.deepEqual(alertaByCat.map(r => r.ticket), ['TK-1007', 'TK-1005']);
+
+    const alertaByKey = viewMod.getVisibleContractorEntries({
+        recordsMap,
+        role: 'admin',
+        estadoFilter: 'ALERTA'
+    });
+    assert.deepEqual(alertaByKey.map(r => r.ticket), ['TK-1007', 'TK-1005']);
+
+    // CAT_CERRADO y 'CERRADO' coinciden con EJECUTADO, C. CAMPO, C.CAMPO
+    const cerradoByCat = viewMod.getVisibleContractorEntries({
+        recordsMap,
+        role: 'admin',
+        estadoFilter: viewMod.CAT_CERRADO
+    });
+    assert.deepEqual(cerradoByCat.map(r => r.ticket), ['TK-1008', 'TK-1004', 'TK-1002']);
+
+    const cerradoByKey = viewMod.getVisibleContractorEntries({
+        recordsMap,
+        role: 'admin',
+        estadoFilter: 'CERRADO'
+    });
+    assert.deepEqual(cerradoByKey.map(r => r.ticket), ['TK-1008', 'TK-1004', 'TK-1002']);
+
+    // syncEstadoSelectOptions solo incluye las categorías presentes
+    const sel = createMockSelect();
+    viewMod.syncEstadoSelectOptions(sel, ['EN CAMINO', 'PENDIENTE']);
+    assert.ok(sel.innerHTML.includes('<option value="">Todos los estados</option>'));
+    assert.ok(sel.innerHTML.includes('<option value="__CAT_EN_CURSO__">⚡ En curso (Camino / Ejecución)</option>'));
+    assert.ok(!sel.innerHTML.includes('__CAT_ALERTA__'));
+    assert.ok(!sel.innerHTML.includes('__CAT_CERRADO__'));
+
+    sel.value = '__CAT_EN_CURSO__';
+    viewMod.syncEstadoSelectOptions(sel, ['EN SITIO', 'IMPEDIDO', 'C. CAMPO']);
+    assert.equal(sel.value, '__CAT_EN_CURSO__');
+    assert.ok(sel.innerHTML.includes('<option value="__CAT_ALERTA__">⚠️ Alerta (Impedido / Derivado)</option>'));
+    assert.ok(sel.innerHTML.includes('<option value="__CAT_CERRADO__">✅ Cerrado (C. Campo / Ejecutado)</option>'));
+});
+
+test('14. handleChartFilterSelect maps chart categories to selectContratistaEstado and syncs activeFilters.estado back to chart keys', () => {
+    const recordsMap = buildSampleRecordsMap();
+    let lastChartArgs = null;
+    const chartsMgr = {
+        initChartsCollapseToggle: () => {},
+        renderContractorCharts: (args) => { lastChartArgs = args; }
+    };
+
+    const env = setupMockContratistaDom({
+        role: 'admin',
+        assignedContractor: '*',
+        recordsMap,
+        chartsMgr
+    });
+
+    try {
+        viewMod.renderContratistaView();
+        assert.equal(env.elements.selectContratistaEstado.value, '');
+        assert.equal(lastChartArgs.activeFilters.estado, '');
+
+        // Toggle EN_CURSO ON -> select toma __CAT_EN_CURSO__ y el gráfico recibe 'EN_CURSO'
+        viewMod.handleChartFilterSelect({ type: 'estado', value: 'EN_CURSO' });
+        assert.equal(env.elements.selectContratistaEstado.value, viewMod.CAT_EN_CURSO);
+        assert.equal(lastChartArgs.activeFilters.estado, 'EN_CURSO');
+
+        // Toggle EN_CURSO OFF -> limpia el select
+        viewMod.handleChartFilterSelect({ type: 'estado', value: 'EN_CURSO' });
+        assert.equal(env.elements.selectContratistaEstado.value, '');
+        assert.equal(lastChartArgs.activeFilters.estado, '');
+
+        // Toggle ALERTA y luego CERRADO
+        viewMod.handleChartFilterSelect({ type: 'estado', value: 'ALERTA' });
+        assert.equal(env.elements.selectContratistaEstado.value, viewMod.CAT_ALERTA);
+        assert.equal(lastChartArgs.activeFilters.estado, 'ALERTA');
+
+        viewMod.handleChartFilterSelect({ type: 'estado', value: 'CERRADO' });
+        assert.equal(env.elements.selectContratistaEstado.value, viewMod.CAT_CERRADO);
+        assert.equal(lastChartArgs.activeFilters.estado, 'CERRADO');
+
+        // SIN_TOMAR limpia el filtro de estado
+        viewMod.handleChartFilterSelect({ type: 'estado', value: 'SIN_TOMAR' });
+        assert.equal(env.elements.selectContratistaEstado.value, '');
+
+        // tecnico_estado con categoría EN_CURSO activa ambos y al repetir los limpia
+        viewMod.handleChartFilterSelect({ type: 'tecnico_estado', value: 'MARIO DIAZ', estado: 'EN_CURSO' });
+        assert.equal(env.elements.selectContratistaTecnico.value, 'MARIO DIAZ');
+        assert.equal(env.elements.selectContratistaEstado.value, viewMod.CAT_EN_CURSO);
+        assert.equal(lastChartArgs.activeFilters.estado, 'EN_CURSO');
+
+        viewMod.handleChartFilterSelect({ type: 'tecnico_estado', value: 'MARIO DIAZ', estado: 'EN_CURSO' });
+        assert.equal(env.elements.selectContratistaTecnico.value, '');
+        assert.equal(env.elements.selectContratistaEstado.value, '');
+    } finally {
+        env.restore();
+    }
+});
+
+test('15. parseOrdenRuta, route order sorting in getVisibleContractorEntries, and reorderContractorRouteEntries', () => {
+    assert.equal(viewMod.parseOrdenRuta(1), 1);
+    assert.equal(viewMod.parseOrdenRuta('3'), 3);
+    assert.equal(viewMod.parseOrdenRuta(0), null);
+    assert.equal(viewMod.parseOrdenRuta(-2), null);
+    assert.equal(viewMod.parseOrdenRuta(''), null);
+    assert.equal(viewMod.parseOrdenRuta(null), null);
+    assert.equal(viewMod.parseOrdenRuta('abc'), null);
+
+    const recordsMap = buildSampleRecordsMap();
+    // Asignar ruta 2 a TK-1001 (09:15) y ruta 1 a TK-1002 (11:45); TK-1004 (12:10) queda sin ruta
+    recordsMap.get('tk-1001').latest.ordenRuta = 2;
+    recordsMap.get('tk-1002').latest.ordenRuta = 1;
+
+    const sortedAlfaco = viewMod.getVisibleContractorEntries({
+        recordsMap,
+        role: 'contractor',
+        assignedContractor: 'ALFACO'
+    });
+    assert.deepEqual(
+        sortedAlfaco.map(r => r.ticket),
+        ['TK-1002', 'TK-1001', 'TK-1004'],
+        'Routed tickets should appear first in ascending ordenRuta, followed by unrouted by fecha desc'
+    );
+
+    // Reordenamiento puro acotado al mismo técnico y renumeración secuencial 1..K
+    const mixedEntries = [
+        { ticket: 'TK-A1', tecnico: 'VILLEJAS', ordenRuta: 1 },
+        { ticket: 'TK-B1', tecnico: 'OTRO TEC', ordenRuta: 1 },
+        { ticket: 'TK-A2', tecnico: 'VILLEJAS', ordenRuta: 2 },
+        { ticket: 'TK-A3', tecnico: 'VILLEJAS', ordenRuta: null }
+    ];
+
+    const moveUp = viewMod.reorderContractorRouteEntries(mixedEntries, 'TK-A3', -1);
+    assert.deepEqual(moveUp, [
+        { ticket: 'TK-A1', ordenRuta: 1 },
+        { ticket: 'TK-A3', ordenRuta: 2 },
+        { ticket: 'TK-A2', ordenRuta: 3 }
+    ]);
+
+    const moveDown = viewMod.reorderContractorRouteEntries(mixedEntries, 'TK-A1', 1);
+    assert.deepEqual(moveDown, [
+        { ticket: 'TK-A2', ordenRuta: 1 },
+        { ticket: 'TK-A1', ordenRuta: 2 },
+        { ticket: 'TK-A3', ordenRuta: 3 }
+    ]);
+
+    // En los bordes no debe generar cambios
+    assert.deepEqual(viewMod.reorderContractorRouteEntries(mixedEntries, 'TK-A1', -1), []);
+    assert.deepEqual(viewMod.reorderContractorRouteEntries(mixedEntries, 'TK-A3', 1), []);
+});
+
+test('16. renderContratistaView renders 14 columns, inline route controls, map focus link, delete button, and delegated events', () => {
+    const recordsMap = new Map();
+    recordsMap.set('tk-2001', {
+        latest: {
+            fecha: '2026-12-02 10:00:00',
+            ticket: 'TK-2001',
+            odm: 'ODM-1',
+            empresa: 'ALFACO',
+            estado: 'PENDIENTE',
+            tecnico: 'CARLOS PEREZ',
+            ordenRuta: 1,
+            sed: 'S1',
+            suministro: '111'
+        },
+        history: []
+    });
+    recordsMap.set('tk-2002', {
+        latest: {
+            fecha: '2026-12-02 11:00:00',
+            ticket: 'TK-2002',
+            odm: 'ODM-2',
+            empresa: 'ALFACO',
+            estado: 'EN CAMINO',
+            tecnico: 'CARLOS PEREZ',
+            ordenRuta: 2,
+            sed: 'S2',
+            suministro: '222'
+        },
+        history: []
+    });
+    recordsMap.set('tk-2003', {
+        latest: {
+            fecha: '2026-12-02 12:00:00',
+            ticket: 'TK-2003',
+            odm: 'ODM-3',
+            empresa: 'ALFACO',
+            estado: 'EJECUTADO',
+            tecnico: 'CARLOS PEREZ',
+            ordenRuta: 3,
+            codigo: 'C1',
+            descargo: 'Cerrado ok',
+            sed: 'S3',
+            suministro: '333'
+        },
+        history: []
+    });
+
+    const env = setupMockContratistaDom({
+        role: 'contractor',
+        assignedContractor: 'ALFACO',
+        recordsMap,
+        canEdit: true,
+        closedTickets: new Set(['TK-2003'])
+    });
+
+    try {
+        // Estado vacío usa colspan="14"
+        env.elements.inputContratistaSearch.value = 'NO_MATCH_XYZ';
+        viewMod.renderContratistaView();
+        assert.ok(env.elements.contratistaTableBody.innerHTML.includes('colspan="14"'));
+
+        // Render normal con 3 filas y 14 celdas por fila
+        env.elements.inputContratistaSearch.value = '';
+        viewMod.renderContratistaView();
+        const html = env.elements.contratistaTableBody.innerHTML;
+        const tdCount = (html.match(/<td\b/g) || []).length;
+        assert.equal(tdCount, 14 * 3, 'Each of the 3 rows must render exactly 14 <td> cells');
+
+        // Botón de enfoque en mapa en celda Ticket
+        assert.ok(html.includes('class="td-ticket-link contr-ticket-map-btn" data-focus-ticket="TK-2001"'));
+
+        // Controles inline de ruta para filas editables abiertas, y badge solo lectura para fila cerrada
+        assert.ok(html.includes('class="contr-route-input" data-route-ticket="TK-2001" value="1"'));
+        assert.ok(html.includes('data-route-move="-1" data-route-ticket="TK-2001"'));
+        assert.ok(html.includes('data-route-move="1" data-route-ticket="TK-2001"'));
+        assert.ok(!html.includes('class="contr-route-input" data-route-ticket="TK-2003"'));
+        assert.ok(html.includes('<span class="contr-route-badge">#3</span>'));
+
+        // Botón eliminar visible en abiertas para contratista, pero NO en cerradas
+        assert.ok(html.includes('data-delete-contractor-ticket="TK-2001"'));
+        assert.ok(!html.includes('data-delete-contractor-ticket="TK-2003"'));
+
+        // Evento delegado 1: change en input[data-route-ticket]
+        const routeInputEl = {
+            value: '5',
+            getAttribute: (k) => (k === 'data-route-ticket' ? 'TK-2001' : null),
+            closest: (sel) => (sel === 'input[data-route-ticket]' ? routeInputEl : null)
+        };
+        env.elements.contratistaTableBody.dispatch('change', { target: routeInputEl });
+        assert.deepEqual(env.calls.saveRoute[0], [{ ticket: 'TK-2001', ordenRuta: 5 }]);
+
+        // Evento delegado 2: click en button[data-route-move]
+        const moveBtnEl = {
+            getAttribute: (k) => (k === 'data-route-ticket' ? 'TK-2002' : (k === 'data-route-move' ? '-1' : null)),
+            closest: (sel) => (sel === 'button[data-route-move]' ? moveBtnEl : null)
+        };
+        env.elements.contratistaTableBody.dispatch('click', { target: moveBtnEl });
+        assert.deepEqual(env.calls.saveRoute[1], [
+            { ticket: 'TK-2002', ordenRuta: 1 },
+            { ticket: 'TK-2001', ordenRuta: 2 },
+            { ticket: 'TK-2003', ordenRuta: 3 }
+        ]);
+
+        // Evento delegado 3: click en button[data-delete-contractor-ticket] con confirm
+        let confirmMsg = '';
+        global.confirm = (msg) => { confirmMsg = msg; return true; };
+        const delBtnEl = {
+            getAttribute: (k) => (k === 'data-delete-contractor-ticket' ? 'TK-2001' : null),
+            closest: (sel) => (sel === 'button[data-delete-contractor-ticket]' ? delBtnEl : null)
+        };
+        env.elements.contratistaTableBody.dispatch('click', { target: delBtnEl });
+        assert.ok(confirmMsg.includes('#TK-2001'));
+        assert.deepEqual(env.calls.deleteLog, ['TK-2001']);
+
+        // Evento delegado 4: click en button[data-focus-ticket]
+        const focusBtnEl = {
+            getAttribute: (k) => (k === 'data-focus-ticket' ? 'TK-2002' : null),
+            closest: (sel) => (sel === 'button[data-focus-ticket]' ? focusBtnEl : null)
+        };
+        env.elements.contratistaTableBody.dispatch('click', { target: focusBtnEl });
+        assert.equal(env.calls.showMapView, 1);
+        assert.deepEqual(env.calls.navigateTicket, ['TK-2002']);
+    } finally {
+        env.restore();
+    }
+
+    // Admin puede eliminar incluso registros cerrados
+    const adminEnv = setupMockContratistaDom({
+        role: 'admin',
+        assignedContractor: '*',
+        recordsMap,
+        canEdit: false,
+        closedTickets: new Set(['TK-2003'])
+    });
+    try {
+        viewMod.renderContratistaView();
+        assert.ok(adminEnv.elements.contratistaTableBody.innerHTML.includes('data-delete-contractor-ticket="TK-2003"'));
+    } finally {
+        adminEnv.restore();
+    }
+});
+
+test('17. buildContratistaMultiStopMapsUrl and routed WhatsApp dispatch with multi-stop footer', () => {
+    const mapLocations = [
+        { ticket: 'TK-1', direccion: 'Av. Uno 100', distrito: 'Lince', lat: -12.080001, lon: -77.030001 },
+        { ticket: 'TK-2', direccion: 'Av. Dos 200', distrito: 'Lince', lat: -12.080001, lon: -77.030001 }, // duplicada consecutiva con TK-1
+        { ticket: 'TK-3', direccion: 'Av. Tres 300', distrito: 'San Isidro', lat: -12.0955, lon: -77.0211 },
+        { ticket: 'TK-4', direccion: 'Av. Cuatro 400', distrito: 'Miraflores', lat: -12.1212, lon: -77.0303 }
+    ];
+
+    // Menos de 2 paradas únicas devuelve vacío
+    assert.equal(
+        viewMod.buildContratistaMultiStopMapsUrl([{ ticket: 'TK-1' }, { ticket: 'TK-2' }], { mapLocations }),
+        ''
+    );
+
+    // 2..10 paradas deduplicando consecutivas idénticas
+    const multiUrl = viewMod.buildContratistaMultiStopMapsUrl(
+        [{ ticket: 'TK-1' }, { ticket: 'TK-2' }, { ticket: 'TK-3' }, { ticket: 'TK-4' }],
+        { mapLocations }
+    );
+    assert.equal(
+        multiUrl,
+        'https://www.google.com/maps/dir/-12.080001,-77.030001/-12.095500,-77.021100/-12.121200,-77.030300'
+    );
+
+    // Más de 10 paradas devuelve vacío
+    const elevenLocs = Array.from({ length: 11 }, (_, i) => ({
+        ticket: `TK-M${i + 1}`,
+        lat: -12.01 - i * 0.01,
+        lon: -77.01 - i * 0.01
+    }));
+    assert.equal(
+        viewMod.buildContratistaMultiStopMapsUrl(
+            elevenLocs.map(l => ({ ticket: l.ticket })),
+            { mapLocations: elevenLocs }
+        ),
+        ''
+    );
+
+    // WhatsApp ordena por ordenRuta ascendente, conserva orden relativo del resto e incluye pie multi-parada
+    const dispatchEntries = [
+        { ticket: 'TK-4', odm: 'ODM-4', estado: 'PENDIENTE', tecnico: 'VILLEJAS', suministro: 'S4', sed: 'D4' },
+        { ticket: 'TK-3', odm: 'ODM-3', estado: 'PENDIENTE', tecnico: 'VILLEJAS', suministro: 'S3', sed: 'D3', ordenRuta: 2 },
+        { ticket: 'TK-1', odm: 'ODM-1', estado: 'PENDIENTE', tecnico: 'VILLEJAS', suministro: 'S1', sed: 'D1', ordenRuta: 1 }
+    ];
+
+    const msg = viewMod.buildContratistaWhatsappDispatch(dispatchEntries, {
+        tecnicoFilter: 'VILLEJAS',
+        estadoFilter: 'PENDIENTE',
+        mapLocations
+    });
+
+    const idxTk1 = msg.indexOf('OMS TK-1');
+    const idxTk3 = msg.indexOf('OMS TK-3');
+    const idxTk4 = msg.indexOf('OMS TK-4');
+    assert.ok(idxTk1 > -1 && idxTk3 > idxTk1 && idxTk4 > idxTk3, 'Blocks must be ordered TK-1 (Ruta #1), TK-3 (Ruta #2), then unrouted TK-4');
+    assert.ok(msg.includes('*1. OMS TK-1* | ODM: ODM-1 *(Ruta #1)*'));
+    assert.ok(msg.includes('*2. OMS TK-3* | ODM: ODM-3 *(Ruta #2)*'));
+    assert.ok(msg.includes('*3. OMS TK-4* | ODM: ODM-4'));
+    assert.ok(msg.includes('🧭 *Ruta completa (3 paradas):*\nhttps://www.google.com/maps/dir/-12.080001,-77.030001/-12.095500,-77.021100/-12.121200,-77.030300'));
+});
+

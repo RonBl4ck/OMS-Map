@@ -184,6 +184,7 @@
                 descargo: '',
                 codigo: '',
                 fecha: '',
+                ordenRuta: 0,
                 countHist: 0,
                 category: ''
             };
@@ -197,6 +198,9 @@
         const descargo = cleanSupText(latest.descargo || latest.Descargo);
         const codigo = cleanSupText(latest.codigo || latest.Codigo);
         const fecha = cleanSupText(latest.fecha || latest.Fecha || latest.fechaActualizacion);
+        const rawOrdenRuta = latest.ordenRuta ?? latest.Orden_Ruta ?? latest.orden_ruta ?? '';
+        const parsedOrdenRuta = parseInt(rawOrdenRuta, 10);
+        const ordenRuta = (Number.isFinite(parsedOrdenRuta) && parsedOrdenRuta > 0) ? parsedOrdenRuta : 0;
         const category = (svc && typeof svc.getContractorMapStatusCategory === 'function')
             ? svc.getContractorMapStatusCategory(estado)
             : '';
@@ -209,16 +213,25 @@
             descargo,
             codigo,
             fecha,
+            ordenRuta,
             countHist: history.length || 1,
             category
         };
     }
 
-    function isTicketBulkSelectedSafe(ticket) {
+    function getTicketBulkSelectionOrderSafe(ticket) {
         const mgr = (typeof window !== 'undefined' && window.ContractorMapBulkManager)
             ? window.ContractorMapBulkManager
             : (root && root.ContractorMapBulkManager ? root.ContractorMapBulkManager : null);
-        return Boolean(mgr && typeof mgr.isTicketSelected === 'function' && mgr.isTicketSelected(ticket));
+        if (!mgr) return 0;
+        if (typeof mgr.getTicketSelectionOrder === 'function') {
+            const order = Number(mgr.getTicketSelectionOrder(ticket));
+            return (Number.isFinite(order) && order > 0) ? order : 0;
+        }
+        if (typeof mgr.isTicketSelected === 'function' && mgr.isTicketSelected(ticket)) {
+            return -1;
+        }
+        return 0;
     }
 
     /**
@@ -691,21 +704,29 @@
 
         let contractorPinClass = '';
         let bulkSelectedClass = '';
+        let bulkOrderBadgeHtml = '';
         if (canContractorEdit) {
             const svc = getContractorService();
             const colorMode = Boolean(svc && typeof svc.isContractorMapColorModeEnabled === 'function' && svc.isContractorMapColorModeEnabled());
             const contrCtx = resolveContractorContext(loc.ticket);
             if (colorMode && contrCtx.hasData && contrCtx.category) {
                 contractorPinClass = ` contr-pin-${contrCtx.category}`;
-                titleText += ` | 👷 ${escapeHtml(contrCtx.estado)}${contrCtx.tecnico ? ' - ' + escapeHtml(contrCtx.tecnico) : ''}`;
+                titleText += ` | 👷 ${escapeHtml(contrCtx.estado)}${contrCtx.tecnico ? ' - ' + escapeHtml(contrCtx.tecnico) : ''}${contrCtx.ordenRuta ? ` · Ruta #${escapeHtml(contrCtx.ordenRuta)}` : ''}`;
+            } else if (contrCtx.hasData && contrCtx.ordenRuta) {
+                titleText += ` · Ruta #${escapeHtml(contrCtx.ordenRuta)}`;
             }
-            if (isTicketBulkSelectedSafe(loc.ticket)) {
+            const selectionOrder = getTicketBulkSelectionOrderSafe(loc.ticket);
+            if (selectionOrder > 0) {
+                bulkSelectedClass = ' is-bulk-selected';
+                bulkOrderBadgeHtml = `<span class="marker-bulk-order-badge" aria-label="Orden de ruta ${escapeHtml(selectionOrder)}">${escapeHtml(selectionOrder)}</span>`;
+            } else if (selectionOrder === -1) {
                 bulkSelectedClass = ' is-bulk-selected';
             }
         }
 
         return `
             <div class="marker-sla-badge ${sla.statusClass}${isExecution ? ' is-execution' : ''}${loc.es_top_critica ? ' is-sed-critica-pulse' : ''}${isSuministroReinc ? ' is-suministro-reincidente' : ''}${isSuministroImp ? ' is-suministro-importante' : ''}${contractorPinClass}${bulkSelectedClass}" title="${titleText}">
+                ${bulkOrderBadgeHtml}
                 ${isSuministroImp ? '<span class="marker-imp-badge" title="Suministro Importante">IMP</span>' : ''}
                 ${isSuministroReinc ? `<span class="marker-reinc-badge" title="Falla recurrente: ${escapeHtml(sumCount)} veces">x${escapeHtml(sumCount)}</span>` : ''}
                 ${isExecution ? '<span class="marker-vehicle-backdrop" aria-hidden="true">🚚</span>' : ''}
@@ -732,7 +753,7 @@
             <div class="oms-popup oms-popup--sed"${accentAttr}>
                 <div class="oms-popup__header oms-popup__header--sed">
                     <h4 class="oms-popup__title oms-popup__title--sed">
-                        📐 Zona aproximada SED: <span class="oms-popup__mono">${escapeHtml(sedData.sed)}</span>
+                        📐 <span class="oms-popup__mono">Zona aproximada SED: ${escapeHtml(sedData.sed)}</span>
                     </h4>
                 </div>
                 <div class="oms-popup__meta">

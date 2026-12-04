@@ -20,12 +20,17 @@
     }
 }(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this), function (root) {
 
-    let contratistaEventsBound = false;
-    let chartsCollapseBound = false;
+    let boundOverlayEl = null;
+    let boundTableBodyEl = null;
+    let boundChartsGridEl = null;
     let lastVisibleEntries = [];
     let activePlazoFilter = '';
     const SIN_TECNICO_KEY = '__SIN_TECNICO__';
     const SIN_TECNICO_LABEL = 'Sin técnico asignado';
+
+    const CAT_EN_CURSO = '__CAT_EN_CURSO__';
+    const CAT_ALERTA = '__CAT_ALERTA__';
+    const CAT_CERRADO = '__CAT_CERRADO__';
 
     const VALID_PLAZO_FILTERS = new Set(['overdue', 'warning', 'within']);
     const PLAZO_FILTER_LABELS = {
@@ -34,9 +39,21 @@
         within: 'En plazo (<75%)'
     };
 
+    const CAT_EN_CURSO_STATES = new Set([
+        'EN CAMINO',
+        'EN EJECUCION',
+        'EN SITIO'
+    ]);
+
+    const CAT_ALERTA_STATES = new Set([
+        'IMPEDIDO',
+        'DERIVADO'
+    ]);
+
     const EN_CURSO_STATES = new Set([
         'EN CAMINO',
         'EN EJECUCION',
+        'EN SITIO',
         'PENDIENTE',
         'IMPEDIDO'
     ]);
@@ -127,6 +144,67 @@
         const norm = String(val === null || val === undefined ? '' : val).trim().toLowerCase();
         activePlazoFilter = VALID_PLAZO_FILTERS.has(norm) ? norm : '';
         return activePlazoFilter;
+    }
+
+    /**
+     * Parsea ordenRuta devolviendo entero positivo >= 1 o null.
+     */
+    function parseOrdenRuta(val) {
+        if (val === null || val === undefined || val === '' || typeof val === 'boolean') return null;
+        const str = typeof val === 'string' ? val.trim() : String(val);
+        if (!str) return null;
+        const num = Number(str);
+        if (!Number.isFinite(num) || num < 1) return null;
+        return Math.floor(num);
+    }
+
+    /**
+     * Reordena un ticket (-1 o +1) dentro de las entradas visibles (acotado al mismo técnico si aplica)
+     * y devuelve el arreglo de actualizaciones [{ ticket, ordenRuta }] numerado secuencialmente 1..K.
+     */
+    function reorderContractorRouteEntries(entries, ticket, direction) {
+        const list = Array.isArray(entries) ? entries : [];
+        const targetTicket = cleanVal(ticket).toUpperCase();
+        const dir = direction === 'up' || Number(direction) < 0
+            ? -1
+            : (direction === 'down' || Number(direction) > 0 ? 1 : 0);
+        if (!list.length || !targetTicket || dir === 0) return [];
+
+        const targetRow = list.find(r => r && cleanVal(r.ticket).toUpperCase() === targetTicket);
+        if (!targetRow) return [];
+
+        const targetTech = normalizeText(cleanVal(targetRow.tecnico));
+        const scoped = targetTech
+            ? list.filter(r => r && cleanVal(r.ticket) && normalizeText(cleanVal(r.tecnico)) === targetTech)
+            : list.filter(r => Boolean(r && cleanVal(r.ticket)));
+
+        const ordered = scoped
+            .map((item, origIdx) => ({ item, origIdx }))
+            .sort((a, b) => {
+                const ra = parseOrdenRuta(a.item.ordenRuta);
+                const rb = parseOrdenRuta(b.item.ordenRuta);
+                if (ra !== null && rb !== null) {
+                    if (ra !== rb) return ra - rb;
+                    return a.origIdx - b.origIdx;
+                }
+                if (ra !== null && rb === null) return -1;
+                if (ra === null && rb !== null) return 1;
+                return a.origIdx - b.origIdx;
+            })
+            .map(x => x.item);
+
+        const idx = ordered.findIndex(r => cleanVal(r.ticket).toUpperCase() === targetTicket);
+        const newIdx = idx + dir;
+        if (idx === -1 || newIdx < 0 || newIdx >= ordered.length) return [];
+
+        const temp = ordered[idx];
+        ordered[idx] = ordered[newIdx];
+        ordered[newIdx] = temp;
+
+        return ordered.map((r, i) => ({
+            ticket: cleanVal(r.ticket),
+            ordenRuta: i + 1
+        }));
     }
 
     /**
@@ -222,7 +300,8 @@
         const normRole = String(role || '').trim().toLowerCase();
         const isAdmin = normRole === 'admin';
         const normAssigned = String(assignedContractor || '').trim().toUpperCase();
-        const normEstado = normalizeText(estadoFilter);
+        const rawEstadoFilter = String(estadoFilter === null || estadoFilter === undefined ? '' : estadoFilter).trim();
+        const normEstado = normalizeText(rawEstadoFilter);
         const rawTecnicoFilter = String(tecnicoFilter === null || tecnicoFilter === undefined ? '' : tecnicoFilter).trim();
         const isSinTecnicoFilter = rawTecnicoFilter === SIN_TECNICO_KEY;
         const normTecnico = isSinTecnicoFilter ? '' : normalizeText(rawTecnicoFilter);
@@ -246,8 +325,17 @@
                 if (rowEmpresa !== normEmpresa) continue;
             }
 
-            if (normEstado && normEstado !== 'ALL') {
-                if (normalizeText(latest.estado) !== normEstado) continue;
+            if (rawEstadoFilter && normEstado && normEstado !== 'ALL') {
+                const st = normalizeText(latest.estado);
+                if (rawEstadoFilter === CAT_EN_CURSO || normEstado === 'EN_CURSO' || normEstado === 'EN CURSO') {
+                    if (!CAT_EN_CURSO_STATES.has(st)) continue;
+                } else if (rawEstadoFilter === CAT_ALERTA || normEstado === 'ALERTA') {
+                    if (!CAT_ALERTA_STATES.has(st)) continue;
+                } else if (rawEstadoFilter === CAT_CERRADO || normEstado === 'CERRADO') {
+                    if (!EJECUTADO_STATES.has(st)) continue;
+                } else if (st !== normEstado) {
+                    continue;
+                }
             }
 
             if (isSinTecnicoFilter) {
@@ -279,6 +367,17 @@
         }
 
         entries.sort((a, b) => {
+            const ra = parseOrdenRuta(a.ordenRuta);
+            const rb = parseOrdenRuta(b.ordenRuta);
+            if (ra !== null && rb !== null) {
+                if (ra !== rb) return ra - rb;
+                const tecCmp = normalizeText(cleanVal(a.tecnico)).localeCompare(normalizeText(cleanVal(b.tecnico)));
+                if (tecCmp !== 0) return tecCmp;
+            } else if (ra !== null && rb === null) {
+                return -1;
+            } else if (ra === null && rb !== null) {
+                return 1;
+            }
             const diff = parseFechaTimestamp(b.fecha) - parseFechaTimestamp(a.fecha);
             if (diff !== 0) return diff;
             return String(b.fecha || '').localeCompare(String(a.fecha || ''));
@@ -349,11 +448,11 @@
             const st = normalizeText(row.estado);
             if (st === 'PENDIENTE') {
                 bucket.pendiente++;
-            } else if (st === 'EN CAMINO' || st === 'EN EJECUCION') {
+            } else if (CAT_EN_CURSO_STATES.has(st)) {
                 bucket.enCurso++;
-            } else if (st === 'IMPEDIDO' || st === 'DERIVADO') {
+            } else if (CAT_ALERTA_STATES.has(st)) {
                 bucket.alerta++;
-            } else if (st === 'C. CAMPO' || st === 'C.CAMPO' || st === 'EJECUTADO') {
+            } else if (EJECUTADO_STATES.has(st)) {
                 bucket.cerrado++;
             }
 
@@ -466,6 +565,33 @@
     }
 
     /**
+     * Genera enlace de Google Maps con ruta multi-parada (2 a 10 paradas únicas consecutivas).
+     */
+    function buildContratistaMultiStopMapsUrl(entries, options = {}) {
+        const list = Array.isArray(entries) ? entries : [];
+        if (list.length < 2) return '';
+        const opts = options && typeof options === 'object' ? options : {};
+        const coords = [];
+
+        for (let i = 0; i < list.length; i++) {
+            const row = list[i];
+            const ticket = cleanVal(row && row.ticket);
+            const geo = resolveOmsGeoForTicket(ticket, opts.mapLocations, opts.tdOmsRecords);
+            if (geo.lat !== null && geo.lon !== null && Number.isFinite(geo.lat) && Number.isFinite(geo.lon)) {
+                const key = `${geo.lat.toFixed(6)},${geo.lon.toFixed(6)}`;
+                if (coords.length === 0 || coords[coords.length - 1].key !== key) {
+                    coords.push({ lat: geo.lat, lon: geo.lon, key });
+                }
+            }
+        }
+
+        if (coords.length >= 2 && coords.length <= 10) {
+            return `https://www.google.com/maps/dir/${coords.map(c => `${c.lat.toFixed(6)},${c.lon.toFixed(6)}`).join('/')}`;
+        }
+        return '';
+    }
+
+    /**
      * Genera mensaje estructurado para despacho rápido por WhatsApp.
      */
     function buildContratistaWhatsappDispatch(entries, options = {}) {
@@ -473,6 +599,21 @@
         if (list.length === 0) return '';
 
         const opts = options && typeof options === 'object' ? options : {};
+        const sortedList = list
+            .map((item, origIdx) => ({ item, origIdx }))
+            .sort((a, b) => {
+                const ra = parseOrdenRuta(a.item && a.item.ordenRuta);
+                const rb = parseOrdenRuta(b.item && b.item.ordenRuta);
+                if (ra !== null && rb !== null) {
+                    if (ra !== rb) return ra - rb;
+                    return a.origIdx - b.origIdx;
+                }
+                if (ra !== null && rb === null) return -1;
+                if (ra === null && rb !== null) return 1;
+                return a.origIdx - b.origIdx;
+            })
+            .map(x => x.item);
+
         const rawTecFilter = cleanVal(opts.tecnicoFilter);
         const rawEstFilter = cleanVal(opts.estadoFilter);
         const hasExplicitTec = Boolean(rawTecFilter && rawTecFilter !== SIN_TECNICO_KEY && rawTecFilter.toUpperCase() !== 'ALL');
@@ -480,8 +621,8 @@
 
         const uniqueTecs = new Map();
         let hasMissingTec = false;
-        for (let i = 0; i < list.length; i++) {
-            const tec = cleanVal(list[i] && list[i].tecnico);
+        for (let i = 0; i < sortedList.length; i++) {
+            const tec = cleanVal(sortedList[i] && sortedList[i].tecnico);
             if (!tec) {
                 hasMissingTec = true;
             } else {
@@ -498,28 +639,35 @@
         }
 
         const hasSingleTecnico = hasExplicitTec || (uniqueTecs.size === 1 && !hasMissingTec);
-        const estadoLabel = hasEstadoFilter ? rawEstFilter.toUpperCase() : 'TODOS';
-        const ticketWord = list.length === 1 ? 'ticket' : 'tickets';
+        let estadoLabel = 'TODOS';
+        if (hasEstadoFilter) {
+            if (rawEstFilter === CAT_EN_CURSO) estadoLabel = 'EN CURSO';
+            else if (rawEstFilter === CAT_ALERTA) estadoLabel = 'ALERTA';
+            else if (rawEstFilter === CAT_CERRADO) estadoLabel = 'CERRADO';
+            else estadoLabel = rawEstFilter.toUpperCase();
+        }
+        const ticketWord = sortedList.length === 1 ? 'ticket' : 'tickets';
 
         const header = [
             `📋 *CARGA ASIGNADA — ${tecnicoLabel}*`,
-            `Estado: *${estadoLabel}* | Total: *${list.length} ${ticketWord}*`,
+            `Estado: *${estadoLabel}* | Total: *${sortedList.length} ${ticketWord}*`,
             '────────────────────'
         ].join('\n');
 
-        const blocks = list.map((row, idx) => {
-            const ticket = cleanVal(row.ticket) || '--';
-            const odm = cleanVal(row.odm);
-            const tecnico = cleanVal(row.tecnico);
-            const estado = cleanVal(row.estado) || 'PENDIENTE';
-            const suministro = cleanVal(row.suministro) || '--';
-            const sed = cleanVal(row.sed) || '--';
+        const blocks = sortedList.map((row, idx) => {
+            const ticket = cleanVal(row && row.ticket) || '--';
+            const odm = cleanVal(row && row.odm);
+            const tecnico = cleanVal(row && row.tecnico);
+            const estado = cleanVal(row && row.estado) || 'PENDIENTE';
+            const suministro = cleanVal(row && row.suministro) || '--';
+            const sed = cleanVal(row && row.sed) || '--';
+            const ordenVal = parseOrdenRuta(row && row.ordenRuta);
             const geo = resolveOmsGeoForTicket(ticket, opts.mapLocations, opts.tdOmsRecords);
-            const falla = cleanVal(geo.falla || row.falla);
+            const falla = cleanVal(geo.falla || (row && row.falla));
             const direccionCompleta = geo.direccionCompleta || 'Sin dirección';
 
             const lines = [
-                `*${idx + 1}. OMS ${ticket}*${odm ? ` | ODM: ${odm}` : ''}`
+                `*${idx + 1}. OMS ${ticket}*${odm ? ` | ODM: ${odm}` : ''}${ordenVal !== null ? ` *(Ruta #${ordenVal})*` : ''}`
             ];
 
             if (!hasSingleTecnico) {
@@ -538,7 +686,15 @@
             return lines.join('\n');
         });
 
-        return `${header}\n\n${blocks.join('\n\n')}`;
+        const multiStopUrl = buildContratistaMultiStopMapsUrl(sortedList, opts);
+        const coordsCount = multiStopUrl
+            ? multiStopUrl.replace('https://www.google.com/maps/dir/', '').split('/').length
+            : 0;
+        const routeFooter = multiStopUrl
+            ? `\n\n🧭 *Ruta completa (${coordsCount} paradas):*\n${multiStopUrl}`
+            : '';
+
+        return `${header}\n\n${blocks.join('\n\n')}${routeFooter}`;
     }
 
     function sanitizeTsvCell(val) {
@@ -693,6 +849,7 @@
             'Técnico (JC)',
             'Teléfono Técnico',
             'Info Técnico',
+            'Orden Ruta',
             'Código',
             'Hora Restauración',
             'Descargo',
@@ -702,23 +859,27 @@
             'Actualización',
             'Usuario'
         ];
-        const rows = (Array.isArray(entries) ? entries : []).map(r => [
-            cleanVal(r.ticket),
-            cleanVal(r.odm),
-            cleanVal(r.empresa),
-            cleanVal(r.estado),
-            cleanVal(r.tecnico),
-            cleanVal(r.tecnicoTelefono),
-            cleanVal(r.tecnicoInfo),
-            cleanVal(r.codigo),
-            cleanVal(r.horaRestauracion),
-            cleanVal(r.descargo),
-            cleanVal(r.sed),
-            cleanVal(r.suministro),
-            cleanVal(r.intervalo),
-            cleanVal(r.fecha),
-            cleanVal(r.usuario)
-        ].map(escapeCsvCell).join(','));
+        const rows = (Array.isArray(entries) ? entries : []).map(r => {
+            const ordenVal = parseOrdenRuta(r && r.ordenRuta);
+            return [
+                cleanVal(r.ticket),
+                cleanVal(r.odm),
+                cleanVal(r.empresa),
+                cleanVal(r.estado),
+                cleanVal(r.tecnico),
+                cleanVal(r.tecnicoTelefono),
+                cleanVal(r.tecnicoInfo),
+                ordenVal !== null ? String(ordenVal) : '',
+                cleanVal(r.codigo),
+                cleanVal(r.horaRestauracion),
+                cleanVal(r.descargo),
+                cleanVal(r.sed),
+                cleanVal(r.suministro),
+                cleanVal(r.intervalo),
+                cleanVal(r.fecha),
+                cleanVal(r.usuario)
+            ].map(escapeCsvCell).join(',');
+        });
 
         return '\uFEFF' + [headers.map(escapeCsvCell).join(','), ...rows].join('\r\n');
     }
@@ -748,6 +909,7 @@
         const tdRecs = options.tdOmsRecords;
         return list.map((r) => {
             const geo = resolveOmsGeoForTicket(r.ticket, mapLocs, tdRecs);
+            const ordenVal = parseOrdenRuta(r && r.ordenRuta);
             return {
                 'Ticket': cleanVal(r.ticket),
                 'ODM': cleanVal(r.odm),
@@ -756,6 +918,7 @@
                 'Técnico (JC)': cleanVal(r.tecnico),
                 'Teléfono Técnico': cleanVal(r.tecnicoTelefono),
                 'Info Técnico': cleanVal(r.tecnicoInfo),
+                'Orden Ruta': ordenVal !== null ? ordenVal : '',
                 'Código': cleanVal(r.codigo),
                 'Hora Restauración': cleanVal(r.horaRestauracion),
                 'Descargo': cleanVal(r.descargo),
@@ -800,6 +963,7 @@
             { wch: 24 }, // Técnico
             { wch: 15 }, // Teléfono
             { wch: 24 }, // Info
+            { wch: 12 }, // Orden Ruta
             { wch: 12 }, // Código
             { wch: 18 }, // Hora Restauración
             { wch: 36 }, // Descargo
@@ -858,6 +1022,46 @@
             .join('');
         selectEl.innerHTML = optionsHtml;
         if (prevVal && sorted.includes(prevVal)) {
+            selectEl.value = prevVal;
+        } else {
+            selectEl.value = '';
+        }
+    }
+
+    function syncEstadoSelectOptions(selectEl, values, allLabel = 'Todos los estados') {
+        if (!selectEl) return;
+        const prevVal = selectEl.value || '';
+        const cleaned = (Array.isArray(values) ? values : []).map(v => cleanVal(v)).filter(Boolean);
+        const sorted = Array.from(new Set(cleaned)).sort((a, b) => a.localeCompare(b));
+
+        const hasEnCurso = sorted.some(v => CAT_EN_CURSO_STATES.has(normalizeText(v)));
+        const hasAlerta = sorted.some(v => CAT_ALERTA_STATES.has(normalizeText(v)));
+        const hasCerrado = sorted.some(v => EJECUTADO_STATES.has(normalizeText(v)));
+
+        const validValues = [];
+        const optionsHtml = [`<option value="">${escapeHtmlSafe(allLabel)}</option>`];
+
+        if (hasEnCurso) {
+            validValues.push(CAT_EN_CURSO);
+            optionsHtml.push(`<option value="${CAT_EN_CURSO}">⚡ En curso (Camino / Ejecución)</option>`);
+        }
+        if (hasAlerta) {
+            validValues.push(CAT_ALERTA);
+            optionsHtml.push(`<option value="${CAT_ALERTA}">⚠️ Alerta (Impedido / Derivado)</option>`);
+        }
+        if (hasCerrado) {
+            validValues.push(CAT_CERRADO);
+            optionsHtml.push(`<option value="${CAT_CERRADO}">✅ Cerrado (C. Campo / Ejecutado)</option>`);
+        }
+
+        for (let i = 0; i < sorted.length; i++) {
+            const v = sorted[i];
+            validValues.push(v);
+            optionsHtml.push(`<option value="${escapeHtmlSafe(v)}">${escapeHtmlSafe(v)}</option>`);
+        }
+
+        selectEl.innerHTML = optionsHtml.join('');
+        if (prevVal && validValues.includes(prevVal)) {
             selectEl.value = prevVal;
         } else {
             selectEl.value = '';
@@ -970,6 +1174,27 @@
         `;
     }
 
+    function mapChartEstadoToSelectValue(rawVal, selectEl) {
+        const str = String(rawVal === null || rawVal === undefined ? '' : rawVal).trim();
+        if (!str) return '';
+        const norm = normalizeText(str);
+        if (norm === 'SIN_TOMAR' || norm === 'SIN TOMAR') return '';
+        if (str === CAT_EN_CURSO || norm === 'EN_CURSO' || norm === 'EN CURSO') return CAT_EN_CURSO;
+        if (str === CAT_ALERTA || norm === 'ALERTA') return CAT_ALERTA;
+        if (str === CAT_CERRADO || norm === 'CERRADO') return CAT_CERRADO;
+        return findMatchingOptionValue(selectEl, str);
+    }
+
+    function mapSelectEstadoToChartFilter(estadoVal) {
+        const str = String(estadoVal === null || estadoVal === undefined ? '' : estadoVal).trim();
+        if (!str) return '';
+        const norm = normalizeText(str);
+        if (str === CAT_EN_CURSO || norm === 'EN_CURSO' || norm === 'EN CURSO') return 'EN_CURSO';
+        if (str === CAT_ALERTA || norm === 'ALERTA') return 'ALERTA';
+        if (str === CAT_CERRADO || norm === 'CERRADO') return 'CERRADO';
+        return str;
+    }
+
     function handleChartFilterSelect(evt) {
         if (!evt || typeof evt !== 'object') return;
         const type = String(evt.type || '').trim().toLowerCase();
@@ -983,24 +1208,24 @@
                 tecSel.value = (currTec === nextTec) ? '' : nextTec;
             }
         } else if (type === 'estado') {
-            const rawEst = String(evt.value === null || evt.value === undefined ? '' : evt.value).trim();
-            const normEst = normalizeText(rawEst);
-            if (normEst === 'SIN_TOMAR' || normEst === 'SIN TOMAR') {
-                if (estSel) estSel.value = '';
-            } else if (estSel) {
-                const nextEst = findMatchingOptionValue(estSel, rawEst);
-                const currEst = estSel.value || '';
-                estSel.value = (normalizeText(currEst) === normEst) ? '' : nextEst;
+            const nextEst = mapChartEstadoToSelectValue(evt.value, estSel);
+            if (estSel) {
+                if (!nextEst) {
+                    estSel.value = '';
+                } else {
+                    const currEst = estSel.value || '';
+                    const isSame = (currEst === nextEst) || (normalizeText(currEst) === normalizeText(nextEst));
+                    estSel.value = isSame ? '' : nextEst;
+                }
             }
         } else if (type === 'tecnico_estado') {
             const nextTec = findMatchingOptionValue(tecSel, evt.value);
-            const rawEst = String(evt.estado === null || evt.estado === undefined ? '' : evt.estado).trim();
-            const normEst = normalizeText(rawEst);
-            const isSinTomar = normEst === 'SIN_TOMAR' || normEst === 'SIN TOMAR';
-            const nextEst = isSinTomar ? '' : findMatchingOptionValue(estSel, rawEst);
+            const nextEst = mapChartEstadoToSelectValue(evt.estado, estSel);
             const currTec = tecSel ? (tecSel.value || '') : '';
             const currEst = estSel ? (estSel.value || '') : '';
-            const bothMatch = (currTec === nextTec) && (normalizeText(currEst) === normalizeText(nextEst));
+            const bothMatch = (currTec === nextTec) && (
+                (currEst === nextEst) || (normalizeText(currEst) === normalizeText(nextEst))
+            );
             if (bothMatch) {
                 if (tecSel) tecSel.value = '';
                 if (estSel) estSel.value = '';
@@ -1024,69 +1249,149 @@
         renderContratistaView();
     }
 
+    function getContractorServiceSafe() {
+        if (typeof window !== 'undefined' && window.ContractorSupervisionService) {
+            return window.ContractorSupervisionService;
+        }
+        if (root && root.ContractorSupervisionService) {
+            return root.ContractorSupervisionService;
+        }
+        return null;
+    }
+
     function bindContratistaEventsOnce() {
-        if (contratistaEventsBound || typeof document === 'undefined') return;
+        if (typeof document === 'undefined') return;
         const overlay = document.getElementById('contratistaOverlay');
         if (!overlay) return;
-        contratistaEventsBound = true;
 
-        const searchInput = document.getElementById('inputContratistaSearch');
-        const estadoSelect = document.getElementById('selectContratistaEstado');
-        const tecnicoSelect = document.getElementById('selectContratistaTecnico');
-        const empresaSelect = document.getElementById('selectContratistaEmpresa');
-        const btnExport = document.getElementById('btnExportContratistaCsv');
-        const btnCopyWhatsapp = document.getElementById('btnCopyContratistaWhatsapp');
-        const btnCopyTable = document.getElementById('btnCopyContratistaTable');
-        const workloadGrid = document.getElementById('contratistaWorkloadGrid');
-        const chartFilterBar = document.getElementById('contratistaActiveChartFilterBar');
+        if (boundOverlayEl !== overlay) {
+            boundOverlayEl = overlay;
 
-        if (searchInput) {
-            const onSearch = typeof debounceUi === 'function'
-                ? debounceUi(() => renderContratistaView(), 120)
-                : () => renderContratistaView();
-            searchInput.addEventListener('input', onSearch);
+            const searchInput = document.getElementById('inputContratistaSearch');
+            const estadoSelect = document.getElementById('selectContratistaEstado');
+            const tecnicoSelect = document.getElementById('selectContratistaTecnico');
+            const empresaSelect = document.getElementById('selectContratistaEmpresa');
+            const btnExport = document.getElementById('btnExportContratistaCsv');
+            const btnCopyWhatsapp = document.getElementById('btnCopyContratistaWhatsapp');
+            const btnCopyTable = document.getElementById('btnCopyContratistaTable');
+            const workloadGrid = document.getElementById('contratistaWorkloadGrid');
+            const chartFilterBar = document.getElementById('contratistaActiveChartFilterBar');
+
+            if (searchInput && typeof searchInput.addEventListener === 'function') {
+                const onSearch = typeof debounceUi === 'function'
+                    ? debounceUi(() => renderContratistaView(), 120)
+                    : () => renderContratistaView();
+                searchInput.addEventListener('input', onSearch);
+            }
+            if (estadoSelect && typeof estadoSelect.addEventListener === 'function') {
+                estadoSelect.addEventListener('change', () => renderContratistaView());
+            }
+            if (tecnicoSelect && typeof tecnicoSelect.addEventListener === 'function') {
+                tecnicoSelect.addEventListener('change', () => renderContratistaView());
+            }
+            if (empresaSelect && typeof empresaSelect.addEventListener === 'function') {
+                empresaSelect.addEventListener('change', () => renderContratistaView());
+            }
+            if (btnExport && typeof btnExport.addEventListener === 'function') {
+                btnExport.addEventListener('click', () => exportContratistaXlsx(lastVisibleEntries));
+            }
+            if (btnCopyWhatsapp && typeof btnCopyWhatsapp.addEventListener === 'function') {
+                btnCopyWhatsapp.addEventListener('click', () => copyContratistaWhatsapp(lastVisibleEntries, btnCopyWhatsapp));
+            }
+            if (btnCopyTable && typeof btnCopyTable.addEventListener === 'function') {
+                btnCopyTable.addEventListener('click', () => copyContratistaTable(lastVisibleEntries, btnCopyTable));
+            }
+            if (workloadGrid && typeof workloadGrid.addEventListener === 'function') {
+                workloadGrid.addEventListener('click', ev => {
+                    const card = ev.target && typeof ev.target.closest === 'function'
+                        ? ev.target.closest('[data-tech-key]')
+                        : null;
+                    if (!card) return;
+                    const techKey = card.getAttribute('data-tech-key') || '';
+                    const sel = document.getElementById('selectContratistaTecnico');
+                    if (sel) {
+                        const curr = sel.value || '';
+                        sel.value = (curr === techKey) ? '' : techKey;
+                    }
+                    renderContratistaView();
+                });
+            }
+            if (chartFilterBar && typeof chartFilterBar.addEventListener === 'function') {
+                chartFilterBar.addEventListener('click', ev => {
+                    const btn = ev.target && typeof ev.target.closest === 'function'
+                        ? ev.target.closest('[data-clear-plazo]')
+                        : null;
+                    if (!btn) return;
+                    activePlazoFilter = '';
+                    renderContratistaView();
+                });
+            }
         }
-        if (estadoSelect) {
-            estadoSelect.addEventListener('change', () => renderContratistaView());
-        }
-        if (tecnicoSelect) {
-            tecnicoSelect.addEventListener('change', () => renderContratistaView());
-        }
-        if (empresaSelect) {
-            empresaSelect.addEventListener('change', () => renderContratistaView());
-        }
-        if (btnExport) {
-            btnExport.addEventListener('click', () => exportContratistaXlsx(lastVisibleEntries));
-        }
-        if (btnCopyWhatsapp) {
-            btnCopyWhatsapp.addEventListener('click', () => copyContratistaWhatsapp(lastVisibleEntries, btnCopyWhatsapp));
-        }
-        if (btnCopyTable) {
-            btnCopyTable.addEventListener('click', () => copyContratistaTable(lastVisibleEntries, btnCopyTable));
-        }
-        if (workloadGrid) {
-            workloadGrid.addEventListener('click', ev => {
-                const card = ev.target && typeof ev.target.closest === 'function'
-                    ? ev.target.closest('[data-tech-key]')
+
+        const tbody = document.getElementById('contratistaTableBody');
+        if (tbody && boundTableBodyEl !== tbody && typeof tbody.addEventListener === 'function') {
+            boundTableBodyEl = tbody;
+
+            tbody.addEventListener('change', ev => {
+                const input = ev && ev.target && typeof ev.target.closest === 'function'
+                    ? ev.target.closest('input[data-route-ticket]')
                     : null;
-                if (!card) return;
-                const techKey = card.getAttribute('data-tech-key') || '';
-                const sel = document.getElementById('selectContratistaTecnico');
-                if (sel) {
-                    const curr = sel.value || '';
-                    sel.value = (curr === techKey) ? '' : techKey;
+                if (!input) return;
+                const ticket = cleanVal(input.getAttribute('data-route-ticket'));
+                if (!ticket) return;
+                const rawVal = String(input.value === null || input.value === undefined ? '' : input.value).trim();
+                const ordenRuta = rawVal === '' ? null : parseOrdenRuta(rawVal);
+                if (rawVal !== '' && ordenRuta === null) {
+                    input.value = '';
                 }
-                renderContratistaView();
+                const svc = getContractorServiceSafe();
+                if (svc && typeof svc.saveContractorRouteOrder === 'function') {
+                    svc.saveContractorRouteOrder([{ ticket, ordenRuta }]);
+                }
             });
-        }
-        if (chartFilterBar) {
-            chartFilterBar.addEventListener('click', ev => {
-                const btn = ev.target && typeof ev.target.closest === 'function'
-                    ? ev.target.closest('[data-clear-plazo]')
-                    : null;
-                if (!btn) return;
-                activePlazoFilter = '';
-                renderContratistaView();
+
+            tbody.addEventListener('click', ev => {
+                const target = ev && ev.target && typeof ev.target.closest === 'function' ? ev.target : null;
+                if (!target) return;
+
+                const moveBtn = target.closest('button[data-route-move]');
+                if (moveBtn) {
+                    const ticket = cleanVal(moveBtn.getAttribute('data-route-ticket'));
+                    const dir = Number(moveBtn.getAttribute('data-route-move'));
+                    const updates = reorderContractorRouteEntries(lastVisibleEntries, ticket, dir);
+                    if (updates.length > 0) {
+                        const svc = getContractorServiceSafe();
+                        if (svc && typeof svc.saveContractorRouteOrder === 'function') {
+                            svc.saveContractorRouteOrder(updates);
+                        }
+                    }
+                    return;
+                }
+
+                const delBtn = target.closest('button[data-delete-contractor-ticket]');
+                if (delBtn) {
+                    const ticket = cleanVal(delBtn.getAttribute('data-delete-contractor-ticket'));
+                    if (!ticket) return;
+                    const askConfirm = typeof confirm === 'function'
+                        ? confirm
+                        : (typeof window !== 'undefined' && typeof window.confirm === 'function' ? window.confirm : null);
+                    const ok = askConfirm ? askConfirm('¿Eliminar el registro de supervisión del ticket #' + ticket + '?') : true;
+                    if (!ok) return;
+                    const svc = getContractorServiceSafe();
+                    if (svc && typeof svc.deleteContractorLog === 'function') {
+                        svc.deleteContractorLog(ticket);
+                    }
+                    return;
+                }
+
+                const focusBtn = target.closest('button[data-focus-ticket]');
+                if (focusBtn) {
+                    const ticket = cleanVal(focusBtn.getAttribute('data-focus-ticket'));
+                    if (!ticket) return;
+                    const win = typeof window !== 'undefined' ? window : root;
+                    if (win && typeof win.showMapView === 'function') win.showMapView();
+                    if (win && typeof win.navigateToTicketOnMap === 'function') win.navigateToTicketOnMap(ticket);
+                }
             });
         }
     }
@@ -1130,7 +1435,7 @@
             assignedContractor
         });
 
-        syncSelectOptions(
+        syncEstadoSelectOptions(
             estadoSelect,
             scopedAll.map(r => cleanVal(r.estado).toUpperCase()),
             'Todos los estados'
@@ -1173,11 +1478,11 @@
             : (root && root.ContractorChartsManager ? root.ContractorChartsManager : null);
 
         if (chartsMgr && typeof chartsMgr.renderContractorCharts === 'function') {
-            if (!chartsCollapseBound && typeof chartsMgr.initChartsCollapseToggle === 'function') {
-                chartsCollapseBound = true;
+            const gridEl = document.getElementById('contratistaChartsGrid');
+            if (gridEl && boundChartsGridEl !== gridEl && typeof chartsMgr.initChartsCollapseToggle === 'function') {
+                boundChartsGridEl = gridEl;
                 chartsMgr.initChartsCollapseToggle();
             }
-            const gridEl = document.getElementById('contratistaChartsGrid');
             if (gridEl) {
                 chartsMgr.renderContractorCharts({
                     gridEl,
@@ -1186,7 +1491,7 @@
                     recordsMap,
                     activeFilters: {
                         tecnico: tecnicoFilter,
-                        estado: estadoFilter,
+                        estado: mapSelectEstadoToChartFilter(estadoFilter),
                         plazo: activePlazoFilter
                     },
                     onFilterSelect: handleChartFilterSelect
@@ -1243,7 +1548,7 @@
                 : 'No se encontraron registros que coincidan con los filtros aplicados.';
             tbody.innerHTML = `
                 <tr>
-                    <td colspan="13" class="td-empty-cell">${escapeHtmlSafe(emptyMsg)}</td>
+                    <td colspan="14" class="td-empty-cell">${escapeHtmlSafe(emptyMsg)}</td>
                 </tr>
             `;
             return entries;
@@ -1255,20 +1560,41 @@
             const estado = cleanVal(row.estado) || 'PENDIENTE';
             const badgeClass = getBadgeClassSafe(estado);
             const descargo = cleanVal(row.descargo);
+            const ordenVal = parseOrdenRuta(row.ordenRuta);
+            const isClosedRow = Boolean(
+                svc && typeof svc.isTicketClosedForContractor === 'function'
+                    ? svc.isTicketClosedForContractor(ticket)
+                    : EJECUTADO_STATES.has(normalizeText(estado))
+            );
 
-            let actionHtml = '<span class="sup-cell-muted">—</span>';
+            const ticketCellHtml = `<button type="button" class="td-ticket-link contr-ticket-map-btn" data-focus-ticket="${escTicket}" title="Ubicar ticket ${escTicket} en el mapa"><strong>${escTicket || '--'}</strong></button>`;
+
+            const rutaCellHtml = (canEdit && !isClosedRow)
+                ? `<div class="contr-route-controls"><input type="number" min="1" max="999" class="contr-route-input" data-route-ticket="${escTicket}" value="${ordenVal !== null ? ordenVal : ''}" placeholder="—" aria-label="Orden de ruta para ticket ${escTicket}"><div class="contr-route-arrows"><button type="button" class="contr-route-arrow" data-route-move="-1" data-route-ticket="${escTicket}" title="Subir en ruta">▲</button><button type="button" class="contr-route-arrow" data-route-move="1" data-route-ticket="${escTicket}" title="Bajar en ruta">▼</button></div></div>`
+                : (ordenVal !== null ? `<span class="contr-route-badge">#${ordenVal}</span>` : '<span class="sup-cell-muted">--</span>');
+
+            const actionButtons = [];
             if (canEdit) {
-                const isClosedRow = Boolean(
-                    svc && typeof svc.isTicketClosedForContractor === 'function'
-                        ? svc.isTicketClosedForContractor(ticket)
-                        : false
+                actionButtons.push(
+                    isClosedRow
+                        ? `<button type="button" class="ops-btn ops-btn-secondary ops-btn-sm contr-action-btn is-locked" onclick="openContractorSupModal('${escTicket}')" title="Ticket cerrado (${escapeHtmlSafe(estado)}) — Solo lectura">🔒 Ver</button>`
+                        : `<button type="button" class="ops-btn ops-btn-secondary ops-btn-sm contr-action-btn" onclick="openContractorSupModal('${escTicket}')" title="Editar seguimiento y descargo del ticket ${escTicket}">✏️ Editar</button>`
                 );
-                actionHtml = isClosedRow
-                    ? `<button type="button" class="ops-btn ops-btn-secondary ops-btn-sm contr-action-btn is-locked" onclick="openContractorSupModal('${escTicket}')" title="Ticket cerrado (${escapeHtmlSafe(estado)}) — Solo lectura">🔒 Ver</button>`
-                    : `<button type="button" class="ops-btn ops-btn-secondary ops-btn-sm contr-action-btn" onclick="openContractorSupModal('${escTicket}')" title="Editar seguimiento y descargo del ticket ${escTicket}">✏️ Editar</button>`;
             } else if (isAdmin) {
-                actionHtml = `<button type="button" class="ops-btn ops-btn-secondary ops-btn-sm contr-action-btn" onclick="openSupervisorModal('${escTicket}')" title="Abrir ticket ${escTicket} en Supervisión PLUZ">🛡️ Ver en PLUZ</button>`;
+                actionButtons.push(
+                    `<button type="button" class="ops-btn ops-btn-secondary ops-btn-sm contr-action-btn" onclick="openSupervisorModal('${escTicket}')" title="Abrir ticket ${escTicket} en Supervisión PLUZ">🛡️ Ver en PLUZ</button>`
+                );
             }
+
+            if (ticket && ((canEdit && !isClosedRow) || isAdmin)) {
+                actionButtons.push(
+                    `<button type="button" class="ops-btn ops-btn-secondary ops-btn-sm contr-action-btn contr-delete-btn" data-delete-contractor-ticket="${escTicket}" title="Eliminar registro de supervisión del ticket ${escTicket}" aria-label="Eliminar registro ${escTicket}">🗑️</button>`
+                );
+            }
+
+            const actionHtml = actionButtons.length > 0
+                ? `<div class="contr-action-group">${actionButtons.join('')}</div>`
+                : '<span class="sup-cell-muted">—</span>';
 
             const tecnicoName = cleanVal(row.tecnico);
             const tecnicoTel = cleanVal(row.tecnicoTelefono);
@@ -1284,11 +1610,12 @@
 
             return `
                 <tr>
-                    <td class="td-cell-mono"><strong>${escTicket || '--'}</strong></td>
+                    <td class="td-cell-mono">${ticketCellHtml}</td>
                     <td class="td-cell-mono">${escapeHtmlSafe(cleanVal(row.odm) || '--')}</td>
                     <td><span class="tech-tag-badge tech-tag-empresa">${escapeHtmlSafe(cleanVal(row.empresa) || '--')}</span></td>
                     <td><span class="sup-status-badge ${badgeClass}">${escapeHtmlSafe(estado)}</span></td>
                     <td>${tecnicoCellHtml}</td>
+                    <td class="td-cell-center contr-route-cell">${rutaCellHtml}</td>
                     <td class="td-cell-mono">${escapeHtmlSafe(cleanVal(row.codigo) || '--')}</td>
                     <td class="td-cell-mono">${escapeHtmlSafe(cleanVal(row.horaRestauracion) || '--')}</td>
                     <td class="contratista-descargo-cell" title="${escapeHtmlSafe(descargo)}">${descargo ? escapeHtmlSafe(descargo) : '<span class="sup-cell-muted">Sin descargo</span>'}</td>
@@ -1305,6 +1632,13 @@
     }
 
     return {
+        CAT_EN_CURSO,
+        CAT_ALERTA,
+        CAT_CERRADO,
+        parseOrdenRuta,
+        reorderContractorRouteEntries,
+        syncEstadoSelectOptions,
+        handleChartFilterSelect,
         getVisibleContractorEntries,
         resolveDeadlineBucketForTicket,
         getScopedCompanyOmsRecords,
@@ -1313,6 +1647,7 @@
         computeContractorKpis,
         computeContractorTechWorkload,
         resolveOmsGeoForTicket,
+        buildContratistaMultiStopMapsUrl,
         buildContratistaWhatsappDispatch,
         buildContratistaTsvTable,
         copyContratistaWhatsapp,

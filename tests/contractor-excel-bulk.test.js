@@ -270,3 +270,114 @@ test('7. UI helpers are graceful no-ops in headless Node environment without DOM
     const preview = excelBulk.updateContractorExcelPreview();
     assert.deepEqual(preview, { parsed: [], resolved: [], conflicts: [], matchedCount: 0 });
 });
+
+test('8. buildExcelBatchEntries assigns per-technician 1-based ordenRuta when assignRouteOrder is true', () => {
+    const items = [
+        { ticket: 'TK-701', resolvedJc: 'ACHO MANUYAMA CARLOS', tecnicoTelefono: '999111222', tecnicoInfo: 'REPARACIONES · BT' },
+        { ticket: 'TK-702', resolvedJc: 'ANA TORRES', tecnicoTelefono: '', tecnicoInfo: '' },
+        { ticket: 'TK-703', resolvedJc: 'ACHO MANUYAMA CARLOS', tecnicoTelefono: '999111222', tecnicoInfo: 'REPARACIONES · BT' },
+        { ticket: 'TK-704', resolvedJc: 'ANA TORRES', tecnicoTelefono: '', tecnicoInfo: '' },
+        { ticket: 'TK-705', resolvedJc: 'ACHO MANUYAMA CARLOS', tecnicoTelefono: '999111222', tecnicoInfo: 'REPARACIONES · BT' }
+    ];
+
+    const entries = excelBulk.buildExcelBatchEntries({
+        items,
+        estado: 'EN CAMINO',
+        tdOmsRecordsRef: [],
+        mapLocationsRef: [],
+        assignRouteOrder: true
+    });
+
+    assert.equal(entries.length, 5);
+    assert.deepEqual(
+        entries.map((e) => ({ ticket: e.ticket, tecnico: e.tecnico, ordenRuta: e.ordenRuta })),
+        [
+            { ticket: 'TK-701', tecnico: 'ACHO MANUYAMA CARLOS', ordenRuta: 1 },
+            { ticket: 'TK-702', tecnico: 'ANA TORRES', ordenRuta: 1 },
+            { ticket: 'TK-703', tecnico: 'ACHO MANUYAMA CARLOS', ordenRuta: 2 },
+            { ticket: 'TK-704', tecnico: 'ANA TORRES', ordenRuta: 2 },
+            { ticket: 'TK-705', tecnico: 'ACHO MANUYAMA CARLOS', ordenRuta: 3 }
+        ]
+    );
+});
+
+test('9. handleSaveContractorExcelBulk awaits OperaLog turns when _cachedTurns is empty and respects #chkContractorExcelAssignRoute', async () => {
+    const modPath = path.join(ROOT, 'assets', 'js', 'components', 'contractorExcelBulkManager.js');
+    delete require.cache[modPath];
+
+    let savedBatch = null;
+    let loadTurnsCalls = 0;
+
+    const elements = {
+        contractorExcelTicketsInput: {
+            value: 'TK-801\tacho manuyama\nTK-802\tacho manuyama'
+        },
+        contractorExcelBulkAlert: {
+            textContent: '',
+            style: { display: 'none' },
+            className: ''
+        },
+        btnSaveContractorExcelBulk: {
+            disabled: false,
+            textContent: 'Guardar'
+        },
+        chkContractorExcelAssignRoute: {
+            checked: true
+        }
+    };
+
+    global.window = global;
+    global.document = {
+        readyState: 'complete',
+        getElementById: (id) => elements[id] || null,
+        addEventListener: () => {}
+    };
+    global.tdOmsRecords = [
+        { ticket: 'TK-801', odm: 'ODM-801', sed: 'SED-1', suministro: '111', intervalo: 'BT-1' },
+        { ticket: 'TK-802', odm: 'ODM-802', sed: 'SED-2', suministro: '222', intervalo: 'BT-1' }
+    ];
+    global.ContractorSupervisionService = {
+        canEditContractorSupervision: () => true,
+        loadContractorOperaLogTurns: async () => {
+            loadTurnsCalls++;
+            await new Promise((r) => setTimeout(r, 15));
+            return {
+                ok: true,
+                rows: [
+                    {
+                        nombres: 'ACHO MANUYAMA CARLOS',
+                        celular: '999111222',
+                        frente: 'REPARACIONES',
+                        skill: 'BT'
+                    }
+                ]
+            };
+        },
+        saveContractorBatchLog: async (entries) => {
+            savedBatch = entries;
+            return { success: true, count: entries.length };
+        }
+    };
+
+    try {
+        const freshExcelBulk = require(modPath);
+        assert.equal(typeof freshExcelBulk.handleSaveContractorExcelBulk, 'function');
+
+        await freshExcelBulk.handleSaveContractorExcelBulk();
+
+        assert.equal(loadTurnsCalls, 1);
+        assert.ok(Array.isArray(savedBatch));
+        assert.equal(savedBatch.length, 2);
+        assert.equal(savedBatch[0].tecnico, 'ACHO MANUYAMA CARLOS');
+        assert.equal(savedBatch[0].tecnicoTelefono, '999111222');
+        assert.equal(savedBatch[0].tecnicoInfo, 'REPARACIONES · BT');
+        assert.equal(savedBatch[0].ordenRuta, 1);
+        assert.equal(savedBatch[1].ordenRuta, 2);
+    } finally {
+        delete global.window;
+        delete global.document;
+        delete global.tdOmsRecords;
+        delete global.ContractorSupervisionService;
+        delete require.cache[modPath];
+    }
+});

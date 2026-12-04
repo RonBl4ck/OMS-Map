@@ -158,3 +158,166 @@ test('handleLogin guarda data.config en sesión si viene en la respuesta', async
         global.fetch = origFetch;
     }
 });
+
+test('loadData invalida oms_contractor_supervisor_csv y oms_supervisor_csv una sola vez en recarga F5 (reload)', async () => {
+    const origPerformance = global.performance;
+    const origFetch = global.fetch;
+    const origPapa = global.Papa;
+
+    global.GOOGLE_SHEET_CSV_URL = 'https://docs.google.com/spreadsheets/d/123/pub?output=csv';
+    global.GOOGLE_SHEET_EJECUTADOS_URL = '';
+    global.GOOGLE_SHEET_LLAMADAS_URL = '';
+    global.GOOGLE_SHEET_TECNICOS_URL = '';
+    global.GOOGLE_SHEET_SED_CRITICAS_URL = '';
+    global.GOOGLE_SHEET_SUMINISTROS_IMPORTANTES_URL = '';
+    global.GOOGLE_SHEET_SUPERVISOR_URL = '';
+    global.GOOGLE_SHEET_CONTRACTOR_SUPERVISOR_URL = '';
+    global.GOOGLE_SHEET_CREACION_ODM_URL = '';
+    global.CONTRACTOR_SUPERVISION_ACTIVE = false;
+    global.CONTRACTOR_SUPERVISION_ENABLED = [];
+
+    global.Papa = {
+        parse: (_input, opts) => {
+            if (opts && typeof opts.complete === 'function') {
+                opts.complete({ data: [] });
+            }
+        }
+    };
+    global.fetch = async () => ({
+        ok: true,
+        json: async () => ({
+            sheets_url: 'https://docs.google.com/spreadsheets/d/123/pub?output=csv',
+            contractor_supervision_active: false,
+            contractor_supervision_enabled: []
+        }),
+        text: async () => ''
+    });
+
+    try {
+        // 1) Normal navigation ('navigate') must NOT clear caches
+        if (typeof authModule._resetReloadCacheFlagForTests === 'function') {
+            authModule._resetReloadCacheFlagForTests();
+        }
+        global.performance = {
+            getEntriesByType: (type) => (type === 'navigation' ? [{ type: 'navigate' }] : [])
+        };
+        assert.equal(authModule.isPageReloadNavigation(), false);
+        global.sessionStorage.clear();
+        global.sessionStorage.setItem('oms_user_role', 'contractor');
+        global.sessionStorage.setItem('oms_contractor_supervisor_csv', 'cached_contractor_csv');
+        global.sessionStorage.setItem('oms_supervisor_csv', 'cached_pluz_csv');
+
+        await authModule.loadData();
+        assert.equal(global.sessionStorage.getItem('oms_contractor_supervisor_csv'), 'cached_contractor_csv');
+        assert.equal(global.sessionStorage.getItem('oms_supervisor_csv'), 'cached_pluz_csv');
+
+        // 2) Reload ('reload') clears both caches on the first loadData() call, but NOT on the second call
+        if (typeof authModule._resetReloadCacheFlagForTests === 'function') {
+            authModule._resetReloadCacheFlagForTests();
+        }
+        global.performance = {
+            getEntriesByType: (type) => (type === 'navigation' ? [{ type: 'reload' }] : [])
+        };
+        assert.equal(authModule.isPageReloadNavigation(), true);
+
+        await authModule.loadData();
+        assert.equal(global.sessionStorage.getItem('oms_contractor_supervisor_csv'), null, 'Reload must clear oms_contractor_supervisor_csv');
+        assert.equal(global.sessionStorage.getItem('oms_supervisor_csv'), null, 'Reload must clear oms_supervisor_csv');
+
+        // Repopulate and call loadData() again in same page lifecycle -> must NOT clear again
+        global.sessionStorage.setItem('oms_contractor_supervisor_csv', 'fresh_in_session');
+        global.sessionStorage.setItem('oms_supervisor_csv', 'fresh_pluz_in_session');
+        await authModule.loadData();
+        assert.equal(global.sessionStorage.getItem('oms_contractor_supervisor_csv'), 'fresh_in_session');
+        assert.equal(global.sessionStorage.getItem('oms_supervisor_csv'), 'fresh_pluz_in_session');
+    } finally {
+        global.performance = origPerformance;
+        global.fetch = origFetch;
+        global.Papa = origPapa;
+    }
+});
+
+test('loadData precarga OperaLog para contratista y prioriza loadContractorLogsLive sobre CSV público', async () => {
+    const origFetch = global.fetch;
+    const origPapa = global.Papa;
+    const origSvc = global.ContractorSupervisionService;
+
+    global.GOOGLE_SHEET_CSV_URL = 'https://docs.google.com/spreadsheets/d/123/pub?output=csv';
+    global.GOOGLE_SHEET_EJECUTADOS_URL = '';
+    global.GOOGLE_SHEET_LLAMADAS_URL = '';
+    global.GOOGLE_SHEET_TECNICOS_URL = '';
+    global.GOOGLE_SHEET_SED_CRITICAS_URL = '';
+    global.GOOGLE_SHEET_SUMINISTROS_IMPORTANTES_URL = '';
+    global.GOOGLE_SHEET_SUPERVISOR_URL = '';
+    global.GOOGLE_SHEET_CONTRACTOR_SUPERVISOR_URL = '';
+    global.GOOGLE_SHEET_CREACION_ODM_URL = '';
+    global.CONTRACTOR_SUPERVISION_ACTIVE = true;
+    global.CONTRACTOR_SUPERVISION_ENABLED = ['ALFACO'];
+
+    let preloadCalledWith = null;
+    let liveCalls = 0;
+    let csvFetches = 0;
+    let liveSupportedResponse = true;
+
+    global.ContractorSupervisionService = {
+        loadContractorOperaLogTurns: async (force) => {
+            preloadCalledWith = force;
+            return { ok: true, rows: [] };
+        },
+        loadContractorLogsLive: async () => {
+            liveCalls++;
+            if (liveSupportedResponse) {
+                return { ok: true, liveSupported: true, rows: [{ Ticket: 'T-1' }] };
+            }
+            return { ok: false, liveSupported: false, rows: [] };
+        },
+        buildContractorMapFromRows: () => {}
+    };
+
+    global.Papa = {
+        parse: (_input, opts) => {
+            if (opts && typeof opts.complete === 'function') {
+                opts.complete({ data: [{ Ticket: 'CSV-1' }] });
+            }
+        }
+    };
+
+    global.fetch = async (url) => {
+        if (String(url).includes('contractor-csv-sheet')) {
+            csvFetches++;
+            return { ok: true, text: async () => 'Ticket\nCSV-1' };
+        }
+        return {
+            ok: true,
+            json: async () => ({
+                sheets_url: 'https://docs.google.com/spreadsheets/d/123/pub?output=csv',
+                contractor_supervision_active: true,
+                contractor_supervision_enabled: ['ALFACO'],
+                sheets_url_contractor_supervisor: 'https://example.com/contractor-csv-sheet'
+            }),
+            text: async () => ''
+        };
+    };
+
+    try {
+        global.sessionStorage.clear();
+        global.sessionStorage.setItem('oms_user_role', 'contractor');
+        global.sessionStorage.setItem('oms_assigned_contractor', 'ALFACO');
+
+        // Case 1: Live read supported -> skips stale CSV fetch AND preloads OperaLog turns
+        await authModule.loadData();
+        assert.equal(preloadCalledWith, false, 'Should preload OperaLog turns with forceRefresh=false for contractor');
+        assert.equal(liveCalls, 1);
+        assert.equal(csvFetches, 0, 'Must skip CSV fetch when loadContractorLogsLive succeeds');
+
+        // Case 2: Live read unsupported -> falls back seamlessly to CSV fetch
+        liveSupportedResponse = false;
+        await authModule.loadData();
+        assert.equal(liveCalls, 2);
+        assert.equal(csvFetches, 1, 'Must fall back to CSV fetch when live read is unsupported');
+    } finally {
+        global.fetch = origFetch;
+        global.Papa = origPapa;
+        global.ContractorSupervisionService = origSvc;
+    }
+});

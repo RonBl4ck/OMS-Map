@@ -4,6 +4,8 @@ const path = require('node:path');
 
 const bulkManagerPath = path.resolve(__dirname, '../assets/js/components/contractorMapBulkManager.js');
 const markersManagerPath = path.resolve(__dirname, '../assets/js/components/markersManager.js');
+const mapPopupsPath = path.resolve(__dirname, '../assets/js/templates/mapPopups.js');
+const mapManagerPath = path.resolve(__dirname, '../assets/js/components/mapManager.js');
 
 function resetGlobals() {
     delete global.window;
@@ -13,6 +15,8 @@ function resetGlobals() {
     delete global.ContractorMapBulkManager;
     delete global.MarkersManager;
     delete global.MapPopups;
+    delete global.MapManager;
+    delete global.visibleMapLocations;
     delete global.OperaLogService;
     delete global.markerMap;
     delete global.markersGroup;
@@ -28,6 +32,8 @@ function resetGlobals() {
     delete global.getTicketContractorStatusForMap;
     delete require.cache[bulkManagerPath];
     delete require.cache[markersManagerPath];
+    delete require.cache[mapPopupsPath];
+    delete require.cache[mapManagerPath];
 }
 
 function loadFreshBulkManager(overrides = {}) {
@@ -593,4 +599,425 @@ test('MarkersManager.filterMapMarkers filtra por estado_contratista (SIN ESTADO,
     MarkersManager.refreshContractorMarkers(['TK-1']);
     assert.equal(locs[0].estado_contratista, 'PENDIENTE');
     assert.ok(optionsUpdates.some((u) => u.type === 'opts' && u.vals.includes('PENDIENTE') && u.vals.includes('EJECUTADO')));
+});
+
+test('setupMapMarkers desactiva autoPan/click nativo del popup en multi-select y usa keyboard: false', () => {
+    resetGlobals();
+    global.window = global;
+
+    let bulkMode = true;
+    const toggledTickets = [];
+    const markerOptionsPassed = [];
+    const createdMarkers = [];
+
+    global.L = {
+        divIcon: (opts) => ({ opts }),
+        point: (x, y) => ({ x, y }),
+        marker: (latlng, opts) => {
+            markerOptionsPassed.push(opts);
+            let popupOpen = false;
+            let openPopupCount = 0;
+            let closePopupCount = 0;
+            const listeners = new Map();
+            const m = {
+                latlng,
+                _openPopup: function defaultOpenPopup() {
+                    openPopupCount++;
+                    popupOpen = true;
+                },
+                bindPopup() {
+                    listeners.set('click', [this._openPopup]);
+                    return this;
+                },
+                on(ev, fn) {
+                    const list = listeners.get(ev) || [];
+                    list.push(fn);
+                    listeners.set(ev, list);
+                    return this;
+                },
+                off(ev, fn) {
+                    const list = listeners.get(ev) || [];
+                    listeners.set(ev, list.filter((cb) => cb !== fn));
+                    return this;
+                },
+                openPopup() {
+                    openPopupCount++;
+                    popupOpen = true;
+                },
+                closePopup() {
+                    closePopupCount++;
+                    popupOpen = false;
+                },
+                isPopupOpen() {
+                    return popupOpen;
+                },
+                fireClick() {
+                    const list = (listeners.get('click') || []).slice();
+                    list.forEach((cb) => cb.call(this, {}));
+                },
+                getStats() {
+                    return { openPopupCount, closePopupCount, popupOpen };
+                }
+            };
+            createdMarkers.push(m);
+            return m;
+        }
+    };
+
+    global.ContractorMapBulkManager = {
+        isBulkSelectMode: () => bulkMode,
+        toggleTicketSelection: (tk) => toggledTickets.push(tk),
+        syncContractorMapToolbarVisibility: () => {},
+        refreshContractorLegendCounts: () => {}
+    };
+    global.markersGroup = { clearLayers: () => {} };
+    global.markerMap = new Map();
+    global.tdOmsRecords = [];
+    global.mapLocations = [
+        { ticket: 'TK-900', falla: 'BT', lat: -12.01, lon: -77.01, sla: { statusClass: '', label: 'OK' } }
+    ];
+
+    const MarkersManager = require(markersManagerPath);
+    MarkersManager.setupMapMarkers();
+
+    assert.equal(markerOptionsPassed.length, 1);
+    assert.equal(markerOptionsPassed[0].keyboard, false);
+
+    const marker = createdMarkers[0];
+    // En modo multi-select: NUNCA abre popup (evitando autoPan) y alterna selección
+    marker.fireClick();
+    assert.deepEqual(toggledTickets, ['TK-900']);
+    assert.equal(marker.getStats().openPopupCount, 0);
+    assert.equal(marker.getStats().closePopupCount, 0);
+
+    // Fuera de multi-select: sí abre popup normalmente
+    bulkMode = false;
+    marker.fireClick();
+    assert.deepEqual(toggledTickets, ['TK-900']);
+    assert.equal(marker.getStats().openPopupCount, 1);
+    assert.equal(marker.getStats().popupOpen, true);
+
+    // Si vuelve a multi-select con popup abierto, lo cierra sin volver a abrirlo
+    bulkMode = true;
+    marker.fireClick();
+    assert.deepEqual(toggledTickets, ['TK-900', 'TK-900']);
+    assert.equal(marker.getStats().openPopupCount, 1);
+    assert.equal(marker.getStats().closePopupCount, 1);
+    assert.equal(marker.getStats().popupOpen, false);
+});
+
+test('setupMapMarkers soporta marcadores mock simples sin _openPopup en ambos modos', () => {
+    resetGlobals();
+    global.window = global;
+
+    let bulkMode = true;
+    let openCalls = 0;
+    let closeCalls = 0;
+    let clickHandler = null;
+    const toggled = [];
+
+    global.L = {
+        divIcon: (opts) => ({ opts }),
+        point: (x, y) => ({ x, y }),
+        marker: () => ({
+            bindPopup() { return this; },
+            on(ev, fn) { if (ev === 'click') clickHandler = fn; return this; },
+            openPopup() { openCalls++; },
+            closePopup() { closeCalls++; }
+        })
+    };
+    global.ContractorMapBulkManager = {
+        isBulkSelectMode: () => bulkMode,
+        toggleTicketSelection: (tk) => toggled.push(tk)
+    };
+    global.markersGroup = { clearLayers: () => {} };
+    global.markerMap = new Map();
+    global.tdOmsRecords = [];
+    global.mapLocations = [{ ticket: 'TK-SIMPLE', falla: 'BT', lat: -12.0, lon: -77.0 }];
+
+    const MarkersManager = require(markersManagerPath);
+    MarkersManager.setupMapMarkers();
+
+    clickHandler({});
+    assert.deepEqual(toggled, ['TK-SIMPLE']);
+    assert.equal(openCalls, 0);
+    assert.equal(closeCalls, 1);
+
+    bulkMode = false;
+    clickHandler({});
+    assert.equal(openCalls, 1);
+});
+
+test('getTicketSelectionOrder, moveSelectedTicket, sortSelectedTicketsByProximity y renumeración al deseleccionar', () => {
+    const refreshedCalls = [];
+    const mockMarkerMap = new Map([
+        ['tk-a', { marker: {}, loc: { ticket: 'TK-A', lat: -12.0000, lon: -77.0000 } }],
+        ['tk-b', { marker: {}, loc: { ticket: 'TK-B', lat: -12.2000, lon: -77.2000 } }], // lejos
+        ['tk-c', { marker: {}, loc: { ticket: 'TK-C', lat: -12.0050, lon: -77.0050 } }], // cerca de A
+        ['tk-nocoord', { marker: {}, loc: { ticket: 'TK-NOCOORD', lat: '', lon: '' } }]
+    ]);
+
+    const manager = loadFreshBulkManager({
+        markerMap: mockMarkerMap,
+        ContractorSupervisionService: {
+            canEditContractorSupervision: () => true
+        },
+        MarkersManager: {
+            refreshContractorMarkers: (tickets) => refreshedCalls.push(tickets)
+        }
+    });
+
+    assert.equal(manager.getTicketSelectionOrder('TK-A'), 0);
+
+    manager.toggleTicketSelection('TK-A');
+    manager.toggleTicketSelection('TK-B');
+    manager.toggleTicketSelection('TK-C');
+
+    assert.equal(manager.getTicketSelectionOrder('tk-a'), 1);
+    assert.equal(manager.getTicketSelectionOrder('TK-B'), 2);
+    assert.equal(manager.getTicketSelectionOrder('TK-C'), 3);
+
+    // Al quitar TK-A (#1), TK-B pasa a #1 y TK-C pasa a #2, refrescando todos los restantes también
+    refreshedCalls.length = 0;
+    manager.toggleTicketSelection('TK-A');
+    assert.equal(manager.getTicketSelectionOrder('TK-A'), 0);
+    assert.equal(manager.getTicketSelectionOrder('TK-B'), 1);
+    assert.equal(manager.getTicketSelectionOrder('TK-C'), 2);
+    const lastRefreshOnRemove = refreshedCalls[refreshedCalls.length - 1];
+    assert.ok(lastRefreshOnRemove.includes('TK-B'));
+    assert.ok(lastRefreshOnRemove.includes('TK-C'));
+
+    // Re-agregamos TK-A al final -> [TK-B, TK-C, TK-A] y movemos TK-A hacia arriba (-1)
+    manager.toggleTicketSelection('TK-A');
+    assert.deepEqual(manager.getSelectedTickets(), ['TK-B', 'TK-C', 'TK-A']);
+    const afterMoveUp = manager.moveSelectedTicket('TK-A', -1);
+    assert.deepEqual(afterMoveUp, ['TK-B', 'TK-A', 'TK-C']);
+    assert.equal(manager.getTicketSelectionOrder('TK-A'), 2);
+    assert.equal(manager.getTicketSelectionOrder('TK-C'), 3);
+
+    // Mover primero hacia -1 no rompe límites
+    assert.deepEqual(manager.moveSelectedTicket('TK-B', -1), ['TK-B', 'TK-A', 'TK-C']);
+
+    // Orden por proximidad Haversine empezando desde el #1 con coords válidas:
+    // Selección: [TK-A (-12.000,-77.000), TK-B (-12.200,-77.200), TK-NOCOORD, TK-C (-12.005,-77.005)]
+    manager.clearSelection();
+    manager.toggleTicketSelection('TK-A');
+    manager.toggleTicketSelection('TK-B');
+    manager.toggleTicketSelection('TK-NOCOORD');
+    manager.toggleTicketSelection('TK-C');
+
+    const sorted = manager.sortSelectedTicketsByProximity(mockMarkerMap);
+    assert.deepEqual(sorted, ['TK-A', 'TK-C', 'TK-B', 'TK-NOCOORD']);
+    assert.equal(manager.getTicketSelectionOrder('TK-A'), 1);
+    assert.equal(manager.getTicketSelectionOrder('TK-C'), 2);
+    assert.equal(manager.getTicketSelectionOrder('TK-B'), 3);
+    assert.equal(manager.getTicketSelectionOrder('TK-NOCOORD'), 4);
+});
+
+test('buildBatchEntriesFromSelection soporta assignRouteOrder y coincidencia parcial inteligente de JC', () => {
+    const manager = loadFreshBulkManager();
+
+    const turns = [
+        {
+            nombres: 'ACHO MANUYAMA CARLOS',
+            celular: '999111222',
+            frente: 'REPARACIONES',
+            skill: 'BT'
+        }
+    ];
+
+    const entriesWithRoute = manager.buildBatchEntriesFromSelection({
+        selectedKeys: ['TK-1', 'TK-2'],
+        estado: 'EN CAMINO',
+        tecnico: 'acho manuyama',
+        turns,
+        assignRouteOrder: true
+    });
+
+    assert.equal(entriesWithRoute.length, 2);
+    assert.equal(entriesWithRoute[0].tecnico, 'ACHO MANUYAMA CARLOS');
+    assert.equal(entriesWithRoute[0].tecnicoTelefono, '999111222');
+    assert.equal(entriesWithRoute[0].tecnicoInfo, 'REPARACIONES · BT');
+    assert.equal(entriesWithRoute[0].ordenRuta, 1);
+    assert.equal(entriesWithRoute[1].ordenRuta, 2);
+});
+
+test('openBulkAssignModal renderiza chips con orden/flechas y muestra estado cargando de OperaLog en dropdown', async () => {
+    let operaLoading = true;
+    let candidates = [];
+    let resolveLoadTurns;
+
+    const elements = {
+        contractorMapBulkModalOverlay: { style: { display: 'none' }, addEventListener: () => {} },
+        contractorBulkModalCount: { textContent: '' },
+        contractorBulkTicketChips: { innerHTML: '', addEventListener: () => {} },
+        contractorBulkInputEstado: { value: '', addEventListener: () => {} },
+        contractorBulkInputTecnico: { value: '', addEventListener: () => {}, contains: () => false },
+        contractorBulkFeedback: { textContent: '', style: { display: 'none' } },
+        contractorBulkJcDropdown: { innerHTML: '', hidden: true, style: { display: 'none' }, addEventListener: () => {}, contains: () => false },
+        chkContractorBulkAssignRoute: { checked: false }
+    };
+
+    const manager = loadFreshBulkManager({
+        document: {
+            readyState: 'complete',
+            activeElement: elements.contractorBulkInputTecnico,
+            getElementById: (id) => elements[id] || null,
+            addEventListener: () => {}
+        },
+        ContractorSupervisionService: {
+            canEditContractorSupervision: () => true,
+            isOperaLogLoading: () => operaLoading,
+            getJcCandidates: () => candidates,
+            loadContractorOperaLogTurns: () => new Promise((resolve) => {
+                resolveLoadTurns = resolve;
+            })
+        }
+    });
+
+    manager.toggleTicketSelection('TK-10');
+    manager.toggleTicketSelection('TK-20');
+
+    const opened = manager.openBulkAssignModal();
+    assert.equal(opened, true);
+    assert.equal(elements.chkContractorBulkAssignRoute.checked, true);
+    assert.ok(elements.contractorBulkTicketChips.innerHTML.includes('contractor-bulk-chip__order'));
+    assert.ok(elements.contractorBulkTicketChips.innerHTML.includes('#1'));
+    assert.ok(elements.contractorBulkTicketChips.innerHTML.includes('#2'));
+    assert.ok(elements.contractorBulkTicketChips.innerHTML.includes('data-move-ticket="TK-10"'));
+
+    // Mostrar dropdown mientras OperaLog sigue cargando
+    manager.renderBulkJcDropdown('');
+    assert.ok(elements.contractorBulkJcDropdown.innerHTML.includes('⏳ Cargando cuadrillas en turno de OperaLog...'));
+    assert.ok(!elements.contractorBulkJcDropdown.innerHTML.includes('Sin coincidencias en OperaLog'));
+
+    // Cuando termina la carga de OperaLog, re-renderiza automáticamente con los candidatos
+    operaLoading = false;
+    candidates = [{ nombres: 'JUAN PEREZ', frente: 'BT', skill: 'REDES', celular: '999000111' }];
+    resolveLoadTurns({ ok: true, rows: candidates });
+    await new Promise((r) => setTimeout(r, 10));
+
+    assert.ok(elements.contractorBulkJcDropdown.innerHTML.includes('JUAN PEREZ'));
+});
+
+test('MapPopups.renderIncidentIcon muestra badge numérico .marker-bulk-order-badge, soporta fallback isTicketSelected y Ruta #N en title', () => {
+    resetGlobals();
+    global.window = global;
+    global.isCurrentUserAdmin = () => false;
+
+    let selectionOrder = 2;
+    global.ContractorSupervisionService = {
+        canEditContractorSupervision: () => true,
+        isContractorMapColorModeEnabled: () => true,
+        getContractorMapStatusCategory: () => 'encurso',
+        getContractorDataForTicket: () => ({
+            latest: {
+                estado: 'EN CAMINO',
+                tecnico: 'CARLOS RUIZ',
+                ordenRuta: 3
+            },
+            history: []
+        })
+    };
+    global.ContractorMapBulkManager = {
+        getTicketSelectionOrder: () => selectionOrder
+    };
+
+    const MapPopups = require(mapPopupsPath);
+    const htmlWithOrder = MapPopups.renderIncidentIcon({
+        ticket: 'TK-55',
+        estado: 'ASIGNADO',
+        falla: 'BT',
+        sla: { statusClass: 'sla-ok', label: 'En plazo' }
+    });
+
+    assert.ok(htmlWithOrder.includes('is-bulk-selected'));
+    assert.ok(htmlWithOrder.includes('<span class="marker-bulk-order-badge" aria-label="Orden de ruta 2">2</span>'));
+    assert.ok(htmlWithOrder.includes(' · Ruta #3'));
+
+    // Fallback cuando ContractorMapBulkManager solo implementa isTicketSelected (sin getTicketSelectionOrder)
+    global.ContractorMapBulkManager = {
+        isTicketSelected: (tk) => tk === 'TK-55'
+    };
+    const htmlFallback = MapPopups.renderIncidentIcon({
+        ticket: 'TK-55',
+        estado: 'ASIGNADO',
+        falla: 'BT',
+        sla: { statusClass: 'sla-ok', label: 'En plazo' }
+    });
+    assert.ok(htmlFallback.includes('is-bulk-selected'));
+    assert.ok(!htmlFallback.includes('marker-bulk-order-badge'));
+});
+
+test('MapManager.resolveCurrentViewportDistrict y updateCurrentDistrictHud resuelven viewport, nearest, catalog y none', () => {
+    resetGlobals();
+    global.window = global;
+
+    const hudEl = {
+        hidden: true,
+        innerHTML: ''
+    };
+    global.document = {
+        getElementById: (id) => (id === 'mapCurrentDistrictHud' ? hudEl : null)
+    };
+
+    const MapManager = require(mapManagerPath);
+    assert.equal(typeof MapManager.resolveCurrentViewportDistrict, 'function');
+    assert.equal(typeof MapManager.updateCurrentDistrictHud, 'function');
+
+    // 1. Viewport con cruce de borde: el distrito en el centro de pantalla gana por peso inverso a distancia
+    const viewportLocs = [
+        { ticket: 'T1', lat: -11.9330, lon: -77.0470, distrito: 'COMAS' }, // prácticamente en el centro
+        { ticket: 'T2', lat: -11.9750, lon: -77.0720, distrito: 'LOS OLIVOS' }, // más lejos (borde)
+        { ticket: 'T3', lat: -11.9760, lon: -77.0730, distrito: 'LOS OLIVOS' }, // más lejos (borde)
+        { ticket: 'T4', lat: -11.9340, lon: -77.0480, distrito: 'N/A' } // distrito inválido ignorado en score pero visible en vista
+    ];
+    const resViewport = MapManager.resolveCurrentViewportDistrict({
+        center: { lat: -11.9329, lng: -77.0469 },
+        bounds: { south: -11.99, north: -11.90, west: -77.09, east: -77.01 },
+        locations: viewportLocs
+    });
+    assert.equal(resViewport.source, 'viewport');
+    assert.equal(resViewport.district, 'COMAS');
+    assert.equal(resViewport.districtCount, 1);
+    assert.equal(resViewport.visibleCount, 4);
+
+    // 2. Sin tickets en bounds, pero hay ticket cercano (< 6000 m) -> nearest
+    const resNearest = MapManager.resolveCurrentViewportDistrict({
+        center: { lat: -11.9350, lng: -77.0490 },
+        bounds: { south: -11.9360, north: -11.9345, west: -77.0500, east: -77.0485 },
+        locations: [{ ticket: 'T1', lat: -11.9329, lon: -77.0469, distrito: 'COMAS' }]
+    });
+    assert.equal(resNearest.source, 'nearest');
+    assert.equal(resNearest.district, 'COMAS');
+    assert.equal(resNearest.visibleCount, 0);
+
+    // 3. Sin tickets cercanos, cae al catálogo estático de concesión Pluz (< 25000 m) -> catalog
+    const resCatalog = MapManager.resolveCurrentViewportDistrict({
+        center: { lat: -11.1065, lng: -77.6048 }, // Huacho
+        bounds: { south: -11.12, north: -11.09, west: -77.62, east: -77.59 },
+        locations: []
+    });
+    assert.equal(resCatalog.source, 'catalog');
+    assert.equal(resCatalog.district, 'HUACHO');
+    assert.equal(resCatalog.visibleCount, 0);
+
+    // 4. Fuera de área de concesión (> 25000 m) -> none
+    const resNone = MapManager.resolveCurrentViewportDistrict({
+        center: { lat: -13.5320, lng: -71.9675 }, // Cusco
+        bounds: { south: -13.60, north: -13.50, west: -72.05, east: -71.90 },
+        locations: []
+    });
+    assert.equal(resNone.source, 'none');
+    assert.equal(resNone.district, '');
+
+    // 5. updateCurrentDistrictHud renderiza HTML esperado en #mapCurrentDistrictHud
+    global.leafletMap = {
+        getCenter: () => ({ lat: -11.9329, lng: -77.0469 }),
+        getBounds: () => ({ south: -11.99, north: -11.90, west: -77.09, east: -77.01 })
+    };
+    MapManager.updateCurrentDistrictHud(viewportLocs);
+    assert.equal(hudEl.hidden, false);
+    assert.ok(hudEl.innerHTML.includes('📍 <strong>COMAS</strong>'));
+    assert.ok(hudEl.innerHTML.includes('<span class="map-district-hud__meta">· 1 en distrito (4 en vista)</span>'));
 });

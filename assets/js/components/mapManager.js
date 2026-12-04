@@ -172,6 +172,11 @@
             } else if (root.SedCloudsManager && typeof root.SedCloudsManager.syncSedCloudLabelVisibility === 'function') {
                 root.SedCloudsManager.syncSedCloudLabelVisibility();
             }
+            updateCurrentDistrictHud();
+        });
+
+        mapInstance.on('moveend', () => {
+            updateCurrentDistrictHud();
         });
 
         return mapInstance;
@@ -806,9 +811,209 @@
         }
     }
 
+    const LIMA_CONCESSION_DISTRICTS = Object.freeze([
+        { name: 'ANCON', lat: -11.7735, lon: -77.1765 },
+        { name: 'SANTA ROSA', lat: -11.7975, lon: -77.1740 },
+        { name: 'PUENTE PIEDRA', lat: -11.8665, lon: -77.0770 },
+        { name: 'CARABAYLLO', lat: -11.8530, lon: -77.0335 },
+        { name: 'COMAS', lat: -11.9330, lon: -77.0470 },
+        { name: 'LOS OLIVOS', lat: -11.9760, lon: -77.0710 },
+        { name: 'INDEPENDENCIA', lat: -11.9905, lon: -77.0545 },
+        { name: 'SAN MARTIN DE PORRES', lat: -12.0055, lon: -77.0875 },
+        { name: 'VENTANILLA', lat: -11.8760, lon: -77.1270 },
+        { name: 'MI PERU', lat: -11.8555, lon: -77.1225 },
+        { name: 'CALLAO', lat: -12.0566, lon: -77.1181 },
+        { name: 'CARMEN DE LA LEGUA', lat: -12.0415, lon: -77.0920 },
+        { name: 'BELLAVISTA', lat: -12.0620, lon: -77.1060 },
+        { name: 'LA PERLA', lat: -12.0675, lon: -77.1165 },
+        { name: 'LA PUNTA', lat: -12.0715, lon: -77.1620 },
+        { name: 'SAN JUAN DE LURIGANCHO', lat: -11.9825, lon: -77.0010 },
+        { name: 'RIMAC', lat: -12.0265, lon: -77.0355 },
+        { name: 'CERCADO DE LIMA', lat: -12.0464, lon: -77.0428 },
+        { name: 'BRENA', lat: -12.0580, lon: -77.0525 },
+        { name: 'PUEBLO LIBRE', lat: -12.0755, lon: -77.0630 },
+        { name: 'MAGDALENA DEL MAR', lat: -12.0905, lon: -77.0705 },
+        { name: 'SAN MIGUEL', lat: -12.0775, lon: -77.0925 },
+        { name: 'JESUS MARIA', lat: -12.0740, lon: -77.0465 },
+        { name: 'LINCE', lat: -12.0845, lon: -77.0345 },
+        { name: 'HUACHO', lat: -11.1067, lon: -77.6050 },
+        { name: 'HUAURA', lat: -11.0700, lon: -77.5990 },
+        { name: 'HUARAL', lat: -11.4950, lon: -77.2070 },
+        { name: 'CHANCAY', lat: -11.5640, lon: -77.2690 },
+        { name: 'BARRANCA', lat: -10.7500, lon: -77.7600 },
+        { name: 'SUPE', lat: -10.7975, lon: -77.7135 }
+    ]);
+
+    function cleanDistrictName(raw) {
+        const s = String(raw || '').trim();
+        if (!s) return '';
+        const norm = normalizeAddressText(s);
+        if (!norm || norm === 'N A' || norm === 'NA' || norm === 'SIN DISTRITO' || norm === 'NO IDENTIFICADO' || norm === 'DISTRITO NO IDENTIFICADO') {
+            return '';
+        }
+        return s.toUpperCase();
+    }
+
+    function pointInBoundsSafe(bounds, lat, lon) {
+        if (!bounds || typeof bounds !== 'object') return false;
+        if (typeof bounds.contains === 'function') {
+            try {
+                return Boolean(bounds.contains([lat, lon]));
+            } catch (_) {
+                return false;
+            }
+        }
+        const south = Number(bounds.south);
+        const north = Number(bounds.north);
+        const west = Number(bounds.west);
+        const east = Number(bounds.east);
+        if (!Number.isFinite(south) || !Number.isFinite(north) || !Number.isFinite(west) || !Number.isFinite(east)) {
+            return false;
+        }
+        return lat >= south && lat <= north && lon >= west && lon <= east;
+    }
+
+    function resolveCurrentViewportDistrict({ center, bounds, locations } = {}) {
+        const cLat = center ? Number(center.lat) : NaN;
+        const cLon = center ? Number(center.lng !== undefined ? center.lng : center.lon) : NaN;
+        const hasCenter = Number.isFinite(cLat) && Number.isFinite(cLon);
+        const locs = Array.isArray(locations) ? locations : [];
+
+        const visibleInBounds = [];
+        for (let i = 0; i < locs.length; i++) {
+            const loc = locs[i];
+            if (!loc) continue;
+            const lat = Number(loc.lat);
+            const lon = Number(loc.lon);
+            if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+            if (bounds && pointInBoundsSafe(bounds, lat, lon)) {
+                visibleInBounds.push({ loc, lat, lon });
+            }
+        }
+
+        if (visibleInBounds.length > 0) {
+            const districtStats = new Map();
+            for (let i = 0; i < visibleInBounds.length; i++) {
+                const { loc, lat, lon } = visibleInBounds[i];
+                const distName = cleanDistrictName(loc.distrito || loc.distrito2);
+                if (!distName) continue;
+                const dMeters = hasCenter ? calcularDistanciaMetros(cLat, cLon, lat, lon) : 1000;
+                const weight = 1 / Math.max(dMeters, 80);
+                const cur = districtStats.get(distName) || { score: 0, count: 0 };
+                cur.score += weight;
+                cur.count += 1;
+                districtStats.set(distName, cur);
+            }
+            if (districtStats.size > 0) {
+                let bestName = '';
+                let bestScore = -1;
+                let bestCount = 0;
+                districtStats.forEach((stat, name) => {
+                    if (stat.score > bestScore || (stat.score === bestScore && stat.count > bestCount)) {
+                        bestScore = stat.score;
+                        bestName = name;
+                        bestCount = stat.count;
+                    }
+                });
+                return {
+                    district: bestName,
+                    visibleCount: visibleInBounds.length,
+                    districtCount: bestCount,
+                    source: 'viewport'
+                };
+            }
+        }
+
+        if (hasCenter) {
+            let nearestName = '';
+            let nearestDist = Infinity;
+            for (let i = 0; i < locs.length; i++) {
+                const loc = locs[i];
+                if (!loc) continue;
+                const distName = cleanDistrictName(loc.distrito || loc.distrito2);
+                if (!distName) continue;
+                const lat = Number(loc.lat);
+                const lon = Number(loc.lon);
+                if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+                const d = calcularDistanciaMetros(cLat, cLon, lat, lon);
+                if (d < nearestDist) {
+                    nearestDist = d;
+                    nearestName = distName;
+                }
+            }
+            if (nearestName && nearestDist <= 6000) {
+                return {
+                    district: nearestName,
+                    visibleCount: 0,
+                    districtCount: 0,
+                    source: 'nearest'
+                };
+            }
+
+            let catalogName = '';
+            let catalogDist = Infinity;
+            for (let i = 0; i < LIMA_CONCESSION_DISTRICTS.length; i++) {
+                const item = LIMA_CONCESSION_DISTRICTS[i];
+                const d = calcularDistanciaMetros(cLat, cLon, item.lat, item.lon);
+                if (d < catalogDist) {
+                    catalogDist = d;
+                    catalogName = item.name;
+                }
+            }
+            if (catalogName && catalogDist <= 25000) {
+                return {
+                    district: catalogName,
+                    visibleCount: 0,
+                    districtCount: 0,
+                    source: 'catalog'
+                };
+            }
+        }
+
+        return {
+            district: '',
+            visibleCount: visibleInBounds.length,
+            districtCount: 0,
+            source: 'none'
+        };
+    }
+
+    function updateCurrentDistrictHud(locationsOverride) {
+        if (typeof document === 'undefined') return null;
+        const hudEl = document.getElementById('mapCurrentDistrictHud');
+        const map = (typeof leafletMap !== 'undefined' && leafletMap) || (typeof window !== 'undefined' && window.leafletMap);
+        if (!hudEl || !map || typeof map.getCenter !== 'function' || typeof map.getBounds !== 'function') {
+            return null;
+        }
+        const locs = Array.isArray(locationsOverride)
+            ? locationsOverride
+            : ((typeof mapLocations !== 'undefined' && Array.isArray(mapLocations))
+                ? mapLocations
+                : (typeof window !== 'undefined' && Array.isArray(window.mapLocations) ? window.mapLocations : []));
+        const res = resolveCurrentViewportDistrict({
+            center: map.getCenter(),
+            bounds: map.getBounds(),
+            locations: locs
+        });
+        if (!res.district) {
+            hudEl.hidden = true;
+            hudEl.innerHTML = '';
+            return res;
+        }
+        const escapeHtml = getEscapeHtml();
+        const metaHtml = res.visibleCount > 0
+            ? ` <span class="map-district-hud__meta">· ${res.districtCount} en distrito (${res.visibleCount} en vista)</span>`
+            : '';
+        hudEl.innerHTML = `📍 <strong>${escapeHtml(res.district)}</strong>${metaHtml}`;
+        hudEl.hidden = false;
+        return res;
+    }
+
     return {
         applyBaseLayers,
         initMap,
+        resolveCurrentViewportDistrict,
+        updateCurrentDistrictHud,
         locateUser,
         initLocateControl,
         initMapLegend,

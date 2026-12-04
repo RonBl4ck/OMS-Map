@@ -797,6 +797,339 @@ test('update-contractor-status: rechaza closeOms:true con 400 cuando estado es P
 });
 
 // ---------------------------------------------------------------------------
+// 4C. api/update-contractor-status.js — Live GET, Delete POST, ordenRuta & closedOms
+// ---------------------------------------------------------------------------
+
+test('update-contractor-status (GET): filtra estrictamente por contratista, permite admin ver todo y degrada con liveSupported:false en GAS antiguo', async () => {
+    const handler = require('../api/update-contractor-status.js');
+    const alfacoToken = createAuthToken({ user: 'u_alfaco', role: 'contractor', contractor: 'ALFACO' });
+    const cobraToken = createAuthToken({ user: 'u_cobra', role: 'contractor', contractor: 'COBRA' });
+    const adminToken = createAuthToken({ user: 'admin_pluz', role: 'admin', contractor: '*' });
+    const originalFetch = global.fetch;
+
+    try {
+        await withEnv({
+            CONTRACTOR_SUPERVISION_ENABLED: 'ALFACO',
+            GOOGLE_SCRIPT_CONTRACTOR_URL: 'https://script.google.com/macros/s/test-live-get/exec'
+        }, async () => {
+            // 401 sin token
+            const res401 = createMockRes();
+            await handler({ method: 'GET', headers: {} }, res401);
+            assert.equal(res401.getStatus(), 401);
+
+            // 403 contratista no habilitado
+            const res403 = createMockRes();
+            await handler({ method: 'GET', headers: { authorization: `Bearer ${cobraToken}` } }, res403);
+            assert.equal(res403.getStatus(), 403);
+
+            // Live GAS con filas multi-contratista
+            const requestedUrls = [];
+            global.fetch = async (url) => {
+                requestedUrls.push(url);
+                return {
+                    ok: true,
+                    status: 200,
+                    async text() {
+                        return JSON.stringify({
+                            success: true,
+                            rows: [
+                                { Ticket: 'T-1', Empresa: 'ALFACO', Estado: 'EN CAMINO', Orden_Ruta: '1' },
+                                { Ticket: 'T-2', Empresa: 'COBRA', Estado: 'EJECUTADO', Orden_Ruta: '1' },
+                                { Ticket: 'T-3', empresa: ' alfaco ', Estado: 'PENDIENTE', Cerrado_OMS: 'SI' }
+                            ]
+                        });
+                    }
+                };
+            };
+
+            const resContractor = createMockRes();
+            await handler({ method: 'GET', headers: { authorization: `Bearer ${alfacoToken}` } }, resContractor);
+            assert.equal(resContractor.getStatus(), 200);
+            assert.match(resContractor.getHeaders()['cache-control'] || '', /no-store/);
+            assert.match(resContractor.getHeaders()['access-control-allow-methods'] || '', /GET/);
+            const bodyContractor = resContractor.getJson();
+            assert.equal(bodyContractor.success, true);
+            assert.equal(bodyContractor.liveSupported, true);
+            assert.deepEqual(bodyContractor.rows.map((r) => r.Ticket), ['T-1', 'T-3'], 'Contratista solo debe recibir sus propias filas');
+            assert.equal(requestedUrls[0], 'https://script.google.com/macros/s/test-live-get/exec?action=get_contractor_logs');
+
+            const resAdmin = createMockRes();
+            await handler({ method: 'GET', headers: { authorization: `Bearer ${adminToken}` } }, resAdmin);
+            assert.equal(resAdmin.getStatus(), 200);
+            const bodyAdmin = resAdmin.getJson();
+            assert.equal(bodyAdmin.liveSupported, true);
+            assert.equal(bodyAdmin.rows.length, 3, 'Admin debe recibir todas las filas');
+
+            // Old GAS returning { success: true, status: "OK" } without rows[]
+            global.fetch = async () => ({
+                ok: true,
+                status: 200,
+                async text() {
+                    return JSON.stringify({ success: true, status: 'OK' });
+                }
+            });
+            const resLegacy = createMockRes();
+            await handler({ method: 'GET', headers: { authorization: `Bearer ${alfacoToken}` } }, resLegacy);
+            assert.equal(resLegacy.getStatus(), 200);
+            assert.deepEqual(resLegacy.getJson(), {
+                success: true,
+                liveSupported: false,
+                rows: []
+            });
+        });
+    } finally {
+        global.fetch = originalFetch;
+    }
+});
+
+test('update-contractor-status (POST delete): permite contratista habilitado y admin, restringe empresa para contratista y limpia respaldo local', async () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const handler = require('../api/update-contractor-status.js');
+    const alfacoToken = createAuthToken({ user: 'u_alfaco', role: 'contractor', contractor: 'ALFACO' });
+    const cobraToken = createAuthToken({ user: 'u_cobra', role: 'contractor', contractor: 'COBRA' });
+    const adminToken = createAuthToken({ user: 'admin_pluz', role: 'admin', contractor: '*' });
+    const originalFetch = global.fetch;
+    const fetchCalls = [];
+
+    const backupPath = path.join(process.cwd(), 'data_contractor_logs.json');
+    const existedBefore = fs.existsSync(backupPath);
+    const prevBackupBuffer = existedBefore ? fs.readFileSync(backupPath) : null;
+
+    global.fetch = async (url, opts) => {
+        const body = JSON.parse(opts.body);
+        fetchCalls.push({ url, opts, body });
+        return {
+            ok: true,
+            status: 200,
+            async text() {
+                return JSON.stringify({ success: true, deleted: body.tickets.length, tickets: body.tickets });
+            }
+        };
+    };
+
+    try {
+        fs.writeFileSync(backupPath, JSON.stringify([
+            { ticket: 'DEL-100', empresa: 'ALFACO', estado: 'EN CAMINO' },
+            { ticket: 'DEL-100', empresa: 'COBRA', estado: 'EN CAMINO' },
+            { ticket: 'KEEP-200', empresa: 'ALFACO', estado: 'PENDIENTE' }
+        ], null, 2), 'utf-8');
+
+        await withEnv({
+            CONTRACTOR_SUPERVISION_ENABLED: 'ALFACO',
+            GOOGLE_SCRIPT_CONTRACTOR_URL: 'https://script.google.com/macros/s/test-del-gas/exec',
+            VERCEL: '0'
+        }, async () => {
+            // 403 COBRA
+            const res403 = createMockRes();
+            await handler({
+                method: 'POST',
+                headers: { authorization: `Bearer ${cobraToken}` },
+                body: { action: 'delete', ticket: 'DEL-100' }
+            }, res403);
+            assert.equal(res403.getStatus(), 403);
+
+            // 400 tickets vacíos
+            const res400 = createMockRes();
+            await handler({
+                method: 'POST',
+                headers: { authorization: `Bearer ${alfacoToken}` },
+                body: { action: 'delete', tickets: [' ', 'N/A', '--'] }
+            }, res400);
+            assert.equal(res400.getStatus(), 400);
+
+            // Contratista ALFACO elimina DEL-100 (ignora empresa cliente COBRA)
+            const resAlfaco = createMockRes();
+            await handler({
+                method: 'POST',
+                headers: { authorization: `Bearer ${alfacoToken}` },
+                body: { action: 'delete', tickets: [' DEL-100 ', 'del-100'], empresa: 'COBRA' }
+            }, resAlfaco);
+            assert.equal(resAlfaco.getStatus(), 200);
+            const payloadAlfaco = resAlfaco.getJson();
+            assert.equal(payloadAlfaco.success, true);
+            assert.equal(payloadAlfaco.syncedToSheets, true);
+            assert.deepEqual(payloadAlfaco.deletedTickets, ['DEL-100']);
+            assert.equal(payloadAlfaco.deleted, 1);
+
+            assert.equal(fetchCalls[0].body.action, 'delete_contractor_status');
+            assert.deepEqual(fetchCalls[0].body.tickets, ['DEL-100']);
+            assert.equal(fetchCalls[0].body.empresa, 'ALFACO');
+
+            const afterContractorDel = JSON.parse(fs.readFileSync(backupPath, 'utf-8'));
+            assert.equal(afterContractorDel.length, 2, 'Solo debe borrar DEL-100 de ALFACO y preservar DEL-100 de COBRA');
+
+            // Admin puede eliminar pasando empresa opcional o vacía
+            const resAdmin = createMockRes();
+            await handler({
+                method: 'POST',
+                headers: { authorization: `Bearer ${adminToken}` },
+                body: { action: 'delete', ticket: 'DEL-100' }
+            }, resAdmin);
+            assert.equal(resAdmin.getStatus(), 200);
+            assert.equal(fetchCalls[1].body.action, 'delete_contractor_status');
+            assert.equal(fetchCalls[1].body.empresa, '');
+
+            const afterAdminDel = JSON.parse(fs.readFileSync(backupPath, 'utf-8'));
+            assert.deepEqual(afterAdminDel.map((r) => r.ticket), ['KEEP-200']);
+        });
+    } finally {
+        global.fetch = originalFetch;
+        if (existedBefore) {
+            fs.writeFileSync(backupPath, prevBackupBuffer);
+        } else if (fs.existsSync(backupPath)) {
+            fs.unlinkSync(backupPath);
+        }
+    }
+});
+
+test('update-contractor-status: sanitiza ordenRuta (omisíon, entero positivo, limpieza explícita) y marca closeOms/closedOms en cierre', async () => {
+    const handler = require('../api/update-contractor-status.js');
+    const alfacoToken = createAuthToken({ user: 'u_alfaco', role: 'contractor', contractor: 'ALFACO' });
+    const originalFetch = global.fetch;
+    const fetchCalls = [];
+
+    global.fetch = async (url, opts) => {
+        fetchCalls.push(JSON.parse(opts.body));
+        return {
+            ok: true,
+            status: 200,
+            async text() { return JSON.stringify({ success: true }); }
+        };
+    };
+
+    try {
+        await withEnv({
+            CONTRACTOR_SUPERVISION_ENABLED: 'ALFACO',
+            GOOGLE_SCRIPT_CONTRACTOR_URL: 'https://script.google.com/macros/s/test-orden-gas/exec',
+            VERCEL: '1'
+        }, async () => {
+            // 1. Batch con ordenRuta omitido, positivo y limpieza explícita (0, '', null, '0')
+            const resBatch = createMockRes();
+            await handler({
+                method: 'POST',
+                headers: { authorization: `Bearer ${alfacoToken}` },
+                body: {
+                    entries: [
+                        { ticket: 'OR-1', estado: 'EN CAMINO' },
+                        { ticket: 'OR-2', estado: 'EN CAMINO', ordenRuta: '4' },
+                        { ticket: 'OR-3', estado: 'EN CAMINO', ordenRuta: 0 },
+                        { ticket: 'OR-4', estado: 'EN CAMINO', ordenRuta: null }
+                    ]
+                }
+            }, resBatch);
+            assert.equal(resBatch.getStatus(), 200);
+            const sentEntries = fetchCalls[0].entries;
+            assert.equal(Object.prototype.hasOwnProperty.call(sentEntries[0], 'ordenRuta'), false, 'ordenRuta omitido no debe incluirse');
+            assert.equal(sentEntries[1].ordenRuta, 4);
+            assert.equal(sentEntries[2].ordenRuta, '');
+            assert.equal(sentEntries[3].ordenRuta, '');
+
+            // 2. Single closeOms marca entry.closeOms = true y entry.closedOms = true
+            const resClose = createMockRes();
+            await handler({
+                method: 'POST',
+                headers: { authorization: `Bearer ${alfacoToken}` },
+                body: {
+                    closeOms: true,
+                    ticket: 'OR-CLOSE-1',
+                    estado: 'EJECUTADO',
+                    tecnico: 'JUAN',
+                    codigo: 'C-1',
+                    horaRestauracion: '2026-12-04 10:00',
+                    descargo: 'OK',
+                    ordenRuta: 2
+                }
+            }, resClose);
+            assert.equal(resClose.getStatus(), 200);
+            assert.equal(fetchCalls[1].entry.closeOms, true);
+            assert.equal(fetchCalls[1].entry.closedOms, true);
+            assert.equal(fetchCalls[1].entry.ordenRuta, 2);
+            assert.equal(resClose.getJson().entry.closedOms, true);
+        });
+    } finally {
+        global.fetch = originalFetch;
+    }
+});
+
+test('operalog-turns: cachea en memoria por 90s, permite force=1 para refrescar y expone _clearOperaLogTurnsCache', async () => {
+    const handler = require('../api/operalog-turns.js');
+    assert.equal(typeof handler._clearOperaLogTurnsCache, 'function');
+    handler._clearOperaLogTurnsCache();
+
+    const alfacoToken = createAuthToken({ user: 'u_alfaco', role: 'contractor', contractor: 'ALFACO' });
+    const originalFetch = global.fetch;
+    let fetchCount = 0;
+
+    global.fetch = async () => {
+        fetchCount += 1;
+        return {
+            ok: true,
+            status: 200,
+            async json() {
+                return {
+                    ok: true,
+                    rows: [
+                        { tecnico: `TEC_CALL_${fetchCount}`, contratista: 'ALFACO' },
+                        { tecnico: 'OTRO_CONTRATISTA', contratista: 'COBRA' }
+                    ]
+                };
+            }
+        };
+    };
+
+    try {
+        await withEnv({
+            CONTRACTOR_SUPERVISION_ENABLED: 'ALFACO',
+            OPERALOG_GAS_URL: 'https://script.google.com/macros/s/cache-test-operalog/exec'
+        }, async () => {
+            // 1. Primera llamada va a GAS
+            const res1 = createMockRes();
+            await handler({
+                method: 'GET',
+                url: '/api/operalog-turns?fecha=2026-12-04&grupo=BT',
+                headers: { authorization: `Bearer ${alfacoToken}` }
+            }, res1);
+            assert.equal(fetchCount, 1);
+            assert.deepEqual(res1.getJson().rows.map((r) => r.tecnico), ['TEC_CALL_1']);
+
+            // 2. Segunda llamada usa caché (sin llamar fetch) y mantiene filtro por contratista
+            const res2 = createMockRes();
+            await handler({
+                method: 'GET',
+                url: '/api/operalog-turns?fecha=2026-12-04&grupo=BT',
+                headers: { authorization: `Bearer ${alfacoToken}` }
+            }, res2);
+            assert.equal(fetchCount, 1, 'Debe servir desde caché dentro del TTL de 90s');
+            assert.deepEqual(res2.getJson().rows.map((r) => r.tecnico), ['TEC_CALL_1']);
+
+            // 3. force=1 ignora caché y refresca
+            const resForce = createMockRes();
+            await handler({
+                method: 'GET',
+                url: '/api/operalog-turns?fecha=2026-12-04&grupo=BT&force=1',
+                headers: { authorization: `Bearer ${alfacoToken}` }
+            }, resForce);
+            assert.equal(fetchCount, 2, 'force=1 debe consultar OperaLog nuevamente');
+            assert.deepEqual(resForce.getJson().rows.map((r) => r.tecnico), ['TEC_CALL_2']);
+
+            // 4. Siguiente llamada sin force obtiene el nuevo valor cacheado
+            const resAfterForce = createMockRes();
+            await handler({
+                method: 'GET',
+                url: '/api/operalog-turns?fecha=2026-12-04&grupo=BT',
+                headers: { authorization: `Bearer ${alfacoToken}` }
+            }, resAfterForce);
+            assert.equal(fetchCount, 2);
+            assert.deepEqual(resAfterForce.getJson().rows.map((r) => r.tecnico), ['TEC_CALL_2']);
+        });
+    } finally {
+        handler._clearOperaLogTurnsCache();
+        global.fetch = originalFetch;
+    }
+});
+
+// ---------------------------------------------------------------------------
 // 5. assets/js/services/contractorSupervisionService.js
 // ---------------------------------------------------------------------------
 

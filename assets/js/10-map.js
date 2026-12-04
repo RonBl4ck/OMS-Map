@@ -141,7 +141,17 @@
             if (typeof window !== 'undefined') {
                 window.sedPerimetersGroup = sedPerimetersGroup;
             }
-            leafletMap.on('zoomend', syncSedCloudLabelVisibility);
+            leafletMap.on('moveend', () => {
+                if (typeof window !== 'undefined' && window.MapManager && typeof window.MapManager.updateCurrentDistrictHud === 'function') {
+                    window.MapManager.updateCurrentDistrictHud();
+                }
+            });
+            leafletMap.on('zoomend', () => {
+                syncSedCloudLabelVisibility();
+                if (typeof window !== 'undefined' && window.MapManager && typeof window.MapManager.updateCurrentDistrictHud === 'function') {
+                    window.MapManager.updateCurrentDistrictHud();
+                }
+            });
         }
 
         function getTicketContractorStatusForMap(ticket) {
@@ -687,15 +697,35 @@
                 });
 
                 const popupTopPad = (typeof window !== 'undefined' && window.innerWidth <= 768) ? 132 : 196;
-                const marker = L.marker([loc.lat, loc.lon], { icon: customIcon }).bindPopup(popupHtml, {
+                const marker = L.marker([loc.lat, loc.lon], { icon: customIcon, keyboard: false }).bindPopup(popupHtml, {
                     autoPanPaddingTopLeft: L.point(16, popupTopPad),
                     autoPanPaddingBottomRight: L.point(16, 84),
                     maxWidth: 310
                 });
-                marker.on('click', () => {
-                    if (window.ContractorMapBulkManager && window.ContractorMapBulkManager.isBulkSelectMode()) {
-                        window.ContractorMapBulkManager.toggleTicketSelection(loc.ticket);
-                        marker.closePopup();
+                const hadDefaultPopupClick = Boolean(typeof marker.off === 'function' && marker._openPopup);
+                if (hadDefaultPopupClick) {
+                    marker.off('click', marker._openPopup);
+                }
+                marker.on('click', (e) => {
+                    const bulkMgr = (typeof window !== 'undefined' && window.ContractorMapBulkManager)
+                        ? window.ContractorMapBulkManager
+                        : (typeof globalThis !== 'undefined' && globalThis.ContractorMapBulkManager ? globalThis.ContractorMapBulkManager : null);
+                    const isBulk = Boolean(bulkMgr && typeof bulkMgr.isBulkSelectMode === 'function' && bulkMgr.isBulkSelectMode());
+                    if (isBulk) {
+                        if (typeof bulkMgr.toggleTicketSelection === 'function') {
+                            bulkMgr.toggleTicketSelection(loc.ticket);
+                        }
+                        if (typeof marker.isPopupOpen === 'function') {
+                            if (marker.isPopupOpen() && typeof marker.closePopup === 'function') {
+                                marker.closePopup();
+                            }
+                        } else if (!hadDefaultPopupClick && typeof marker.closePopup === 'function') {
+                            marker.closePopup();
+                        }
+                        return;
+                    }
+                    if (typeof marker.openPopup === 'function') {
+                        marker.openPopup(e && e.latlng ? e.latlng : undefined);
                     }
                 });
                 marker.on('popupopen', () => focusSedCloud(loc.sed));
@@ -713,6 +743,13 @@
                 }
                 if (typeof window.ContractorMapBulkManager.refreshContractorLegendCounts === 'function') {
                     window.ContractorMapBulkManager.refreshContractorLegendCounts();
+                }
+            }
+
+            if (typeof window !== 'undefined') {
+                window.visibleMapLocations = mapLocations;
+                if (window.MapManager && typeof window.MapManager.updateCurrentDistrictHud === 'function') {
+                    window.MapManager.updateCurrentDistrictHud(mapLocations);
                 }
             }
         }
@@ -1411,6 +1448,13 @@
                 }
                 if (typeof window.ContractorMapBulkManager.refreshContractorLegendCounts === 'function') {
                     window.ContractorMapBulkManager.refreshContractorLegendCounts();
+                }
+            }
+
+            if (typeof window !== 'undefined') {
+                window.visibleMapLocations = mapLocations;
+                if (window.MapManager && typeof window.MapManager.updateCurrentDistrictHud === 'function') {
+                    window.MapManager.updateCurrentDistrictHud(mapLocations);
                 }
             }
         }
