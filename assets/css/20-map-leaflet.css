@@ -1309,6 +1309,20 @@ body:not([data-primary-view="map"]) .map-legend {
   z-index: 1200 !important;
 }
 
+.marker-sla-badge.is-assigned:not([class*="contr-pin-"]) {
+  box-shadow: 0 2px 5px rgba(17, 28, 56, 0.2), 0 0 0 2px rgba(2, 132, 199, 0.52);
+}
+
+.marker-assigned-backdrop {
+  position: absolute;
+  z-index: 0;
+  font-size: 38px;
+  line-height: 1;
+  opacity: 0.46;
+  transform: translate(0, 1px);
+  pointer-events: none;
+}
+
 .oms-popup__card--contractor {
   border-color: rgba(13, 148, 136, 0.34);
   background: rgba(13, 148, 136, 0.08);
@@ -1513,4 +1527,48 @@ body:not([data-primary-view="map"]) .map-legend {
     font-size: 11px;
     padding: 5px 10px;
   }
+}
+
+/* --- BOTÓN FILTRO RÁPIDO SIN ASIGNAR (CONTRATISTA) --- */
+.btn-contractor-sin-asignar.active {
+  background: var(--pluz-blue, #0f4c81);
+  color: #ffffff;
+  border-color: var(--pluz-blue, #0f4c81);
+  box-shadow: 0 2px 6px rgba(15, 76, 129, 0.28);
+}
+
+/* --- ALERTA DE DISCREPANCIA TÉCNICO FSM (SAP) EN POPUP --- */
+.oms-popup__fsm-mismatch {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #fef9c3;
+  border: 1px solid #d97706;
+  color: #92400e;
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+/* --- BADGES DE ORIGEN DE CONFLICTO EN MODAL DE REASIGNACIÓN --- */
+.contractor-conflict-origin {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.contractor-conflict-origin--fsm {
+  background: #dbeafe;
+  color: #1e40af;
+  border: 1px solid #93c5fd;
+}
+
+.contractor-conflict-origin--sys {
+  background: #ffedd5;
+  color: #9a3412;
+  border: 1px solid #fdba74;
 }

@@ -308,6 +308,7 @@
 }
 
 #tdOmsTable .status-badge.pendiente { background: var(--pluz-yellow); color: var(--pluz-dark); }
+#tdOmsTable .status-badge.asignado { background: var(--pluz-cyan); color: #ffffff; }
 #tdOmsTable .status-badge.ejecucion { background: var(--pluz-blue); color: #ffffff; }
 #tdOmsTable .status-badge.ejecutado { background: var(--pluz-green); color: #ffffff; }
 #tdOmsTable .status-badge.otros { background: var(--color-otros); color: var(--pluz-dark); }
@@ -1168,6 +1169,17 @@ tr.row-sup-overdue {
   tr.row-sup-overdue:hover {
     background-color: #fde68a !important;
   }
+}
+
+#tdOmsTable tbody tr.row-fsm-tech-mismatch {
+  background: #fef9c3 !important;
+  border-left: 4px solid #d97706;
+}
+.td-fsm-mismatch-note {
+  margin-top: 2px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #92400e;
 }
 
 .sup-eta-tag {

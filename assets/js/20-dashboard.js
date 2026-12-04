@@ -25,6 +25,31 @@
         // === 4 GRÁFICOS & KPIS TD OMS ESTILO PLUZ ===
         let tdFilterDia = null;
 
+        function resolveChartStatusLabel(record) {
+            const baseEstado = record && record.estado ? record.estado : '';
+            const contrSvc = (typeof window !== 'undefined' && window.ContractorSupervisionService)
+                ? window.ContractorSupervisionService
+                : (typeof ContractorSupervisionService !== 'undefined' ? ContractorSupervisionService : null);
+            const isAdmin = (typeof isCurrentUserAdmin === 'function')
+                ? Boolean(isCurrentUserAdmin())
+                : (typeof sessionStorage !== 'undefined' && (sessionStorage.getItem('oms_user_role') === 'admin' || sessionStorage.getItem('oms_user_role') === '*'));
+            const canContr = Boolean(contrSvc && typeof contrSvc.canEditContractorSupervision === 'function' && contrSvc.canEditContractorSupervision());
+            if (!canContr && !isAdmin) return baseEstado;
+            const statusCls = (typeof getOmsStatusClass === 'function')
+                ? getOmsStatusClass(baseEstado)
+                : ((typeof DomUtils !== 'undefined' && typeof DomUtils.getOmsStatusClass === 'function') ? DomUtils.getOmsStatusClass(baseEstado) : '');
+            if (statusCls === 'pendiente') {
+                const contrData = (typeof contrSvc.getContractorDataForTicket === 'function')
+                    ? contrSvc.getContractorDataForTicket(record.ticket)
+                    : null;
+                const contrEst = String(contrData && contrData.latest && contrData.latest.estado || '').trim().toUpperCase();
+                if (contrEst && contrEst !== 'SIN ESTADO' && contrEst !== 'N/A' && contrEst !== '--') {
+                    return 'Asignado por fuera';
+                }
+            }
+            return baseEstado;
+        }
+
         function getFilteredTdOms() {
             const selDias = tdCtrlDia ? tdCtrlDia.getSelected() : [];
             const selIntervalos = tdCtrlIntervalo ? tdCtrlIntervalo.getSelected() : [];
@@ -77,11 +102,15 @@
                     matchOverdue = (typeof isSupervisorLogOverdue === 'function') ? isSupervisorLogOverdue(r) : false;
                 }
 
+                const isAsignadoFueraFilter = Boolean(typeof window !== 'undefined' && window.tdFilterAsignadoPorFuera === true);
+                const matchAsignadoFuera = !isAsignadoFueraFilter || resolveChartStatusLabel(r) === 'Asignado por fuera';
+
                 return (
                     matchesMultiSelection(r.intervalo, selIntervalos) &&
                     matchesMultiSelection(r.empresa, selEmps) &&
                     matchesMultiSelection(r.falla, selFallas) &&
                     matchesMultiSelection(r.estado, selStates) &&
+                    matchAsignadoFuera &&
                     matchEstPluz &&
                     matchCapaSed &&
                     matchLlamadas &&
@@ -103,8 +132,12 @@
             const isDia = (field === 'dia');
 
             // Verificar si esta combinación exacta ya está activa
+            const isAsignadoFuera = (stateValue === 'Asignado por fuera');
+            const isAsignadoFueraActive = Boolean(typeof window !== 'undefined' && window.tdFilterAsignadoPorFuera === true);
             const currStates = tdCtrlEstado ? tdCtrlEstado.getSelected() : [];
-            const isStateActive = currStates.length === 1 && currStates[0] === stateValue;
+            const isStateActive = isAsignadoFuera
+                ? (isAsignadoFueraActive && (!tdCtrlEstado || (currStates.length === 1 && currStates[0] === 'Pendiente')))
+                : (!isAsignadoFueraActive && currStates.length === 1 && currStates[0] === stateValue);
 
             let isCategoryActive = false;
             if (isCtrlEmpresa && tdCtrlEmpresa) {
@@ -127,6 +160,7 @@
                 if (tdCtrlFalla) tdCtrlFalla.reset();
                 if (tdCtrlEstado) tdCtrlEstado.reset();
                 tdFilterDia = null;
+                if (typeof window !== 'undefined') window.tdFilterAsignadoPorFuera = false;
                 if (tdCtrlDia) tdCtrlDia.reset();
             } else {
                 // Opción B: Aplicar filtro combinado de Categoría + Estado
@@ -146,8 +180,16 @@
                     if (tdCtrlDia) tdCtrlDia.setSelected([categoryValue], false);
                 }
 
-                if (tdCtrlEstado && stateValue) {
-                    tdCtrlEstado.setSelected([stateValue], false);
+                if (isAsignadoFuera) {
+                    if (typeof window !== 'undefined') window.tdFilterAsignadoPorFuera = true;
+                    if (tdCtrlEstado) {
+                        tdCtrlEstado.setSelected(['Pendiente'], false);
+                    }
+                } else {
+                    if (typeof window !== 'undefined') window.tdFilterAsignadoPorFuera = false;
+                    if (tdCtrlEstado && stateValue) {
+                        tdCtrlEstado.setSelected([stateValue], false);
+                    }
                 }
             }
 
@@ -200,11 +242,16 @@
                     return `<section class="chart-card"><h3>${escapeHtml(title)}</h3><p class="chart-card__empty">Sin registros para los filtros seleccionados.</p></section>`;
                 }
 
-                const allStates = [...new Set(records.map(r => r.estado))].sort((a,b) => String(a).localeCompare(String(b), 'es'));
+                const statusSortFn = (typeof sortOmsStatuses === 'function')
+                    ? sortOmsStatuses
+                    : ((typeof DomUtils !== 'undefined' && typeof DomUtils.sortOmsStatuses === 'function')
+                        ? DomUtils.sortOmsStatuses
+                        : (a, b) => String(a).localeCompare(String(b), 'es'));
+                const allStates = [...new Set(records.map(r => resolveChartStatusLabel(r)))].sort(statusSortFn);
                 const matrixCounts = {};
                 allStates.forEach(st => { matrixCounts[st] = {}; categories.forEach(cat => { matrixCounts[st][cat] = 0; }); });
                 records.forEach(r => {
-                    const st = r.estado;
+                    const st = resolveChartStatusLabel(r);
                     const cat = r[field];
                     if (matrixCounts[st] && matrixCounts[st][cat] !== undefined) {
                         matrixCounts[st][cat]++;
@@ -561,7 +608,26 @@
 
                 const overdueInfo = (isPluz && typeof getSupervisorFinEstimadoInfo === 'function') ? getSupervisorFinEstimadoInfo(r) : null;
                 const isOverdue = !!(overdueInfo && overdueInfo.isOverdue);
-                const rowClass = isOverdue ? "row-sup-overdue" : "";
+                let hasFsmMismatch = false;
+                let fsmMismatchNoteHtml = '';
+                const contrSvc = (typeof window !== 'undefined' && window.ContractorSupervisionService)
+                    ? window.ContractorSupervisionService
+                    : (typeof ContractorSupervisionService !== 'undefined' ? ContractorSupervisionService : null);
+                if (isContractorSup && contrSvc && typeof contrSvc.evaluateFsmTechnicianDiscrepancy === 'function') {
+                    const contrData = (typeof contrSvc.getContractorDataForTicket === 'function')
+                        ? contrSvc.getContractorDataForTicket(r.ticket)
+                        : null;
+                    const contrLatestTecnico = (contrData && contrData.latest && contrData.latest.tecnico) ? contrData.latest.tecnico : '';
+                    const discrepancy = contrSvc.evaluateFsmTechnicianDiscrepancy(r.ticket, contrLatestTecnico, r);
+                    if (discrepancy && discrepancy.hasDiscrepancy) {
+                        hasFsmMismatch = true;
+                        fsmMismatchNoteHtml = `<div class="td-fsm-mismatch-note" title="Técnico en SAP/FSM distinto al asignado en sistema">⚠️ FSM: ${escapeHtml(discrepancy.fsmTecnico)}</div>`;
+                    }
+                }
+                const rowClasses = [];
+                if (isOverdue) rowClasses.push("row-sup-overdue");
+                if (hasFsmMismatch) rowClasses.push("row-fsm-tech-mismatch");
+                const rowClass = rowClasses.join(" ");
                 const horaIni = r.hora_inicio || r.fecha_inicio || 'N/A';
                 const horaIniShort = formatShortDate(horaIni);
                 const latVal = r.latitud !== undefined && r.latitud !== null ? r.latitud : (r.lat !== undefined ? r.lat : 'N/A');
@@ -658,6 +724,9 @@
                     }
                 } else if (isContractorSup && window.ContractorSupervisionService && typeof window.ContractorSupervisionService.renderContractorTableCellHtml === 'function') {
                     contractorSupTdHtml = window.ContractorSupervisionService.renderContractorTableCellHtml(r);
+                    if (fsmMismatchNoteHtml && contractorSupTdHtml) {
+                        contractorSupTdHtml = contractorSupTdHtml.replace(/<\/td>\s*$/i, `${fsmMismatchNoteHtml}</td>`);
+                    }
                 }
 
                 const hasReincidente = Boolean(r.suministro_reincidente || (r.suministro_count >= 2));
@@ -1403,6 +1472,7 @@
 
         document.getElementById("btnResetFilters").addEventListener("click", () => {
             tdFilterDia = null;
+            if (typeof window !== 'undefined') window.tdFilterAsignadoPorFuera = false;
             if (tdCtrlDia) tdCtrlDia.reset();
             const chk7Mod = document.getElementById("chk7LlamadasModal");
             if (chk7Mod) chk7Mod.checked = false;

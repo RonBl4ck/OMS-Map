@@ -110,3 +110,69 @@ test('buildContractorSummaryData utiliza la hora de la última actualización de
     assert.match(text, /Reporte de Pendientes\s+13\/10\/2026 15:57/);
     assert.match(text, /Estimados\s+Buenas tardes\s+COBRA/);
 });
+
+test('classifyReportStatus separa En Ejecución, Asignado y Pendiente normalizando acentos y mayúsculas', () => {
+    assert.equal(typeof ContractorReport.classifyReportStatus, 'function');
+    assert.equal(ContractorReport.classifyReportStatus('En Ejecución'), 'ejecucion');
+    assert.equal(ContractorReport.classifyReportStatus('EN EJECUCION'), 'ejecucion');
+    assert.equal(ContractorReport.classifyReportStatus('Asignado'), 'asignado');
+    assert.equal(ContractorReport.classifyReportStatus('ASIGNADA'), 'asignado');
+    assert.equal(ContractorReport.classifyReportStatus('Pendiente'), 'pendiente');
+    assert.equal(ContractorReport.classifyReportStatus(''), 'pendiente');
+    assert.equal(ContractorReport.classifyReportStatus(null), 'pendiente');
+});
+
+test('drawVerticalGroupedBarChart dibuja 3 barras (En Ejecución, Asignado, Pendiente) con leyenda, valores y colores oficiales', () => {
+    assert.equal(typeof ContractorReport.drawVerticalGroupedBarChart, 'function');
+
+    const texts = [];
+    const rects = [];
+    const mockCtx = {
+        fillStyle: '',
+        strokeStyle: '',
+        lineWidth: 1,
+        font: '',
+        textAlign: 'left',
+        fillRect(x, y, w, h) {
+            rects.push({ x, y, w, h, fillStyle: this.fillStyle });
+        },
+        strokeRect() {},
+        fillText(text, x, y) {
+            texts.push({ text: String(text), x, y, fillStyle: this.fillStyle });
+        },
+        beginPath() {},
+        moveTo() {},
+        lineTo() {},
+        stroke() {},
+        save() {},
+        restore() {}
+    };
+
+    ContractorReport.drawVerticalGroupedBarChart(mockCtx, {
+        x: 0,
+        y: 0,
+        width: 356,
+        height: 265,
+        title: 'Carga por contratista',
+        categories: ['DOMINION'],
+        seriesData: {
+            ejecucion: [5],
+            asignado: [3],
+            pendiente: [7]
+        }
+    });
+
+    const drawnTexts = texts.map(t => t.text);
+    assert.ok(drawnTexts.includes('En Ejecución'), 'Debe dibujar leyenda En Ejecución');
+    assert.ok(drawnTexts.includes('Asignado'), 'Debe dibujar leyenda Asignado');
+    assert.ok(drawnTexts.includes('Pendiente'), 'Debe dibujar leyenda Pendiente');
+
+    assert.ok(drawnTexts.includes('5'), 'Debe dibujar valor 5 para En Ejecución');
+    assert.ok(drawnTexts.includes('3'), 'Debe dibujar valor 3 para Asignado');
+    assert.ok(drawnTexts.includes('7'), 'Debe dibujar valor 7 para Pendiente');
+
+    const fillColors = new Set(rects.map(r => String(r.fillStyle).toLowerCase()));
+    assert.ok(fillColors.has('#3b599f'), 'Debe utilizar #3b599f para En Ejecución');
+    assert.ok(fillColors.has('#0284c7'), 'Debe utilizar #0284c7 para Asignado');
+    assert.ok(fillColors.has('#ea580c'), 'Debe utilizar #ea580c para Pendiente');
+});

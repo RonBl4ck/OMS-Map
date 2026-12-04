@@ -33,6 +33,7 @@
 
   /* --- ALIAS RETROCOMPATIBLES DE ESTADOS OPERATIVOS --- */
   --color-pendiente: var(--pluz-yellow);
+  --color-asignado: var(--pluz-cyan);
   --color-ejecucion: var(--pluz-blue);
   --color-ejecutado: var(--pluz-green);
   --color-otros: #c1cbd6;

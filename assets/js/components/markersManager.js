@@ -61,6 +61,7 @@
                 ? getOmsStatusClass(loc.estado) 
                 : String(loc.estado || '').toLowerCase();
             const isExecution = stateClass === 'ejecucion';
+            const isAssigned = stateClass === 'asignado';
             const sla = loc.sla || { statusClass: '', label: '' };
             const faultIcon = (typeof getFaultIconHtml === 'function') ? getFaultIconHtml(loc.falla) : '⚡';
             const safeTicket = String(loc.ticket || '').replace(/"/g, '&quot;');
@@ -82,10 +83,11 @@
                 titleText += ` | ⚠️ S. REINCIDENTE (${sumCount} fallas en ${sumDias} días)`;
             }
             iconHtml = `
-                <div class="marker-sla-badge ${sla.statusClass}${isExecution ? ' is-execution' : ''}${loc.es_top_critica ? ' is-sed-critica-pulse' : ''}${isSuministroReinc ? ' is-suministro-reincidente' : ''}${isSuministroImp ? ' is-suministro-importante' : ''}" title="${titleText}">
+                <div class="marker-sla-badge ${sla.statusClass}${isExecution ? ' is-execution' : ''}${isAssigned ? ' is-assigned' : ''}${loc.es_top_critica ? ' is-sed-critica-pulse' : ''}${isSuministroReinc ? ' is-suministro-reincidente' : ''}${isSuministroImp ? ' is-suministro-importante' : ''}" title="${titleText}">
                     ${isSuministroImp ? '<span class="marker-imp-badge" title="Suministro Importante">IMP</span>' : ''}
                     ${isSuministroReinc ? `<span class="marker-reinc-badge" title="Falla recurrente: ${sumCount} veces">x${sumCount}</span>` : ''}
                     ${isExecution ? '<span class="marker-vehicle-backdrop" aria-hidden="true">🚚</span>' : ''}
+                    ${isAssigned ? '<span class="marker-assigned-backdrop" aria-hidden="true">👷</span>' : ''}
                     <span class="marker-fault-icon">${faultIcon}</span>
                 </div>
             `;

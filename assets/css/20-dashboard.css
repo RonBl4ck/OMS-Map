@@ -273,6 +273,7 @@
         }
         .status-badge.ejecucion { background: var(--pluz-blue); color: #ffffff; }
         .status-badge.pendiente { background: var(--pluz-yellow); color: var(--pluz-dark); }
+        .status-badge.asignado { background: var(--pluz-cyan); color: #ffffff; }
         .status-badge.ejecutado { background: var(--pluz-green); color: #ffffff; }
         .status-badge.otros { background: var(--color-otros); color: var(--pluz-dark); }
 
@@ -2671,4 +2672,45 @@
             .co-pager-btn:not(:disabled):active {
                 transform: none;
             }
+        }
+
+        /* Unificación FSM + alerta de discrepancia de técnico en pestaña Contratista */
+        .contr-row-fsm-mismatch,
+        .contr-row-fsm-mismatch > td {
+            background-color: #fef9c3 !important;
+            border-top: 1px solid #d97706;
+            border-bottom: 1px solid #d97706;
+        }
+        [data-theme="dark"] .contr-row-fsm-mismatch,
+        [data-theme="dark"] .contr-row-fsm-mismatch > td {
+            background-color: rgba(217, 119, 6, 0.22) !important;
+        }
+        .contr-fsm-mismatch-note {
+            margin-top: 3px;
+            font-size: 11px;
+            font-weight: 700;
+            color: #92400e;
+            line-height: 1.25;
+        }
+        [data-theme="dark"] .contr-fsm-mismatch-note {
+            color: #fde68a;
+        }
+        .contr-fsm-origin-badge {
+            display: inline-block;
+            margin-left: 4px;
+            padding: 1px 6px;
+            border-radius: 4px;
+            font-size: 10px;
+            font-weight: 800;
+            letter-spacing: 0.03em;
+            text-transform: uppercase;
+            background: #e0f2fe;
+            color: #0369a1;
+            border: 1px solid #7dd3fc;
+            vertical-align: middle;
+        }
+        [data-theme="dark"] .contr-fsm-origin-badge {
+            background: rgba(14, 165, 233, 0.2);
+            color: #7dd3fc;
+            border-color: rgba(125, 211, 252, 0.45);
         }

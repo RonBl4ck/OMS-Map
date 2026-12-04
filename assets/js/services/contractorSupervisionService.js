@@ -951,6 +951,191 @@
         };
     }
 
+    function normalizeTechNameTokens(name) {
+        const cleaned = cleanVal(name);
+        if (!cleaned) return [];
+        return cleaned
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toUpperCase()
+            .replace(/[^A-Z0-9\s]/g, ' ')
+            .split(/\s+/)
+            .filter(Boolean);
+    }
+
+    function matchTechnicianNames(nameA, nameB) {
+        const tokensA = normalizeTechNameTokens(nameA);
+        const tokensB = normalizeTechNameTokens(nameB);
+        if (tokensA.length === 0 || tokensB.length === 0) return false;
+
+        // Regla 1: igualdad exacta tras normalizar acentos, puntuación, mayúsculas y espacios
+        if (tokensA.join(' ') === tokensB.join(' ')) return true;
+
+        const setA = new Set(tokensA);
+        const setB = new Set(tokensB);
+
+        // Regla 2: mismo conjunto de tokens con >= 2 palabras (orden distinto)
+        if (setA.size >= 2 && setA.size === setB.size) {
+            let allMatch = true;
+            for (const tok of setA) {
+                if (!setB.has(tok)) {
+                    allMatch = false;
+                    break;
+                }
+            }
+            if (allMatch) return true;
+        }
+
+        // Regla 3: subconjunto íntegro de >= 2 palabras
+        const smaller = setA.size <= setB.size ? setA : setB;
+        const larger = setA.size <= setB.size ? setB : setA;
+        if (smaller.size >= 2) {
+            for (const tok of smaller) {
+                if (!larger.has(tok)) return false;
+            }
+            return true;
+        }
+
+        return false;
+    }
+
+    function resolveCanonicalOperaLogName(sapName, candidatesOverride) {
+        const cleanedSap = cleanVal(sapName).toUpperCase();
+        if (!cleanedSap) {
+            return { matched: false, canonicalName: '', telefono: '', info: '' };
+        }
+
+        let candidates = [];
+        if (Array.isArray(candidatesOverride)) {
+            candidates = candidatesOverride.map(normalizeTurnRow).filter(Boolean);
+        } else {
+            candidates = getJcCandidates('');
+        }
+
+        const matches = candidates.filter((cand) => cand && cand.nombres && matchTechnicianNames(cleanedSap, cand.nombres));
+        if (matches.length === 0) {
+            return { matched: false, canonicalName: cleanedSap, telefono: '', info: '' };
+        }
+
+        const sapTokensJoined = normalizeTechNameTokens(cleanedSap).join(' ');
+        matches.sort((a, b) => {
+            const exactA = normalizeTechNameTokens(a.nombres).join(' ') === sapTokensJoined ? 0 : 1;
+            const exactB = normalizeTechNameTokens(b.nombres).join(' ') === sapTokensJoined ? 0 : 1;
+            if (exactA !== exactB) return exactA - exactB;
+            const fieldA = FIELD_FRONTS.has(normalizeJcText(a.frente)) ? 0 : 1;
+            const fieldB = FIELD_FRONTS.has(normalizeJcText(b.frente)) ? 0 : 1;
+            if (fieldA !== fieldB) return fieldA - fieldB;
+            return a.nombres.localeCompare(b.nombres);
+        });
+
+        const matched = matches[0];
+        const fmtService = (typeof OperaLogService !== 'undefined' && OperaLogService)
+            ? OperaLogService
+            : (root && root.OperaLogService ? root.OperaLogService : null);
+        const rawPhone = cleanVal(matched.celular);
+        let formattedPhone = rawPhone;
+        if (fmtService && typeof fmtService.formatPhoneForCopy === 'function') {
+            const fmtRes = fmtService.formatPhoneForCopy(rawPhone);
+            if (fmtRes && typeof fmtRes === 'object' && cleanVal(fmtRes.display)) {
+                formattedPhone = cleanVal(fmtRes.display);
+            } else if (typeof fmtRes === 'string' && cleanVal(fmtRes)) {
+                formattedPhone = cleanVal(fmtRes);
+            }
+        }
+        const frente = cleanVal(matched.frente).toUpperCase();
+        const skill = cleanVal(matched.skill).toUpperCase();
+        const info = [frente, skill].filter(Boolean).join(' · ');
+
+        return {
+            matched: true,
+            canonicalName: cleanVal(matched.nombres).toUpperCase(),
+            telefono: formattedPhone,
+            info
+        };
+    }
+
+    function getOmsStatusClassSafe(status) {
+        if (typeof DomUtils !== 'undefined' && typeof DomUtils.getOmsStatusClass === 'function') {
+            return DomUtils.getOmsStatusClass(status);
+        }
+        if (typeof window !== 'undefined' && typeof window.getOmsStatusClass === 'function') {
+            return window.getOmsStatusClass(status);
+        }
+        if (root && typeof root.getOmsStatusClass === 'function') {
+            return root.getOmsStatusClass(status);
+        }
+        const normalized = String(status || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase();
+        if (normalized.includes('pendient')) return 'pendiente';
+        if (normalized.includes('por fuera') || normalized.includes('asignado_fuera')) return 'asignado_fuera';
+        if (normalized.includes('asignad')) return 'asignado';
+        if (normalized.includes('ejecuc')) return 'ejecucion';
+        if (normalized.includes('ejecutad') || normalized.includes('finaliz') || normalized.includes('cerrad') || normalized.includes('restaur')) return 'ejecutado';
+        return 'otros';
+    }
+
+    function findOmsRecordByTicket(ticket) {
+        const key = cleanVal(ticket).toLowerCase();
+        if (!key) return null;
+
+        const pools = [];
+        if (typeof window !== 'undefined') {
+            if (Array.isArray(window.tdOmsRecords)) pools.push(window.tdOmsRecords);
+            if (Array.isArray(window.mapLocations)) pools.push(window.mapLocations);
+        }
+        if (root) {
+            if (Array.isArray(root.tdOmsRecords)) pools.push(root.tdOmsRecords);
+            if (Array.isArray(root.mapLocations)) pools.push(root.mapLocations);
+        }
+        const store = getStore();
+        if (store && typeof store.get === 'function') {
+            const storeTd = store.get('tdOmsRecords');
+            const storeMap = store.get('mapLocations');
+            if (Array.isArray(storeTd)) pools.push(storeTd);
+            if (Array.isArray(storeMap)) pools.push(storeMap);
+        }
+
+        for (let i = 0; i < pools.length; i++) {
+            const found = pools[i].find((r) => r && cleanVal(r.ticket || r.Ticket || r.TICKET).toLowerCase() === key);
+            if (found) return found;
+        }
+        return null;
+    }
+
+    function evaluateFsmTechnicianDiscrepancy(ticket, contractorTecnico, omsRecordOverride) {
+        const omsRecord = (omsRecordOverride && typeof omsRecordOverride === 'object')
+            ? omsRecordOverride
+            : findOmsRecordByTicket(ticket);
+
+        const fsmTecnico = omsRecord
+            ? cleanVal(omsRecord.tecnico_fsm || omsRecord.tecnicoFsm || getPropSafe(omsRecord, 'Tecnico', 'Técnico', 'TECNICO', 'tecnico'))
+            : '';
+        const omsEstado = omsRecord
+            ? cleanVal(omsRecord.estado || omsRecord.Estados || omsRecord.Estado || omsRecord.WO_STATUS_NAME)
+            : '';
+        const statusClass = getOmsStatusClassSafe(omsEstado);
+        const hasFsmAssignment = Boolean(fsmTecnico) || statusClass === 'asignado' || statusClass === 'ejecucion';
+
+        const cleanContractorTec = cleanVal(contractorTecnico);
+        let isSameTech = false;
+        let hasDiscrepancy = false;
+
+        if (hasFsmAssignment && fsmTecnico && cleanContractorTec) {
+            isSameTech = matchTechnicianNames(fsmTecnico, cleanContractorTec);
+            hasDiscrepancy = !isSameTech;
+        }
+
+        return {
+            hasFsmAssignment,
+            isSameTech,
+            hasDiscrepancy,
+            fsmTecnico,
+            omsEstado
+        };
+    }
+
     function triggerContractorUiRefresh() {
         if (typeof window !== 'undefined') {
             if (typeof window.renderTdOmsTable === 'function' && typeof window.getFilteredTdOms === 'function') {
@@ -1999,6 +2184,10 @@
         isOperaLogLoading,
         getJcCandidates,
         resolveJcTurnSmart,
+        normalizeTechNameTokens,
+        matchTechnicianNames,
+        resolveCanonicalOperaLogName,
+        evaluateFsmTechnicianDiscrepancy,
         loadContractorLogsLive,
         saveContractorLog,
         closeOmsContractorLog,

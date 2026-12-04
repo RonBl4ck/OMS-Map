@@ -20,12 +20,12 @@
     <!-- PapaParse -->
     <script src="https://unpkg.com/papaparse@5.4.1/papaparse.min.js"></script>
 
-    <link rel="stylesheet" href="assets/css/00-foundation.css?v=c6078c1c">
-    <link rel="stylesheet" href="assets/css/10-map.css?v=b3d6e422">
-    <link rel="stylesheet" href="assets/css/20-dashboard.css?v=4278fbef">
-    <link rel="stylesheet" href="assets/css/40-technicians.css?v=708a75fd">
-    <link rel="stylesheet" href="assets/css/90-modern.css?v=ac5e01c0">
-    <link rel="stylesheet" href="assets/css/30-responsive.css?v=5f3f9b98">
+    <link rel="stylesheet" href="assets/css/00-foundation.css?v=7ee4f81e">
+    <link rel="stylesheet" href="assets/css/10-map.css?v=45b39347">
+    <link rel="stylesheet" href="assets/css/20-dashboard.css?v=e0cea9eb">
+    <link rel="stylesheet" href="assets/css/40-technicians.css?v=515fd62a">
+    <link rel="stylesheet" href="assets/css/90-modern.css?v=f3c564c4">
+    <link rel="stylesheet" href="assets/css/30-responsive.css?v=f9cd0d42">
 </head>
 <body>
 
@@ -186,6 +186,7 @@
                         </label>
                     </div>
                 </div>
+                <button class="btn-action-sm btn-contractor-sin-asignar" id="btnFilterSinAsignarMap" type="button" style="display: none;" data-requires-primary-data aria-pressed="false" title="Filtrar tickets Pendientes en OMS y Sin Estado en Contratista">📭 Sin asignar</button>
                 <button class="btn-action-sm btn-contractor-bulk-toggle" id="btnToggleContractorBulkMap" type="button" style="display: none;" data-requires-primary-data title="Seleccionar varios tickets en el mapa para asignar técnico y estado en bloque">🎯 Selección Masiva</button>
                 <button class="btn-action-sm btn-reset" id="btnLimpiar" type="button" data-requires-primary-data>Limpiar</button>
             </div>
@@ -241,6 +242,18 @@
             <div class="legend-item-row">
                 <span class="legend-sla-dot sla-overdue"></span>
                 <span>&ge; 100% Plazo (Fuera de plazo)</span>
+            </div>
+        </div>
+
+        <div class="legend-section-divider">Estado OMS</div>
+        <div class="legend-items-list">
+            <div class="legend-item-row">
+                <span class="legend-icon-slot" aria-hidden="true">👷</span>
+                <span>Asignado (técnico asignado)</span>
+            </div>
+            <div class="legend-item-row">
+                <span class="legend-icon-slot" aria-hidden="true">🚚</span>
+                <span>En Ejecución (cuadrilla en sitio)</span>
             </div>
         </div>
 
@@ -934,19 +947,19 @@
                 <table id="contratistaTable" class="contratista-table">
                     <thead>
                         <tr>
-                            <th>Ticket</th>
-                            <th>ODM</th>
-                            <th>Empresa</th>
-                            <th>Estado</th>
-                            <th>Técnico (JC)</th>
-                            <th>Ruta</th>
-                            <th>Código</th>
-                            <th>Hora Restauración</th>
-                            <th>Descargo</th>
-                            <th>SED</th>
-                            <th>Suministro</th>
-                            <th>Intervalo</th>
-                            <th>Actualización</th>
+                            <th class="td-th-sortable" data-contr-sort="ticket" data-label="Ticket" onclick="sortContratistaTable('ticket')" title="Ordenar por Ticket">Ticket <span class="td-sort-icon" aria-hidden="true">↕</span></th>
+                            <th class="td-th-sortable" data-contr-sort="odm" data-label="ODM" onclick="sortContratistaTable('odm')" title="Ordenar por ODM">ODM <span class="td-sort-icon" aria-hidden="true">↕</span></th>
+                            <th class="td-th-sortable" data-contr-sort="empresa" data-label="Empresa" onclick="sortContratistaTable('empresa')" title="Ordenar por Empresa">Empresa <span class="td-sort-icon" aria-hidden="true">↕</span></th>
+                            <th class="td-th-sortable" data-contr-sort="estado" data-label="Estado" onclick="sortContratistaTable('estado')" title="Ordenar por Estado">Estado <span class="td-sort-icon" aria-hidden="true">↕</span></th>
+                            <th class="td-th-sortable" data-contr-sort="tecnico" data-label="Técnico (JC)" onclick="sortContratistaTable('tecnico')" title="Ordenar por Técnico (JC)">Técnico (JC) <span class="td-sort-icon" aria-hidden="true">↕</span></th>
+                            <th class="td-th-sortable" data-contr-sort="ordenRuta" data-label="Ruta" onclick="sortContratistaTable('ordenRuta')" title="Ordenar por Ruta">Ruta <span class="td-sort-icon" aria-hidden="true">↕</span></th>
+                            <th class="td-th-sortable" data-contr-sort="codigo" data-label="Código" onclick="sortContratistaTable('codigo')" title="Ordenar por Código">Código <span class="td-sort-icon" aria-hidden="true">↕</span></th>
+                            <th class="td-th-sortable" data-contr-sort="horaRestauracion" data-label="Hora Restauración" onclick="sortContratistaTable('horaRestauracion')" title="Ordenar por Hora Restauración">Hora Restauración <span class="td-sort-icon" aria-hidden="true">↕</span></th>
+                            <th class="td-th-sortable" data-contr-sort="descargo" data-label="Descargo" onclick="sortContratistaTable('descargo')" title="Ordenar por Descargo">Descargo <span class="td-sort-icon" aria-hidden="true">↕</span></th>
+                            <th class="td-th-sortable" data-contr-sort="sed" data-label="SED" onclick="sortContratistaTable('sed')" title="Ordenar por SED">SED <span class="td-sort-icon" aria-hidden="true">↕</span></th>
+                            <th class="td-th-sortable" data-contr-sort="suministro" data-label="Suministro" onclick="sortContratistaTable('suministro')" title="Ordenar por Suministro">Suministro <span class="td-sort-icon" aria-hidden="true">↕</span></th>
+                            <th class="td-th-sortable" data-contr-sort="intervalo" data-label="Intervalo" onclick="sortContratistaTable('intervalo')" title="Ordenar por Intervalo">Intervalo <span class="td-sort-icon" aria-hidden="true">↕</span></th>
+                            <th class="td-th-sortable" data-contr-sort="fecha" data-label="Actualización" onclick="sortContratistaTable('fecha')" title="Ordenar por Actualización">Actualización <span class="td-sort-icon" aria-hidden="true">↕</span></th>
                             <th class="td-th-center">Acción</th>
                         </tr>
                     </thead>
@@ -1660,26 +1673,26 @@
     <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 
     <!-- Paquete unificado de Estado, Utilidades, Componentes y Servicios Modulares (1 petición en lugar de 13) -->
-    <script src="assets/js/00-modules.bundle.js?v=3b954565"></script>
+    <script src="assets/js/00-modules.bundle.js?v=48dd96b3"></script>
 
-    <script src="assets/js/00-core.js?v=24e9a9ac"></script>
+    <script src="assets/js/00-core.js?v=43abd860"></script>
     <script src="assets/js/sed-geometry.js?v=3bed3b46"></script>
-    <script src="assets/js/10-map.js?v=9e7c697a"></script>
-    <script src="assets/js/components/pluz24hMatrix.js?v=f81669cf"></script>
-    <script src="assets/js/20-dashboard.js?v=0bb53c64"></script>
+    <script src="assets/js/10-map.js?v=c8edfa6f"></script>
+    <script src="assets/js/components/pluz24hMatrix.js?v=3224b8e6"></script>
+    <script src="assets/js/20-dashboard.js?v=715a2b69"></script>
     <script src="assets/js/22-seguimiento-dia.js?v=eb0e95f5"></script>
-    <script src="assets/js/23-creacion-ordenes.js?v=fb3e6360"></script>
-    <script src="assets/js/25-contractor-report.js?v=113e4802"></script>
+    <script src="assets/js/23-creacion-ordenes.js?v=56caaab4"></script>
+    <script src="assets/js/25-contractor-report.js?v=a56eeca4"></script>
     <script src="assets/js/30-llamadas.js?v=a52d8348"></script>
     <script src="assets/js/35-critical-panel.js?v=f418f54f"></script>
     <script src="assets/js/40-tecnicos.js?v=e9e19414"></script>
-    <script src="assets/js/services/cerradosService.js?v=bbd06a7e"></script>
-    <script src="assets/js/42-seguimiento-cerrados.js?v=3c0a114e"></script>
+    <script src="assets/js/services/cerradosService.js?v=5af52dff"></script>
+    <script src="assets/js/42-seguimiento-cerrados.js?v=aeb1a052"></script>
     <script src="assets/js/45-historial-pluz.js?v=1acd0624"></script>
-    <script src="assets/js/46-contratista-view.js?v=a259a1cb"></script>
+    <script src="assets/js/46-contratista-view.js?v=0e0638bd"></script>
     <script src="assets/js/50-navigation.js?v=6b447e53"></script>
     <script src="assets/js/60-auth.js?v=e994bee4"></script>
     <script src="assets/js/70-admin.js?v=75d2f1a6"></script>
-    <script src="assets/js/80-bootstrap.js?v=4b1fba4f"></script>
+    <script src="assets/js/80-bootstrap.js?v=d0fcc834"></script>
 </body>
 </html>

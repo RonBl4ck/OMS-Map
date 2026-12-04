@@ -195,7 +195,9 @@
         const filterInput = document.getElementById("inputFilterTable");
         const query = filterInput ? filterInput.value.trim().toLowerCase() : "";
         const isPluz = typeof isCurrentUserAdmin === 'function' && isCurrentUserAdmin();
-        const contrSvc = (typeof window !== 'undefined' && window.ContractorSupervisionService) ? window.ContractorSupervisionService : null;
+        const contrSvc = (typeof window !== 'undefined' && window.ContractorSupervisionService)
+            ? window.ContractorSupervisionService
+            : (typeof ContractorSupervisionService !== 'undefined' ? ContractorSupervisionService : null);
         const isContractorSup = Boolean(contrSvc && typeof contrSvc.canEditContractorSupervision === 'function' && contrSvc.canEditContractorSupervision());
 
         const thSupOp = document.getElementById("thSupervisorOperativoCol");
@@ -314,9 +316,25 @@
             const bg = idx % 2 === 0 ? "#ffffff" : "#f8fafc";
             const overdueInfo = (isPluz && typeof getSupervisorFinEstimadoInfo === 'function') ? getSupervisorFinEstimadoInfo(r) : null;
             const isOverdue = !!(overdueInfo && overdueInfo.isOverdue);
+            let hasFsmMismatch = false;
+            let fsmMismatchNoteHtml = '';
+            if (isContractorSup && contrSvc && typeof contrSvc.evaluateFsmTechnicianDiscrepancy === 'function') {
+                const contrData = (typeof contrSvc.getContractorDataForTicket === 'function')
+                    ? contrSvc.getContractorDataForTicket(r.ticket)
+                    : null;
+                const contrLatestTecnico = (contrData && contrData.latest && contrData.latest.tecnico) ? contrData.latest.tecnico : '';
+                const discrepancy = contrSvc.evaluateFsmTechnicianDiscrepancy(r.ticket, contrLatestTecnico, r);
+                if (discrepancy && discrepancy.hasDiscrepancy) {
+                    hasFsmMismatch = true;
+                    fsmMismatchNoteHtml = `<div class="td-fsm-mismatch-note" title="Técnico en SAP/FSM distinto al asignado en sistema">⚠️ FSM: ${esc(discrepancy.fsmTecnico)}</div>`;
+                }
+            }
             const rowBg = isOverdue ? "#fffbeb" : bg;
             const rowBorderLeft = isOverdue ? "border-left: 4px solid #f59e0b;" : "";
-            const rowClass = isOverdue ? "row-sup-overdue" : "";
+            const rowClasses = [];
+            if (isOverdue) rowClasses.push("row-sup-overdue");
+            if (hasFsmMismatch) rowClasses.push("row-fsm-tech-mismatch");
+            const rowClass = rowClasses.join(" ");
             const horaIni = r.hora_inicio || r.fecha_inicio || 'N/A';
             const horaIniShort = formatShortDate(horaIni);
 
@@ -409,6 +427,9 @@
                 }
             } else if (isContractorSup && contrSvc && typeof contrSvc.renderContractorTableCellHtml === 'function') {
                 contractorSupTdHtml = contrSvc.renderContractorTableCellHtml(r);
+                if (fsmMismatchNoteHtml && contractorSupTdHtml) {
+                    contractorSupTdHtml = contractorSupTdHtml.replace(/<\/td>\s*$/i, `${fsmMismatchNoteHtml}</td>`);
+                }
             }
 
             const hasReincidente = Boolean(r.suministro_reincidente || (r.suministro_count >= 2));

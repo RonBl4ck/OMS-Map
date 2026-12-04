@@ -107,9 +107,20 @@
 
         const OMS_STATUS_COLORS = (typeof DomUtils !== 'undefined' && DomUtils.OMS_STATUS_COLORS) || Object.freeze({
             pendiente: '#FBC13F',
+            asignado_fuera: '#0D9488',
+            asignado: '#0284C7',
             ejecucion: '#3B599F',
             ejecutado: '#6CAC5E',
             otros: '#C1CBD6'
+        });
+
+        const OMS_STATUS_ORDER = (typeof DomUtils !== 'undefined' && DomUtils.OMS_STATUS_ORDER) || Object.freeze({
+            pendiente: 0,
+            asignado_fuera: 1,
+            asignado: 2,
+            ejecucion: 3,
+            ejecutado: 4,
+            otros: 5
         });
 
         function getOmsStatusClass(status) {
@@ -121,6 +132,8 @@
                 .replace(/[\u0300-\u036f]/g, '')
                 .toLowerCase();
             if (normalized.includes('pendient')) return 'pendiente';
+            if (normalized.includes('por fuera') || normalized.includes('asignado_fuera')) return 'asignado_fuera';
+            if (normalized.includes('asignad')) return 'asignado';
             if (normalized.includes('ejecuc')) return 'ejecucion';
             if (normalized.includes('ejecutad') || normalized.includes('finaliz') || normalized.includes('cerrad') || normalized.includes('restaur')) return 'ejecutado';
             return 'otros';
@@ -131,6 +144,20 @@
                 return DomUtils.getOmsStatusColor(status);
             }
             return OMS_STATUS_COLORS[getOmsStatusClass(status)];
+        }
+
+        function sortOmsStatuses(a, b) {
+            if (typeof DomUtils !== 'undefined' && typeof DomUtils.sortOmsStatuses === 'function') {
+                return DomUtils.sortOmsStatuses(a, b);
+            }
+            const rankA = OMS_STATUS_ORDER[getOmsStatusClass(a)] ?? 5;
+            const rankB = OMS_STATUS_ORDER[getOmsStatusClass(b)] ?? 5;
+            if (rankA !== rankB) return rankA - rankB;
+            return String(a || '').localeCompare(String(b || ''), 'es');
+        }
+
+        if (typeof window !== 'undefined') {
+            window.sortOmsStatuses = sortOmsStatuses;
         }
 
         function isCurrentUserAdmin() {

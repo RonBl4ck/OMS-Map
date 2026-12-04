@@ -7,7 +7,8 @@
     'use strict';
 
     // Paleta oficial de colores OMS Pluz
-    const COLOR_EJECUCION = '#0284c7'; // Azul cielo / ejecución
+    const COLOR_EJECUCION = '#3b599f'; // Azul PLUZ / ejecución
+    const COLOR_ASIGNADO = '#0284c7';  // Celeste operativo / asignado
     const COLOR_PENDIENTE = '#ea580c'; // Naranja / pendiente
     const COLOR_FONDO_GRID = '#f8fafc';
     const COLOR_LINEA = '#e2e8f0';
@@ -43,6 +44,20 @@
     function isReclamo(falla) {
         const f = String(falla || '').toUpperCase();
         return f.includes('SUMINISTRO') || f.includes('MEDIDOR') || f.includes('ACOMETIDA');
+    }
+
+    /**
+     * Clasifica el estado operativo en ejecucion, asignado o pendiente
+     * normalizando acentos y mayúsculas.
+     */
+    function classifyReportStatus(estado) {
+        const normalized = String(estado || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase();
+        if (normalized.includes('ejecuc')) return 'ejecucion';
+        if (normalized.includes('asignad')) return 'asignado';
+        return 'pendiente';
     }
 
     /**
@@ -247,7 +262,7 @@
     }
 
     /**
-     * Dibuja un gráfico de barras verticales agrupado (En Ejecución vs Pendiente) sobre un contexto Canvas.
+     * Dibuja un gráfico de barras verticales agrupado (En Ejecución vs Asignado vs Pendiente) sobre un contexto Canvas.
      */
     function drawVerticalGroupedBarChart(ctx, opts) {
         const { x, y, width, height, title, categories, seriesData } = opts;
@@ -261,22 +276,29 @@
 
         // Título del gráfico en Azul Corporativo Pluz
         ctx.fillStyle = '#1d4ed8';
-        ctx.font = 'bold 15px system-ui, -apple-system, sans-serif';
+        ctx.font = 'bold 13.5px system-ui, -apple-system, sans-serif';
         ctx.textAlign = 'left';
         ctx.fillText(title, x + 12, y + 22);
 
-        // Leyenda (pequeña en esquina superior derecha)
-        const legendX = x + width - 146;
+        // Leyenda (3 estados en esquina superior derecha)
+        const legendX = x + width - 210;
+        ctx.font = 'bold 9.5px system-ui, sans-serif';
+        ctx.textAlign = 'left';
+
         ctx.fillStyle = COLOR_EJECUCION;
-        ctx.fillRect(legendX, y + 12, 9, 9);
+        ctx.fillRect(legendX, y + 12, 8, 8);
         ctx.fillStyle = '#475569';
-        ctx.font = 'bold 10px system-ui, sans-serif';
-        ctx.fillText('En Ejecución', legendX + 13, y + 20);
+        ctx.fillText('En Ejecución', legendX + 11, y + 19);
+
+        ctx.fillStyle = COLOR_ASIGNADO;
+        ctx.fillRect(legendX + 80, y + 12, 8, 8);
+        ctx.fillStyle = '#475569';
+        ctx.fillText('Asignado', legendX + 91, y + 19);
 
         ctx.fillStyle = COLOR_PENDIENTE;
-        ctx.fillRect(legendX + 76, y + 12, 9, 9);
+        ctx.fillRect(legendX + 142, y + 12, 8, 8);
         ctx.fillStyle = '#475569';
-        ctx.fillText('Pendiente', legendX + 89, y + 20);
+        ctx.fillText('Pendiente', legendX + 153, y + 19);
 
         if (!categories || categories.length === 0) {
             ctx.fillStyle = COLOR_TEXTO_MUTED;
@@ -295,8 +317,10 @@
         let maxVal = 1;
         categories.forEach((cat, idx) => {
             const ejec = (seriesData.ejecucion && seriesData.ejecucion[idx]) || 0;
+            const asig = (seriesData.asignado && seriesData.asignado[idx]) || 0;
             const pend = (seriesData.pendiente && seriesData.pendiente[idx]) || 0;
             if (ejec > maxVal) maxVal = ejec;
+            if (asig > maxVal) maxVal = asig;
             if (pend > maxVal) maxVal = pend;
         });
 
@@ -321,17 +345,21 @@
         // Dibujar barras agrupadas por categoría
         const numCats = categories.length;
         const catWidth = plotW / numCats;
-        const barWidth = Math.max(4, Math.min(22, (catWidth * 0.74) / 2));
+        const barWidth = Math.max(4, Math.min(18, (catWidth * 0.78) / 3));
+        const valueFont = numCats >= 5 ? 'bold 12px system-ui, sans-serif' : 'bold 13px system-ui, sans-serif';
 
         categories.forEach((cat, idx) => {
             const centerX = plotX + idx * catWidth + catWidth / 2;
             const ejecVal = (seriesData.ejecucion && seriesData.ejecucion[idx]) || 0;
+            const asigVal = (seriesData.asignado && seriesData.asignado[idx]) || 0;
             const pendVal = (seriesData.pendiente && seriesData.pendiente[idx]) || 0;
 
-            const xEjec = centerX - barWidth;
-            const xPend = centerX;
+            const xEjec = centerX - 1.5 * barWidth;
+            const xAsig = centerX - 0.5 * barWidth;
+            const xPend = centerX + 0.5 * barWidth;
 
             const hEjec = maxVal > 0 ? (ejecVal / maxVal) * plotH : 0;
+            const hAsig = maxVal > 0 ? (asigVal / maxVal) * plotH : 0;
             const hPend = maxVal > 0 ? (pendVal / maxVal) * plotH : 0;
 
             // Barra Ejecución
@@ -339,9 +367,19 @@
                 ctx.fillStyle = COLOR_EJECUCION;
                 ctx.fillRect(xEjec, plotY + plotH - hEjec, barWidth - 1, hEjec);
                 ctx.fillStyle = '#0f172a';
-                ctx.font = 'bold 14px system-ui, sans-serif';
+                ctx.font = valueFont;
                 ctx.textAlign = 'center';
                 ctx.fillText(String(ejecVal), xEjec + barWidth / 2, Math.max(plotY + 13, plotY + plotH - hEjec - 4));
+            }
+
+            // Barra Asignado
+            if (asigVal > 0) {
+                ctx.fillStyle = COLOR_ASIGNADO;
+                ctx.fillRect(xAsig, plotY + plotH - hAsig, barWidth - 1, hAsig);
+                ctx.fillStyle = '#0f172a';
+                ctx.font = valueFont;
+                ctx.textAlign = 'center';
+                ctx.fillText(String(asigVal), xAsig + barWidth / 2, Math.max(plotY + 13, plotY + plotH - hAsig - 4));
             }
 
             // Barra Pendiente
@@ -349,7 +387,7 @@
                 ctx.fillStyle = COLOR_PENDIENTE;
                 ctx.fillRect(xPend, plotY + plotH - hPend, barWidth - 1, hPend);
                 ctx.fillStyle = '#0f172a';
-                ctx.font = 'bold 14px system-ui, sans-serif';
+                ctx.font = valueFont;
                 ctx.textAlign = 'center';
                 ctx.fillText(String(pendVal), xPend + barWidth / 2, Math.max(plotY + 13, plotY + plotH - hPend - 4));
             }
@@ -451,8 +489,9 @@
 
         // Preparar Datos Gráfico 1: Evolución Diaria
         const days = [...new Set(contractorRecords.map(r => r.dia || 'N/A'))].filter(Boolean).slice(-6);
-        const dayEjec = days.map(d => contractorRecords.filter(r => r.dia === d && (r.estado || '').toLowerCase().includes('ejecuc')).length);
-        const dayPend = days.map(d => contractorRecords.filter(r => r.dia === d && !(r.estado || '').toLowerCase().includes('ejecuc')).length);
+        const dayEjec = days.map(d => contractorRecords.filter(r => r.dia === d && classifyReportStatus(r.estado) === 'ejecucion').length);
+        const dayAsig = days.map(d => contractorRecords.filter(r => r.dia === d && classifyReportStatus(r.estado) === 'asignado').length);
+        const dayPend = days.map(d => contractorRecords.filter(r => r.dia === d && classifyReportStatus(r.estado) === 'pendiente').length);
 
         drawVerticalGroupedBarChart(ctx, {
             x: col1X,
@@ -461,13 +500,14 @@
             height: chartH,
             title: 'Evolución diaria',
             categories: days,
-            seriesData: { ejecucion: dayEjec, pendiente: dayPend }
+            seriesData: { ejecucion: dayEjec, asignado: dayAsig, pendiente: dayPend }
         });
 
         // Preparar Datos Gráfico 2: Carga por Contratista
         const empName = summaryData.contractor;
-        const empEjec = [contractorRecords.filter(r => (r.estado || '').toLowerCase().includes('ejecuc')).length];
-        const empPend = [contractorRecords.filter(r => !(r.estado || '').toLowerCase().includes('ejecuc')).length];
+        const empEjec = [contractorRecords.filter(r => classifyReportStatus(r.estado) === 'ejecucion').length];
+        const empAsig = [contractorRecords.filter(r => classifyReportStatus(r.estado) === 'asignado').length];
+        const empPend = [contractorRecords.filter(r => classifyReportStatus(r.estado) === 'pendiente').length];
 
         drawVerticalGroupedBarChart(ctx, {
             x: col2X,
@@ -476,15 +516,16 @@
             height: chartH,
             title: 'Carga por contratista',
             categories: [empName],
-            seriesData: { ejecucion: empEjec, pendiente: empPend }
+            seriesData: { ejecucion: empEjec, asignado: empAsig, pendiente: empPend }
         });
 
         // Preparar Datos Gráfico 3: Tipo de Falla
         const standardFaults = ['CNX AEREA', 'CNX SUBTERRANEA', 'RED AEREA', 'RED SUBTERRANEA', 'SUMINISTRO'];
         const faultCats = [...new Set(contractorRecords.map(r => String(r.falla || '').toUpperCase()))].filter(Boolean);
         const activeFaults = standardFaults.filter(f => faultCats.includes(f)).concat(faultCats.filter(f => !standardFaults.includes(f))).slice(0, 5);
-        const faultEjec = activeFaults.map(f => contractorRecords.filter(r => String(r.falla || '').toUpperCase() === f && (r.estado || '').toLowerCase().includes('ejecuc')).length);
-        const faultPend = activeFaults.map(f => contractorRecords.filter(r => String(r.falla || '').toUpperCase() === f && !(r.estado || '').toLowerCase().includes('ejecuc')).length);
+        const faultEjec = activeFaults.map(f => contractorRecords.filter(r => String(r.falla || '').toUpperCase() === f && classifyReportStatus(r.estado) === 'ejecucion').length);
+        const faultAsig = activeFaults.map(f => contractorRecords.filter(r => String(r.falla || '').toUpperCase() === f && classifyReportStatus(r.estado) === 'asignado').length);
+        const faultPend = activeFaults.map(f => contractorRecords.filter(r => String(r.falla || '').toUpperCase() === f && classifyReportStatus(r.estado) === 'pendiente').length);
 
         drawVerticalGroupedBarChart(ctx, {
             x: col1X,
@@ -493,13 +534,14 @@
             height: chartH,
             title: 'Composición por tipo de falla',
             categories: activeFaults,
-            seriesData: { ejecucion: faultEjec, pendiente: faultPend }
+            seriesData: { ejecucion: faultEjec, asignado: faultAsig, pendiente: faultPend }
         });
 
         // Preparar Datos Gráfico 4: Antigüedad de los casos
         const standardIntervals = ['0-4h', '4-8h', '8-12h', '12-16h', '16-20h', '20-24h', '>24h'];
-        const intEjec = standardIntervals.map(inv => contractorRecords.filter(r => matchIntervalLabel(r.intervalo, inv) && (r.estado || '').toLowerCase().includes('ejecuc')).length);
-        const intPend = standardIntervals.map(inv => contractorRecords.filter(r => matchIntervalLabel(r.intervalo, inv) && !(r.estado || '').toLowerCase().includes('ejecuc')).length);
+        const intEjec = standardIntervals.map(inv => contractorRecords.filter(r => matchIntervalLabel(r.intervalo, inv) && classifyReportStatus(r.estado) === 'ejecucion').length);
+        const intAsig = standardIntervals.map(inv => contractorRecords.filter(r => matchIntervalLabel(r.intervalo, inv) && classifyReportStatus(r.estado) === 'asignado').length);
+        const intPend = standardIntervals.map(inv => contractorRecords.filter(r => matchIntervalLabel(r.intervalo, inv) && classifyReportStatus(r.estado) === 'pendiente').length);
 
         drawVerticalGroupedBarChart(ctx, {
             x: col2X,
@@ -508,7 +550,7 @@
             height: chartH,
             title: 'Antigüedad de los casos',
             categories: standardIntervals,
-            seriesData: { ejecucion: intEjec, pendiente: intPend }
+            seriesData: { ejecucion: intEjec, asignado: intAsig, pendiente: intPend }
         });
 
         // Si solo se solicitaron gráficos, terminar aquí sin dibujar texto inferior
@@ -721,6 +763,8 @@
         buildContractorSummaryData,
         buildContractorSummaryText,
         renderContractorReportCanvas,
+        drawVerticalGroupedBarChart,
+        classifyReportStatus,
         copyContractorReportToClipboard,
         resolveLastUpdateDate,
         parseReportDate,

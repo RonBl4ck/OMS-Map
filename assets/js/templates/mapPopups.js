@@ -594,6 +594,13 @@
                     ? `🔒 Cerrado · Ver (${contrCtx.countHist})`
                     : `Historial (${contrCtx.countHist}) / ✏️ Actualizar`;
 
+                const fsmDiscrepancy = (contrSvc && typeof contrSvc.evaluateFsmTechnicianDiscrepancy === 'function')
+                    ? contrSvc.evaluateFsmTechnicianDiscrepancy(loc.ticket, contrCtx.tecnico, loc)
+                    : null;
+                const fsmMismatchHtml = (fsmDiscrepancy && fsmDiscrepancy.hasDiscrepancy && fsmDiscrepancy.fsmTecnico)
+                    ? `<div class="oms-popup__fsm-mismatch">⚠️ Técnico distinto en FSM (SAP): <b>${escapeHtml(fsmDiscrepancy.fsmTecnico)}</b></div>`
+                    : '';
+
                 contractorCardHtml = `
                     <div class="oms-popup__card oms-popup__card--contractor">
                         <div class="oms-popup__card-head">
@@ -601,6 +608,7 @@
                             <span class="sup-status-badge ${badgeClass}">${escapeHtml(contrCtx.estado)}</span>
                         </div>
                         ${jcLineHtml}
+                        ${fsmMismatchHtml}
                         ${contrCtx.descargo ? `<div class="oms-popup__sup-line oms-popup__sup-line--op" title="${escapeHtml(contrCtx.descargo)}"><b>Descargo:</b> "${escapeHtml(contrCtx.descargo)}"</div>` : ''}
                         <div class="oms-popup__card-foot">
                             <span class="oms-popup__sup-date">🕒 ${escapeHtml(contrCtx.fecha)}</span>
@@ -618,6 +626,7 @@
             }
         }
 
+        const tecnicoFsm = cleanSupText(loc.tecnico_fsm || loc.tecnicoFsm || '');
         const sla = loc.sla || { statusClass: '', elapsed: '0', maxHours: '0', label: 'Sin plazo' };
         const sumBadgeHtml = isSuministroReinc
             ? `<span class="oms-popup__badge oms-popup__badge--warning">(${escapeHtml(loc.suministro_ventana_dias || 7)}D: ${escapeHtml(loc.suministro_count || 2)} fallas ⚠️)</span>`
@@ -651,6 +660,7 @@
                         <div class="oms-popup__cell"><span class="oms-popup__k">Inicio</span><span class="oms-popup__v oms-popup__mono">${escapeHtml(loc.fecha_inicio)}</span></div>
                         <div class="oms-popup__cell"><span class="oms-popup__k">Distrito</span><span class="oms-popup__v">${escapeHtml(loc.distrito)}</span></div>
                         <div class="oms-popup__cell oms-popup__cell--full"><span class="oms-popup__k">Dirección</span><span class="oms-popup__v">${escapeHtml(loc.direccion)}</span></div>
+                        ${tecnicoFsm ? `<div class="oms-popup__cell oms-popup__cell--full"><span class="oms-popup__k">Técnico (FSM)</span><span class="oms-popup__v">👷 ${escapeHtml(tecnicoFsm)}</span></div>` : ''}
                     </div>
                     ${reincCardHtml}
                     ${supCardHtml}
@@ -680,6 +690,7 @@
             ? getOmsStatusClass(loc.estado) 
             : String(loc.estado || '').toLowerCase();
         const isExecution = stateClass === 'ejecucion';
+        const isAssigned = stateClass === 'asignado';
         const sla = loc.sla || { statusClass: '', label: '' };
         const faultIconHtml = (typeof getFaultIconHtml === 'function') 
             ? getFaultIconHtml(loc.falla) 
@@ -725,11 +736,12 @@
         }
 
         return `
-            <div class="marker-sla-badge ${sla.statusClass}${isExecution ? ' is-execution' : ''}${loc.es_top_critica ? ' is-sed-critica-pulse' : ''}${isSuministroReinc ? ' is-suministro-reincidente' : ''}${isSuministroImp ? ' is-suministro-importante' : ''}${contractorPinClass}${bulkSelectedClass}" title="${titleText}">
+            <div class="marker-sla-badge ${sla.statusClass}${isExecution ? ' is-execution' : ''}${isAssigned ? ' is-assigned' : ''}${loc.es_top_critica ? ' is-sed-critica-pulse' : ''}${isSuministroReinc ? ' is-suministro-reincidente' : ''}${isSuministroImp ? ' is-suministro-importante' : ''}${contractorPinClass}${bulkSelectedClass}" title="${titleText}">
                 ${bulkOrderBadgeHtml}
                 ${isSuministroImp ? '<span class="marker-imp-badge" title="Suministro Importante">IMP</span>' : ''}
                 ${isSuministroReinc ? `<span class="marker-reinc-badge" title="Falla recurrente: ${escapeHtml(sumCount)} veces">x${escapeHtml(sumCount)}</span>` : ''}
                 ${isExecution ? '<span class="marker-vehicle-backdrop" aria-hidden="true">🚚</span>' : ''}
+                ${isAssigned ? '<span class="marker-assigned-backdrop" aria-hidden="true">👷</span>' : ''}
                 <span class="marker-fault-icon">${faultIconHtml}</span>
             </div>
         `;

@@ -376,6 +376,8 @@
                 const estadoPluzVal = (typeof getTicketPluzStatus === 'function') ? getTicketPluzStatus(ticket) : 'SIN REGISTRO';
                 const tecnicoPluzVal = (typeof getTicketPluzTechnician === 'function') ? getTicketPluzTechnician(ticket) : 'SIN TÉCNICO';
                 const estadoContratistaVal = getTicketContractorStatusForMap(ticket);
+                const rawTecnicoFsm = getProp(item, 'Tecnico', 'Técnico', 'TECNICO', 'tecnico');
+                const tecnicoFsm = (rawTecnicoFsm && rawTecnicoFsm !== 'N/A' && rawTecnicoFsm !== '-') ? String(rawTecnicoFsm).trim() : '';
                 const isAdminRecord = (typeof isCurrentUserAdmin === 'function')
                     ? isCurrentUserAdmin()
                     : (typeof sessionStorage !== 'undefined' && (sessionStorage.getItem('oms_user_role') === 'admin' || sessionStorage.getItem('oms_user_role') === '*'));
@@ -386,7 +388,7 @@
                 const suministroImportanteTitular = impSuministroInfo ? impSuministroInfo.titular : '';
 
                 const record = {
-                    lat, lon, ticket, odm, estado: est, estado_pluz: estadoPluzVal, tecnico_pluz: tecnicoPluzVal, estado_contratista: estadoContratistaVal, empresa: emp, falla: fal, prioridad, duracion, sla,
+                    lat, lon, ticket, odm, estado: est, estado_pluz: estadoPluzVal, tecnico_pluz: tecnicoPluzVal, estado_contratista: estadoContratistaVal, tecnico_fsm: tecnicoFsm, empresa: emp, falla: fal, prioridad, duracion, sla,
                     sla_max_horas: slaMaxHoras, fecha_limite_sla: fechaLimiteSla,
                     cadena, suministro, suministro_count: finalSuministroCount, suministro_historial: parsedHistorialItems, suministro_ventana_dias: parsedDias, suministro_reincidente: isSuministroReincidente,
                     es_suministro_importante: esSuministroImportante, suministro_importante_titular: suministroImportanteTitular,
@@ -543,6 +545,7 @@
 
                 const stateClass = getOmsStatusClass(loc.estado);
                 const isExecution = stateClass === 'ejecucion';
+                const isAssigned = stateClass === 'asignado';
 
                 const numLlamadas = parseInt(loc.llamadas || 0, 10) || 0;
                 const llamadasLabel = (loc.llamadas && loc.llamadas !== 'N/A') ? loc.llamadas : '0';
@@ -682,8 +685,9 @@
                 const iconHtml = (typeof window !== 'undefined' && window.MapPopups && typeof window.MapPopups.renderIncidentIcon === 'function')
                     ? window.MapPopups.renderIncidentIcon(loc)
                     : `
-                    <div class="marker-sla-badge ${loc.sla.statusClass}${isExecution ? ' is-execution' : ''}${loc.es_top_critica ? ' is-sed-critica-pulse' : ''}" title="Ticket: ${escapeHtml(loc.ticket)} | ${escapeHtml(loc.falla)} | Plazo: ${escapeHtml(loc.sla.label)}">
+                    <div class="marker-sla-badge ${loc.sla.statusClass}${isExecution ? ' is-execution' : ''}${isAssigned ? ' is-assigned' : ''}${loc.es_top_critica ? ' is-sed-critica-pulse' : ''}" title="Ticket: ${escapeHtml(loc.ticket)} | ${escapeHtml(loc.falla)} | Plazo: ${escapeHtml(loc.sla.label)}">
                         ${isExecution ? '<span class="marker-vehicle-backdrop" aria-hidden="true">🚚</span>' : ''}
+                        ${isAssigned ? '<span class="marker-assigned-backdrop" aria-hidden="true">👷</span>' : ''}
                         <span class="marker-fault-icon">${getFaultIconHtml(loc.falla)}</span>
                     </div>
                 `;

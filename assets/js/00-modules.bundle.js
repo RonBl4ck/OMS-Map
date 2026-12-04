@@ -845,9 +845,20 @@
 
     const OMS_STATUS_COLORS = Object.freeze({
         pendiente: '#FBC13F',
+        asignado_fuera: '#0D9488',
+        asignado: '#0284C7',
         ejecucion: '#3B599F',
         ejecutado: '#6CAC5E',
         otros: '#C1CBD6'
+    });
+
+    const OMS_STATUS_ORDER = Object.freeze({
+        pendiente: 0,
+        asignado_fuera: 1,
+        asignado: 2,
+        ejecucion: 3,
+        ejecutado: 4,
+        otros: 5
     });
 
     function getOmsStatusClass(status) {
@@ -856,6 +867,8 @@
             .replace(/[\u0300-\u036f]/g, '')
             .toLowerCase();
         if (normalized.includes('pendient')) return 'pendiente';
+        if (normalized.includes('por fuera') || normalized.includes('asignado_fuera')) return 'asignado_fuera';
+        if (normalized.includes('asignad')) return 'asignado';
         if (normalized.includes('ejecuc')) return 'ejecucion';
         if (normalized.includes('ejecutad') || normalized.includes('finaliz') || normalized.includes('cerrad') || normalized.includes('restaur')) return 'ejecutado';
         return 'otros';
@@ -863,6 +876,13 @@
 
     function getOmsStatusColor(status) {
         return OMS_STATUS_COLORS[getOmsStatusClass(status)];
+    }
+
+    function sortOmsStatuses(a, b) {
+        const rankA = OMS_STATUS_ORDER[getOmsStatusClass(a)] ?? 5;
+        const rankB = OMS_STATUS_ORDER[getOmsStatusClass(b)] ?? 5;
+        if (rankA !== rankB) return rankA - rankB;
+        return String(a || '').localeCompare(String(b || ''), 'es');
     }
 
     function getEmoji(falla) {
@@ -1228,8 +1248,10 @@
         debounce,
         debounceUi,
         OMS_STATUS_COLORS,
+        OMS_STATUS_ORDER,
         getOmsStatusClass,
         getOmsStatusColor,
+        sortOmsStatuses,
         getEmoji,
         getFaultIconSvg,
         getFaultIconHtml,
@@ -1840,6 +1862,13 @@
                     ? `🔒 Cerrado · Ver (${contrCtx.countHist})`
                     : `Historial (${contrCtx.countHist}) / ✏️ Actualizar`;
 
+                const fsmDiscrepancy = (contrSvc && typeof contrSvc.evaluateFsmTechnicianDiscrepancy === 'function')
+                    ? contrSvc.evaluateFsmTechnicianDiscrepancy(loc.ticket, contrCtx.tecnico, loc)
+                    : null;
+                const fsmMismatchHtml = (fsmDiscrepancy && fsmDiscrepancy.hasDiscrepancy && fsmDiscrepancy.fsmTecnico)
+                    ? `<div class="oms-popup__fsm-mismatch">⚠️ Técnico distinto en FSM (SAP): <b>${escapeHtml(fsmDiscrepancy.fsmTecnico)}</b></div>`
+                    : '';
+
                 contractorCardHtml = `
                     <div class="oms-popup__card oms-popup__card--contractor">
                         <div class="oms-popup__card-head">
@@ -1847,6 +1876,7 @@
                             <span class="sup-status-badge ${badgeClass}">${escapeHtml(contrCtx.estado)}</span>
                         </div>
                         ${jcLineHtml}
+                        ${fsmMismatchHtml}
                         ${contrCtx.descargo ? `<div class="oms-popup__sup-line oms-popup__sup-line--op" title="${escapeHtml(contrCtx.descargo)}"><b>Descargo:</b> "${escapeHtml(contrCtx.descargo)}"</div>` : ''}
                         <div class="oms-popup__card-foot">
                             <span class="oms-popup__sup-date">🕒 ${escapeHtml(contrCtx.fecha)}</span>
@@ -1864,6 +1894,7 @@
             }
         }
 
+        const tecnicoFsm = cleanSupText(loc.tecnico_fsm || loc.tecnicoFsm || '');
         const sla = loc.sla || { statusClass: '', elapsed: '0', maxHours: '0', label: 'Sin plazo' };
         const sumBadgeHtml = isSuministroReinc
             ? `<span class="oms-popup__badge oms-popup__badge--warning">(${escapeHtml(loc.suministro_ventana_dias || 7)}D: ${escapeHtml(loc.suministro_count || 2)} fallas ⚠️)</span>`
@@ -1897,6 +1928,7 @@
                         <div class="oms-popup__cell"><span class="oms-popup__k">Inicio</span><span class="oms-popup__v oms-popup__mono">${escapeHtml(loc.fecha_inicio)}</span></div>
                         <div class="oms-popup__cell"><span class="oms-popup__k">Distrito</span><span class="oms-popup__v">${escapeHtml(loc.distrito)}</span></div>
                         <div class="oms-popup__cell oms-popup__cell--full"><span class="oms-popup__k">Dirección</span><span class="oms-popup__v">${escapeHtml(loc.direccion)}</span></div>
+                        ${tecnicoFsm ? `<div class="oms-popup__cell oms-popup__cell--full"><span class="oms-popup__k">Técnico (FSM)</span><span class="oms-popup__v">👷 ${escapeHtml(tecnicoFsm)}</span></div>` : ''}
                     </div>
                     ${reincCardHtml}
                     ${supCardHtml}
@@ -1926,6 +1958,7 @@
             ? getOmsStatusClass(loc.estado) 
             : String(loc.estado || '').toLowerCase();
         const isExecution = stateClass === 'ejecucion';
+        const isAssigned = stateClass === 'asignado';
         const sla = loc.sla || { statusClass: '', label: '' };
         const faultIconHtml = (typeof getFaultIconHtml === 'function') 
             ? getFaultIconHtml(loc.falla) 
@@ -1971,11 +2004,12 @@
         }
 
         return `
-            <div class="marker-sla-badge ${sla.statusClass}${isExecution ? ' is-execution' : ''}${loc.es_top_critica ? ' is-sed-critica-pulse' : ''}${isSuministroReinc ? ' is-suministro-reincidente' : ''}${isSuministroImp ? ' is-suministro-importante' : ''}${contractorPinClass}${bulkSelectedClass}" title="${titleText}">
+            <div class="marker-sla-badge ${sla.statusClass}${isExecution ? ' is-execution' : ''}${isAssigned ? ' is-assigned' : ''}${loc.es_top_critica ? ' is-sed-critica-pulse' : ''}${isSuministroReinc ? ' is-suministro-reincidente' : ''}${isSuministroImp ? ' is-suministro-importante' : ''}${contractorPinClass}${bulkSelectedClass}" title="${titleText}">
                 ${bulkOrderBadgeHtml}
                 ${isSuministroImp ? '<span class="marker-imp-badge" title="Suministro Importante">IMP</span>' : ''}
                 ${isSuministroReinc ? `<span class="marker-reinc-badge" title="Falla recurrente: ${escapeHtml(sumCount)} veces">x${escapeHtml(sumCount)}</span>` : ''}
                 ${isExecution ? '<span class="marker-vehicle-backdrop" aria-hidden="true">🚚</span>' : ''}
+                ${isAssigned ? '<span class="marker-assigned-backdrop" aria-hidden="true">👷</span>' : ''}
                 <span class="marker-fault-icon">${faultIconHtml}</span>
             </div>
         `;
@@ -3148,6 +3182,7 @@
                 ? getOmsStatusClass(loc.estado) 
                 : String(loc.estado || '').toLowerCase();
             const isExecution = stateClass === 'ejecucion';
+            const isAssigned = stateClass === 'asignado';
             const sla = loc.sla || { statusClass: '', label: '' };
             const faultIcon = (typeof getFaultIconHtml === 'function') ? getFaultIconHtml(loc.falla) : '⚡';
             const safeTicket = String(loc.ticket || '').replace(/"/g, '&quot;');
@@ -3169,10 +3204,11 @@
                 titleText += ` | ⚠️ S. REINCIDENTE (${sumCount} fallas en ${sumDias} días)`;
             }
             iconHtml = `
-                <div class="marker-sla-badge ${sla.statusClass}${isExecution ? ' is-execution' : ''}${loc.es_top_critica ? ' is-sed-critica-pulse' : ''}${isSuministroReinc ? ' is-suministro-reincidente' : ''}${isSuministroImp ? ' is-suministro-importante' : ''}" title="${titleText}">
+                <div class="marker-sla-badge ${sla.statusClass}${isExecution ? ' is-execution' : ''}${isAssigned ? ' is-assigned' : ''}${loc.es_top_critica ? ' is-sed-critica-pulse' : ''}${isSuministroReinc ? ' is-suministro-reincidente' : ''}${isSuministroImp ? ' is-suministro-importante' : ''}" title="${titleText}">
                     ${isSuministroImp ? '<span class="marker-imp-badge" title="Suministro Importante">IMP</span>' : ''}
                     ${isSuministroReinc ? `<span class="marker-reinc-badge" title="Falla recurrente: ${sumCount} veces">x${sumCount}</span>` : ''}
                     ${isExecution ? '<span class="marker-vehicle-backdrop" aria-hidden="true">🚚</span>' : ''}
+                    ${isAssigned ? '<span class="marker-assigned-backdrop" aria-hidden="true">👷</span>' : ''}
                     <span class="marker-fault-icon">${faultIcon}</span>
                 </div>
             `;
@@ -5432,6 +5468,191 @@
         };
     }
 
+    function normalizeTechNameTokens(name) {
+        const cleaned = cleanVal(name);
+        if (!cleaned) return [];
+        return cleaned
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toUpperCase()
+            .replace(/[^A-Z0-9\s]/g, ' ')
+            .split(/\s+/)
+            .filter(Boolean);
+    }
+
+    function matchTechnicianNames(nameA, nameB) {
+        const tokensA = normalizeTechNameTokens(nameA);
+        const tokensB = normalizeTechNameTokens(nameB);
+        if (tokensA.length === 0 || tokensB.length === 0) return false;
+
+        // Regla 1: igualdad exacta tras normalizar acentos, puntuación, mayúsculas y espacios
+        if (tokensA.join(' ') === tokensB.join(' ')) return true;
+
+        const setA = new Set(tokensA);
+        const setB = new Set(tokensB);
+
+        // Regla 2: mismo conjunto de tokens con >= 2 palabras (orden distinto)
+        if (setA.size >= 2 && setA.size === setB.size) {
+            let allMatch = true;
+            for (const tok of setA) {
+                if (!setB.has(tok)) {
+                    allMatch = false;
+                    break;
+                }
+            }
+            if (allMatch) return true;
+        }
+
+        // Regla 3: subconjunto íntegro de >= 2 palabras
+        const smaller = setA.size <= setB.size ? setA : setB;
+        const larger = setA.size <= setB.size ? setB : setA;
+        if (smaller.size >= 2) {
+            for (const tok of smaller) {
+                if (!larger.has(tok)) return false;
+            }
+            return true;
+        }
+
+        return false;
+    }
+
+    function resolveCanonicalOperaLogName(sapName, candidatesOverride) {
+        const cleanedSap = cleanVal(sapName).toUpperCase();
+        if (!cleanedSap) {
+            return { matched: false, canonicalName: '', telefono: '', info: '' };
+        }
+
+        let candidates = [];
+        if (Array.isArray(candidatesOverride)) {
+            candidates = candidatesOverride.map(normalizeTurnRow).filter(Boolean);
+        } else {
+            candidates = getJcCandidates('');
+        }
+
+        const matches = candidates.filter((cand) => cand && cand.nombres && matchTechnicianNames(cleanedSap, cand.nombres));
+        if (matches.length === 0) {
+            return { matched: false, canonicalName: cleanedSap, telefono: '', info: '' };
+        }
+
+        const sapTokensJoined = normalizeTechNameTokens(cleanedSap).join(' ');
+        matches.sort((a, b) => {
+            const exactA = normalizeTechNameTokens(a.nombres).join(' ') === sapTokensJoined ? 0 : 1;
+            const exactB = normalizeTechNameTokens(b.nombres).join(' ') === sapTokensJoined ? 0 : 1;
+            if (exactA !== exactB) return exactA - exactB;
+            const fieldA = FIELD_FRONTS.has(normalizeJcText(a.frente)) ? 0 : 1;
+            const fieldB = FIELD_FRONTS.has(normalizeJcText(b.frente)) ? 0 : 1;
+            if (fieldA !== fieldB) return fieldA - fieldB;
+            return a.nombres.localeCompare(b.nombres);
+        });
+
+        const matched = matches[0];
+        const fmtService = (typeof OperaLogService !== 'undefined' && OperaLogService)
+            ? OperaLogService
+            : (root && root.OperaLogService ? root.OperaLogService : null);
+        const rawPhone = cleanVal(matched.celular);
+        let formattedPhone = rawPhone;
+        if (fmtService && typeof fmtService.formatPhoneForCopy === 'function') {
+            const fmtRes = fmtService.formatPhoneForCopy(rawPhone);
+            if (fmtRes && typeof fmtRes === 'object' && cleanVal(fmtRes.display)) {
+                formattedPhone = cleanVal(fmtRes.display);
+            } else if (typeof fmtRes === 'string' && cleanVal(fmtRes)) {
+                formattedPhone = cleanVal(fmtRes);
+            }
+        }
+        const frente = cleanVal(matched.frente).toUpperCase();
+        const skill = cleanVal(matched.skill).toUpperCase();
+        const info = [frente, skill].filter(Boolean).join(' · ');
+
+        return {
+            matched: true,
+            canonicalName: cleanVal(matched.nombres).toUpperCase(),
+            telefono: formattedPhone,
+            info
+        };
+    }
+
+    function getOmsStatusClassSafe(status) {
+        if (typeof DomUtils !== 'undefined' && typeof DomUtils.getOmsStatusClass === 'function') {
+            return DomUtils.getOmsStatusClass(status);
+        }
+        if (typeof window !== 'undefined' && typeof window.getOmsStatusClass === 'function') {
+            return window.getOmsStatusClass(status);
+        }
+        if (root && typeof root.getOmsStatusClass === 'function') {
+            return root.getOmsStatusClass(status);
+        }
+        const normalized = String(status || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase();
+        if (normalized.includes('pendient')) return 'pendiente';
+        if (normalized.includes('por fuera') || normalized.includes('asignado_fuera')) return 'asignado_fuera';
+        if (normalized.includes('asignad')) return 'asignado';
+        if (normalized.includes('ejecuc')) return 'ejecucion';
+        if (normalized.includes('ejecutad') || normalized.includes('finaliz') || normalized.includes('cerrad') || normalized.includes('restaur')) return 'ejecutado';
+        return 'otros';
+    }
+
+    function findOmsRecordByTicket(ticket) {
+        const key = cleanVal(ticket).toLowerCase();
+        if (!key) return null;
+
+        const pools = [];
+        if (typeof window !== 'undefined') {
+            if (Array.isArray(window.tdOmsRecords)) pools.push(window.tdOmsRecords);
+            if (Array.isArray(window.mapLocations)) pools.push(window.mapLocations);
+        }
+        if (root) {
+            if (Array.isArray(root.tdOmsRecords)) pools.push(root.tdOmsRecords);
+            if (Array.isArray(root.mapLocations)) pools.push(root.mapLocations);
+        }
+        const store = getStore();
+        if (store && typeof store.get === 'function') {
+            const storeTd = store.get('tdOmsRecords');
+            const storeMap = store.get('mapLocations');
+            if (Array.isArray(storeTd)) pools.push(storeTd);
+            if (Array.isArray(storeMap)) pools.push(storeMap);
+        }
+
+        for (let i = 0; i < pools.length; i++) {
+            const found = pools[i].find((r) => r && cleanVal(r.ticket || r.Ticket || r.TICKET).toLowerCase() === key);
+            if (found) return found;
+        }
+        return null;
+    }
+
+    function evaluateFsmTechnicianDiscrepancy(ticket, contractorTecnico, omsRecordOverride) {
+        const omsRecord = (omsRecordOverride && typeof omsRecordOverride === 'object')
+            ? omsRecordOverride
+            : findOmsRecordByTicket(ticket);
+
+        const fsmTecnico = omsRecord
+            ? cleanVal(omsRecord.tecnico_fsm || omsRecord.tecnicoFsm || getPropSafe(omsRecord, 'Tecnico', 'Técnico', 'TECNICO', 'tecnico'))
+            : '';
+        const omsEstado = omsRecord
+            ? cleanVal(omsRecord.estado || omsRecord.Estados || omsRecord.Estado || omsRecord.WO_STATUS_NAME)
+            : '';
+        const statusClass = getOmsStatusClassSafe(omsEstado);
+        const hasFsmAssignment = Boolean(fsmTecnico) || statusClass === 'asignado' || statusClass === 'ejecucion';
+
+        const cleanContractorTec = cleanVal(contractorTecnico);
+        let isSameTech = false;
+        let hasDiscrepancy = false;
+
+        if (hasFsmAssignment && fsmTecnico && cleanContractorTec) {
+            isSameTech = matchTechnicianNames(fsmTecnico, cleanContractorTec);
+            hasDiscrepancy = !isSameTech;
+        }
+
+        return {
+            hasFsmAssignment,
+            isSameTech,
+            hasDiscrepancy,
+            fsmTecnico,
+            omsEstado
+        };
+    }
+
     function triggerContractorUiRefresh() {
         if (typeof window !== 'undefined') {
             if (typeof window.renderTdOmsTable === 'function' && typeof window.getFilteredTdOms === 'function') {
@@ -6480,6 +6701,10 @@
         isOperaLogLoading,
         getJcCandidates,
         resolveJcTurnSmart,
+        normalizeTechNameTokens,
+        matchTechnicianNames,
+        resolveCanonicalOperaLogName,
+        evaluateFsmTechnicianDiscrepancy,
         loadContractorLogsLive,
         saveContractorLog,
         closeOmsContractorLog,
@@ -6540,6 +6765,7 @@
 
     let bulkSelectMode = false;
     let boxSelectMode = false;
+    let sinAsignarFilterActive = false;
     const selectedTickets = new Set();
     const selectedDisplayMap = new Map();
 
@@ -6634,6 +6860,153 @@
             return root.tdOmsRecords;
         }
         return [];
+    }
+
+    function getMapLocations() {
+        if (typeof window !== 'undefined' && Array.isArray(window.mapLocations)) {
+            return window.mapLocations;
+        }
+        if (root && Array.isArray(root.mapLocations)) {
+            return root.mapLocations;
+        }
+        return [];
+    }
+
+    function getMapCtrlEstado() {
+        if (typeof window !== 'undefined' && window.mapCtrlEstado) {
+            return window.mapCtrlEstado;
+        }
+        if (root && root.mapCtrlEstado) {
+            return root.mapCtrlEstado;
+        }
+        return null;
+    }
+
+    function getMapCtrlEstadoContratista() {
+        if (typeof window !== 'undefined' && window.mapCtrlEstadoContratista) {
+            return window.mapCtrlEstadoContratista;
+        }
+        if (root && root.mapCtrlEstadoContratista) {
+            return root.mapCtrlEstadoContratista;
+        }
+        return null;
+    }
+
+    function callApplyMapFilters() {
+        if (typeof window !== 'undefined' && typeof window.applyMapFilters === 'function') {
+            window.applyMapFilters();
+            return;
+        }
+        if (root && typeof root.applyMapFilters === 'function') {
+            root.applyMapFilters();
+            return;
+        }
+        if (typeof applyMapFilters === 'function') {
+            applyMapFilters();
+        }
+    }
+
+    function getOmsStatusClassSafe(status) {
+        if (typeof window !== 'undefined' && typeof window.getOmsStatusClass === 'function') {
+            return window.getOmsStatusClass(status);
+        }
+        if (root && typeof root.getOmsStatusClass === 'function') {
+            return root.getOmsStatusClass(status);
+        }
+        if (typeof DomUtils !== 'undefined' && typeof DomUtils.getOmsStatusClass === 'function') {
+            return DomUtils.getOmsStatusClass(status);
+        }
+        const normalized = String(status || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase();
+        if (normalized.includes('pendient')) return 'pendiente';
+        if (normalized.includes('por fuera') || normalized.includes('asignado_fuera')) return 'asignado_fuera';
+        if (normalized.includes('asignad')) return 'asignado';
+        if (normalized.includes('ejecuc')) return 'ejecucion';
+        if (normalized.includes('ejecutad') || normalized.includes('finaliz') || normalized.includes('cerrad') || normalized.includes('restaur')) return 'ejecutado';
+        return 'otros';
+    }
+
+    function resolvePendienteOption(ctrlEstado) {
+        const candidates = [];
+        if (ctrlEstado && typeof ctrlEstado.getOptions === 'function') {
+            const opts = ctrlEstado.getOptions();
+            if (Array.isArray(opts)) candidates.push(...opts);
+        }
+        if (candidates.length === 0) {
+            const locs = getMapLocations();
+            for (let i = 0; i < locs.length; i++) {
+                if (locs[i] && locs[i].estado) candidates.push(locs[i].estado);
+            }
+            if (ctrlEstado && typeof ctrlEstado.getSelected === 'function') {
+                const sel = ctrlEstado.getSelected();
+                if (Array.isArray(sel)) candidates.push(...sel);
+            }
+            if (typeof document !== 'undefined') {
+                const container = document.getElementById('mapMultiEstado');
+                if (container && typeof container.querySelectorAll === 'function') {
+                    container.querySelectorAll('input[type="checkbox"][value]').forEach((cb) => {
+                        if (cb && cb.value && cb.value !== '__ALL__') candidates.push(cb.value);
+                    });
+                }
+            }
+        }
+        for (let i = 0; i < candidates.length; i++) {
+            const opt = String(candidates[i] || '').trim();
+            if (opt && getOmsStatusClassSafe(opt) === 'pendiente') {
+                return opt;
+            }
+        }
+        return 'Pendiente';
+    }
+
+    function syncSinAsignarButtonState(forceState) {
+        if (typeof forceState === 'boolean') {
+            sinAsignarFilterActive = forceState;
+        }
+        if (typeof document !== 'undefined') {
+            const btn = document.getElementById('btnFilterSinAsignarMap');
+            if (btn) {
+                if (btn.classList) {
+                    if (sinAsignarFilterActive) btn.classList.add('active');
+                    else btn.classList.remove('active');
+                }
+                if (typeof btn.setAttribute === 'function') {
+                    btn.setAttribute('aria-pressed', String(sinAsignarFilterActive));
+                }
+            }
+        }
+        return sinAsignarFilterActive;
+    }
+
+    function toggleSinAsignarFilter(forceState) {
+        const nextState = (typeof forceState === 'boolean') ? forceState : !sinAsignarFilterActive;
+        const ctrlEstado = getMapCtrlEstado();
+        const ctrlContr = getMapCtrlEstadoContratista();
+
+        if (nextState) {
+            const pendOpt = resolvePendienteOption(ctrlEstado);
+            if (ctrlEstado && typeof ctrlEstado.setSelected === 'function') {
+                ctrlEstado.setSelected([pendOpt], false);
+            }
+            if (ctrlContr && typeof ctrlContr.setSelected === 'function') {
+                ctrlContr.setSelected(['SIN ESTADO'], false);
+            }
+            syncSinAsignarButtonState(true);
+            callApplyMapFilters();
+            return true;
+        }
+
+        if (ctrlEstado && typeof ctrlEstado.reset === 'function') {
+            ctrlEstado.reset();
+        }
+        if (ctrlContr && typeof ctrlContr.reset === 'function') {
+            ctrlContr.reset();
+        }
+        syncSinAsignarButtonState(false);
+        callApplyMapFilters();
+        return false;
     }
 
     function getOperaLogService() {
@@ -7296,7 +7669,36 @@
         return false;
     }
 
-    function detectAlreadyAssignedConflicts(ticketKeys, targetTecnico, contractorRecordsMapRef) {
+    function buildOmsRecordsLookup(omsRecordsRef) {
+        const lookup = new Map();
+        const addList = (list) => {
+            if (!Array.isArray(list)) return;
+            for (let i = 0; i < list.length; i++) {
+                const rec = list[i];
+                if (!rec || typeof rec !== 'object') continue;
+                const k = normalizeKey(rec.ticket || rec.Ticket || rec.TICKET);
+                if (k && !lookup.has(k)) {
+                    lookup.set(k, rec);
+                }
+            }
+        };
+        if (omsRecordsRef instanceof Map) {
+            omsRecordsRef.forEach((val, key) => {
+                const k = normalizeKey(key || (val && (val.ticket || val.Ticket || val.TICKET)));
+                if (k && val && !lookup.has(k)) lookup.set(k, val);
+            });
+            return lookup;
+        }
+        if (Array.isArray(omsRecordsRef)) {
+            addList(omsRecordsRef);
+            return lookup;
+        }
+        addList(getTdOmsRecords());
+        addList(getMapLocations());
+        return lookup;
+    }
+
+    function detectAlreadyAssignedConflicts(ticketKeys, targetTecnico, contractorRecordsMapRef, omsRecordsRef) {
         let keysList = [];
         if (Array.isArray(ticketKeys)) {
             keysList = ticketKeys;
@@ -7308,8 +7710,16 @@
         const targetNorm = normalizeNameForMatch(targetTecnico);
         const svc = getContractorService();
         const useMapRef = Boolean(contractorRecordsMapRef && typeof contractorRecordsMapRef.get === 'function');
+        const omsByKey = buildOmsRecordsLookup(omsRecordsRef);
         const seen = new Set();
         const conflicts = [];
+
+        const isSameTech = (nameA, nameB) => {
+            if (svc && typeof svc.matchTechnicianNames === 'function') {
+                return Boolean(svc.matchTechnicianNames(nameA, nameB));
+            }
+            return normalizeNameForMatch(nameA) === normalizeNameForMatch(nameB);
+        };
 
         for (let i = 0; i < keysList.length; i++) {
             const rawTicket = keysList[i];
@@ -7331,15 +7741,44 @@
                 latest = data && data.latest ? data.latest : null;
             }
 
+            let addedSystemConflict = false;
             if (latest && cleanVal(latest.tecnico)) {
                 const currentJc = cleanVal(latest.tecnico);
-                if (!targetNorm || normalizeNameForMatch(currentJc) !== targetNorm) {
-                    conflicts.push({
+                if (!targetNorm || !isSameTech(currentJc, targetTecnico)) {
+                    const sysConflict = {
                         ticket: displayTicket,
                         key: normKey,
                         currentTecnico: currentJc,
                         currentEstado: cleanVal(latest.estado) || 'PENDIENTE'
+                    };
+                    Object.defineProperty(sysConflict, 'source', {
+                        value: 'sistema',
+                        enumerable: false,
+                        configurable: true,
+                        writable: true
                     });
+                    conflicts.push(sysConflict);
+                    addedSystemConflict = true;
+                }
+            }
+
+            if (!addedSystemConflict && omsByKey.has(normKey)) {
+                const omsRec = omsByKey.get(normKey);
+                const omsEstado = cleanVal(omsRec && (omsRec.estado || omsRec.Estados || omsRec.Estado || omsRec.WO_STATUS_NAME));
+                const statusClass = getOmsStatusClassSafe(omsEstado);
+                if (statusClass === 'asignado' || statusClass === 'ejecucion') {
+                    const fsmTecnico = cleanVal(omsRec && (omsRec.tecnico_fsm || omsRec.tecnicoFsm));
+                    const matchesFsm = Boolean(targetNorm && fsmTecnico && isSameTech(fsmTecnico, targetTecnico));
+                    if (!matchesFsm) {
+                        conflicts.push({
+                            ticket: displayTicket,
+                            key: normKey,
+                            currentTecnico: fsmTecnico || 'Asignado en FSM (SAP)',
+                            currentEstado: omsEstado || 'ASIGNADO',
+                            fsmEstado: omsEstado || 'ASIGNADO',
+                            source: 'fsm'
+                        });
+                    }
                 }
             }
         }
@@ -7372,7 +7811,12 @@
                 const safeTicket = escapeHtmlSafe(c.ticket);
                 const safeJc = escapeHtmlSafe(c.currentTecnico);
                 const safeEst = escapeHtmlSafe(c.currentEstado || 'PENDIENTE');
-                return `<div class="contractor-conflict-row"><span class="contractor-conflict-ticket">#${safeTicket}</span><span class="contractor-conflict-jc">👷 ${safeJc}</span><span class="contractor-conflict-estado">${safeEst}</span></div>`;
+                const originBadge = c.source === 'fsm'
+                    ? '<span class="contractor-conflict-origin contractor-conflict-origin--fsm">🔵 FSM (SAP)</span>'
+                    : (c.source === 'sistema'
+                        ? '<span class="contractor-conflict-origin contractor-conflict-origin--sys">🟠 Sistema</span>'
+                        : '');
+                return `<div class="contractor-conflict-row"><span class="contractor-conflict-ticket">#${safeTicket}</span>${originBadge}<span class="contractor-conflict-jc">👷 ${safeJc}</span><span class="contractor-conflict-estado">${safeEst}</span></div>`;
             }).join('');
         }
 
@@ -7621,11 +8065,15 @@
     function syncContractorMapToolbarVisibility() {
         const editable = canEdit();
         if (typeof document !== 'undefined') {
+            const btnSinAsignar = document.getElementById('btnFilterSinAsignarMap');
             const btnToggle = document.getElementById('btnToggleContractorBulkMap');
             const legendSection = document.getElementById('contractorMapLegendSection');
             const chkColor = document.getElementById('chkContractorColorMode');
             const estadoContrFilter = document.getElementById('mapMultiEstadoContratista');
 
+            if (btnSinAsignar) {
+                btnSinAsignar.style.display = editable ? '' : 'none';
+            }
             if (btnToggle) {
                 btnToggle.style.display = editable ? '' : 'none';
             }
@@ -7644,6 +8092,9 @@
                 );
             }
         }
+        if (!editable && sinAsignarFilterActive) {
+            syncSinAsignarButtonState(false);
+        }
         if (!editable && bulkSelectMode) {
             toggleBulkSelectMode(false);
         }
@@ -7654,6 +8105,8 @@
         if (_domEventsInitialized || typeof document === 'undefined') return;
         _domEventsInitialized = true;
 
+        const btnSinAsignar = document.getElementById('btnFilterSinAsignarMap');
+        const btnLimpiar = document.getElementById('btnLimpiar');
         const btnToggle = document.getElementById('btnToggleContractorBulkMap');
         const chkColor = document.getElementById('chkContractorColorMode');
         const btnBox = document.getElementById('btnContractorBoxSelect');
@@ -7673,6 +8126,12 @@
         const btnSave = document.getElementById('btnSaveContractorBulk');
         const feedback = document.getElementById('contractorBulkFeedback');
 
+        if (btnSinAsignar) {
+            btnSinAsignar.addEventListener('click', () => toggleSinAsignarFilter());
+        }
+        if (btnLimpiar) {
+            btnLimpiar.addEventListener('click', () => syncSinAsignarButtonState(false));
+        }
         if (btnToggle) {
             btnToggle.addEventListener('click', () => toggleBulkSelectMode());
         }
@@ -7963,6 +8422,8 @@
         closeBulkAssignModal,
         refreshContractorLegendCounts,
         syncContractorMapToolbarVisibility,
+        toggleSinAsignarFilter,
+        syncSinAsignarButtonState,
         initContractorMapBulkEvents
     };
 }));
@@ -12008,6 +12469,34 @@
     }
 
     /**
+     * Resuelve la etiqueta de estado para los gráficos SVG (separa "Asignado por fuera" para supervisión contratista)
+     */
+    function resolveChartStatusLabel(record) {
+        const baseEstado = record && record.estado ? record.estado : '';
+        const contrSvc = (typeof window !== 'undefined' && window.ContractorSupervisionService)
+            ? window.ContractorSupervisionService
+            : (typeof ContractorSupervisionService !== 'undefined' ? ContractorSupervisionService : null);
+        const isAdmin = (typeof isCurrentUserAdmin === 'function')
+            ? Boolean(isCurrentUserAdmin())
+            : (typeof sessionStorage !== 'undefined' && (sessionStorage.getItem('oms_user_role') === 'admin' || sessionStorage.getItem('oms_user_role') === '*'));
+        const canContr = Boolean(contrSvc && typeof contrSvc.canEditContractorSupervision === 'function' && contrSvc.canEditContractorSupervision());
+        if (!canContr && !isAdmin) return baseEstado;
+        const statusCls = (typeof getOmsStatusClass === 'function')
+            ? getOmsStatusClass(baseEstado)
+            : ((typeof DomUtils !== 'undefined' && typeof DomUtils.getOmsStatusClass === 'function') ? DomUtils.getOmsStatusClass(baseEstado) : '');
+        if (statusCls === 'pendiente') {
+            const contrData = (typeof contrSvc.getContractorDataForTicket === 'function')
+                ? contrSvc.getContractorDataForTicket(record.ticket)
+                : null;
+            const contrEst = String(contrData && contrData.latest && contrData.latest.estado || '').trim().toUpperCase();
+            if (contrEst && contrEst !== 'SIN ESTADO' && contrEst !== 'N/A' && contrEst !== '--') {
+                return 'Asignado por fuera';
+            }
+        }
+        return baseEstado;
+    }
+
+    /**
      * Maneja el clic sobre una barra de estado individual dentro de un gráfico SVG
      */
     function handleChartBarClick(field, categoryValue, stateValue) {
@@ -12022,8 +12511,15 @@
         const tdCtrlInt = (typeof tdCtrlIntervalo !== 'undefined') ? tdCtrlIntervalo : null;
         const tdCtrlD = (typeof tdCtrlDia !== 'undefined') ? tdCtrlDia : null;
 
+        const isAsignadoFuera = (stateValue === 'Asignado por fuera');
+        const isAsignadoFueraActive = Boolean(
+            (typeof window !== 'undefined' && window.tdFilterAsignadoPorFuera === true) ||
+            (typeof globalThis !== 'undefined' && globalThis.tdFilterAsignadoPorFuera === true)
+        );
         const currStates = tdCtrlEst ? tdCtrlEst.getSelected() : [];
-        const isStateActive = currStates.length === 1 && currStates[0] === stateValue;
+        const isStateActive = isAsignadoFuera
+            ? (isAsignadoFueraActive && (!tdCtrlEst || (currStates.length === 1 && currStates[0] === 'Pendiente')))
+            : (!isAsignadoFueraActive && currStates.length === 1 && currStates[0] === stateValue);
 
         let isCategoryActive = false;
         if (isCtrlEmpresa && tdCtrlEmp) {
@@ -12049,6 +12545,8 @@
                 if (typeof globalThis !== 'undefined') globalThis.tdFilterDia = null;
                 if (typeof window !== 'undefined') window.tdFilterDia = null;
             }
+            if (typeof globalThis !== 'undefined') globalThis.tdFilterAsignadoPorFuera = false;
+            if (typeof window !== 'undefined') window.tdFilterAsignadoPorFuera = false;
             if (tdCtrlD) tdCtrlD.reset();
         } else {
             // Opción B: Aplicar filtro combinado de Categoría + Estado
@@ -12072,8 +12570,18 @@
                 if (tdCtrlD) tdCtrlD.setSelected([categoryValue], false);
             }
 
-            if (tdCtrlEst) {
-                tdCtrlEst.setSelected([stateValue], false);
+            if (isAsignadoFuera) {
+                if (typeof globalThis !== 'undefined') globalThis.tdFilterAsignadoPorFuera = true;
+                if (typeof window !== 'undefined') window.tdFilterAsignadoPorFuera = true;
+                if (tdCtrlEst) {
+                    tdCtrlEst.setSelected(['Pendiente'], false);
+                }
+            } else {
+                if (typeof globalThis !== 'undefined') globalThis.tdFilterAsignadoPorFuera = false;
+                if (typeof window !== 'undefined') window.tdFilterAsignadoPorFuera = false;
+                if (tdCtrlEst) {
+                    tdCtrlEst.setSelected([stateValue], false);
+                }
             }
         }
 
@@ -12114,11 +12622,16 @@
                 return `<section class="chart-card"><h3>${esc(title)}</h3><p style="color:#64748b; font-size:12px;">Sin registros para los filtros seleccionados.</p></section>`;
             }
 
-            const allStates = [...new Set(records.map(r => r.estado))].sort((a,b) => String(a).localeCompare(String(b), 'es'));
+            const statusSortFn = (typeof sortOmsStatuses === 'function')
+                ? sortOmsStatuses
+                : ((typeof DomUtils !== 'undefined' && typeof DomUtils.sortOmsStatuses === 'function')
+                    ? DomUtils.sortOmsStatuses
+                    : (a, b) => String(a).localeCompare(String(b), 'es'));
+            const allStates = [...new Set(records.map(r => resolveChartStatusLabel(r)))].sort(statusSortFn);
             const matrixCounts = {};
             allStates.forEach(st => { matrixCounts[st] = {}; categories.forEach(cat => { matrixCounts[st][cat] = 0; }); });
             records.forEach(r => {
-                const st = r.estado;
+                const st = resolveChartStatusLabel(r);
                 const cat = r[field];
                 if (matrixCounts[st] && matrixCounts[st][cat] !== undefined) {
                     matrixCounts[st][cat]++;
@@ -12221,7 +12734,8 @@
             return window.ContractorReport.drawVerticalGroupedBarChart(ctx, opts);
         }
 
-        const COLOR_EJECUCION = '#0284c7';
+        const COLOR_EJECUCION = '#3b599f';
+        const COLOR_ASIGNADO = '#0284c7';
         const COLOR_PENDIENTE = '#ea580c';
         const COLOR_LINEA = '#e2e8f0';
         const COLOR_TEXTO_MUTED = '#64748b';
@@ -12239,17 +12753,22 @@
         ctx.textAlign = 'left';
         ctx.fillText(title, x + 12, y + 22);
 
-        const legendX = x + width - 146;
+        const legendX = x + width - 210;
         ctx.fillStyle = COLOR_EJECUCION;
         ctx.fillRect(legendX, y + 12, 9, 9);
         ctx.fillStyle = '#475569';
         ctx.font = 'bold 10px system-ui, sans-serif';
         ctx.fillText('En Ejecución', legendX + 13, y + 20);
 
-        ctx.fillStyle = COLOR_PENDIENTE;
-        ctx.fillRect(legendX + 76, y + 12, 9, 9);
+        ctx.fillStyle = COLOR_ASIGNADO;
+        ctx.fillRect(legendX + 78, y + 12, 9, 9);
         ctx.fillStyle = '#475569';
-        ctx.fillText('Pendiente', legendX + 89, y + 20);
+        ctx.fillText('Asignado', legendX + 91, y + 20);
+
+        ctx.fillStyle = COLOR_PENDIENTE;
+        ctx.fillRect(legendX + 142, y + 12, 9, 9);
+        ctx.fillStyle = '#475569';
+        ctx.fillText('Pendiente', legendX + 155, y + 20);
 
         if (!categories || categories.length === 0) {
             ctx.fillStyle = COLOR_TEXTO_MUTED;
@@ -12266,9 +12785,11 @@
 
         let maxVal = 1;
         categories.forEach((cat, idx) => {
-            const ejec = (seriesData.ejecucion && seriesData.ejecucion[idx]) || 0;
-            const pend = (seriesData.pendiente && seriesData.pendiente[idx]) || 0;
+            const ejec = (seriesData && seriesData.ejecucion && seriesData.ejecucion[idx]) || 0;
+            const asig = (seriesData && seriesData.asignado && seriesData.asignado[idx]) || 0;
+            const pend = (seriesData && seriesData.pendiente && seriesData.pendiente[idx]) || 0;
             if (ejec > maxVal) maxVal = ejec;
+            if (asig > maxVal) maxVal = asig;
             if (pend > maxVal) maxVal = pend;
         });
 
@@ -12291,38 +12812,36 @@
 
         const numGroups = categories.length;
         const groupW = plotW / Math.max(numGroups, 1);
-        const barW = Math.max(4, Math.min(22, (groupW * 0.72) / 2));
+        const barW = Math.max(4, Math.min(18, (groupW * 0.78) / 3));
+        const barGap = 2;
+        const totalBarsW = barW * 3 + barGap * 2;
         const catFontSize = numGroups > 5 ? '9px' : '10px';
 
         categories.forEach((cat, idx) => {
-            const ejecVal = (seriesData.ejecucion && seriesData.ejecucion[idx]) || 0;
-            const pendVal = (seriesData.pendiente && seriesData.pendiente[idx]) || 0;
+            const ejecVal = (seriesData && seriesData.ejecucion && seriesData.ejecucion[idx]) || 0;
+            const asigVal = (seriesData && seriesData.asignado && seriesData.asignado[idx]) || 0;
+            const pendVal = (seriesData && seriesData.pendiente && seriesData.pendiente[idx]) || 0;
 
             const groupCenterX = plotX + (idx + 0.5) * groupW;
-            const bar1X = groupCenterX - barW - 1;
-            const bar2X = groupCenterX + 1;
+            const startX = groupCenterX - totalBarsW / 2;
+            const barSpecs = [
+                { val: ejecVal, color: COLOR_EJECUCION, x: startX },
+                { val: asigVal, color: COLOR_ASIGNADO, x: startX + barW + barGap },
+                { val: pendVal, color: COLOR_PENDIENTE, x: startX + (barW + barGap) * 2 }
+            ];
 
-            if (ejecVal > 0) {
-                const barH = (ejecVal / maxVal) * plotH;
-                const barY = plotY + plotH - barH;
-                ctx.fillStyle = COLOR_EJECUCION;
-                ctx.fillRect(bar1X, barY, barW, barH);
-                ctx.fillStyle = '#0f172a';
-                ctx.font = 'bold 10px system-ui, sans-serif';
-                ctx.textAlign = 'center';
-                ctx.fillText(String(ejecVal), bar1X + barW / 2, barY - 3);
-            }
-
-            if (pendVal > 0) {
-                const barH = (pendVal / maxVal) * plotH;
-                const barY = plotY + plotH - barH;
-                ctx.fillStyle = COLOR_PENDIENTE;
-                ctx.fillRect(bar2X, barY, barW, barH);
-                ctx.fillStyle = '#0f172a';
-                ctx.font = 'bold 10px system-ui, sans-serif';
-                ctx.textAlign = 'center';
-                ctx.fillText(String(pendVal), bar2X + barW / 2, barY - 3);
-            }
+            barSpecs.forEach(({ val, color, x: barX }) => {
+                if (val > 0) {
+                    const barH = (val / maxVal) * plotH;
+                    const barY = plotY + plotH - barH;
+                    ctx.fillStyle = color;
+                    ctx.fillRect(barX, barY, barW, barH);
+                    ctx.fillStyle = '#0f172a';
+                    ctx.font = 'bold 10px system-ui, sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(String(val), barX + barW / 2, barY - 3);
+                }
+            });
 
             ctx.fillStyle = '#1e293b';
             ctx.font = `bold ${catFontSize} system-ui, sans-serif`;
@@ -12364,6 +12883,7 @@
     return {
         summarizeDeadlineStatus,
         updateKpiCards,
+        resolveChartStatusLabel,
         handleChartBarClick,
         renderModernCharts,
         drawVerticalGroupedBarChart,
@@ -13783,7 +14303,9 @@
         const filterInput = document.getElementById("inputFilterTable");
         const query = filterInput ? filterInput.value.trim().toLowerCase() : "";
         const isPluz = typeof isCurrentUserAdmin === 'function' && isCurrentUserAdmin();
-        const contrSvc = (typeof window !== 'undefined' && window.ContractorSupervisionService) ? window.ContractorSupervisionService : null;
+        const contrSvc = (typeof window !== 'undefined' && window.ContractorSupervisionService)
+            ? window.ContractorSupervisionService
+            : (typeof ContractorSupervisionService !== 'undefined' ? ContractorSupervisionService : null);
         const isContractorSup = Boolean(contrSvc && typeof contrSvc.canEditContractorSupervision === 'function' && contrSvc.canEditContractorSupervision());
 
         const thSupOp = document.getElementById("thSupervisorOperativoCol");
@@ -13902,9 +14424,25 @@
             const bg = idx % 2 === 0 ? "#ffffff" : "#f8fafc";
             const overdueInfo = (isPluz && typeof getSupervisorFinEstimadoInfo === 'function') ? getSupervisorFinEstimadoInfo(r) : null;
             const isOverdue = !!(overdueInfo && overdueInfo.isOverdue);
+            let hasFsmMismatch = false;
+            let fsmMismatchNoteHtml = '';
+            if (isContractorSup && contrSvc && typeof contrSvc.evaluateFsmTechnicianDiscrepancy === 'function') {
+                const contrData = (typeof contrSvc.getContractorDataForTicket === 'function')
+                    ? contrSvc.getContractorDataForTicket(r.ticket)
+                    : null;
+                const contrLatestTecnico = (contrData && contrData.latest && contrData.latest.tecnico) ? contrData.latest.tecnico : '';
+                const discrepancy = contrSvc.evaluateFsmTechnicianDiscrepancy(r.ticket, contrLatestTecnico, r);
+                if (discrepancy && discrepancy.hasDiscrepancy) {
+                    hasFsmMismatch = true;
+                    fsmMismatchNoteHtml = `<div class="td-fsm-mismatch-note" title="Técnico en SAP/FSM distinto al asignado en sistema">⚠️ FSM: ${esc(discrepancy.fsmTecnico)}</div>`;
+                }
+            }
             const rowBg = isOverdue ? "#fffbeb" : bg;
             const rowBorderLeft = isOverdue ? "border-left: 4px solid #f59e0b;" : "";
-            const rowClass = isOverdue ? "row-sup-overdue" : "";
+            const rowClasses = [];
+            if (isOverdue) rowClasses.push("row-sup-overdue");
+            if (hasFsmMismatch) rowClasses.push("row-fsm-tech-mismatch");
+            const rowClass = rowClasses.join(" ");
             const horaIni = r.hora_inicio || r.fecha_inicio || 'N/A';
             const horaIniShort = formatShortDate(horaIni);
 
@@ -13997,6 +14535,9 @@
                 }
             } else if (isContractorSup && contrSvc && typeof contrSvc.renderContractorTableCellHtml === 'function') {
                 contractorSupTdHtml = contrSvc.renderContractorTableCellHtml(r);
+                if (fsmMismatchNoteHtml && contractorSupTdHtml) {
+                    contractorSupTdHtml = contractorSupTdHtml.replace(/<\/td>\s*$/i, `${fsmMismatchNoteHtml}</td>`);
+                }
             }
 
             const hasReincidente = Boolean(r.suministro_reincidente || (r.suministro_count >= 2));

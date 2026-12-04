@@ -56,6 +56,34 @@
     }
 
     /**
+     * Resuelve la etiqueta de estado para los gráficos SVG (separa "Asignado por fuera" para supervisión contratista)
+     */
+    function resolveChartStatusLabel(record) {
+        const baseEstado = record && record.estado ? record.estado : '';
+        const contrSvc = (typeof window !== 'undefined' && window.ContractorSupervisionService)
+            ? window.ContractorSupervisionService
+            : (typeof ContractorSupervisionService !== 'undefined' ? ContractorSupervisionService : null);
+        const isAdmin = (typeof isCurrentUserAdmin === 'function')
+            ? Boolean(isCurrentUserAdmin())
+            : (typeof sessionStorage !== 'undefined' && (sessionStorage.getItem('oms_user_role') === 'admin' || sessionStorage.getItem('oms_user_role') === '*'));
+        const canContr = Boolean(contrSvc && typeof contrSvc.canEditContractorSupervision === 'function' && contrSvc.canEditContractorSupervision());
+        if (!canContr && !isAdmin) return baseEstado;
+        const statusCls = (typeof getOmsStatusClass === 'function')
+            ? getOmsStatusClass(baseEstado)
+            : ((typeof DomUtils !== 'undefined' && typeof DomUtils.getOmsStatusClass === 'function') ? DomUtils.getOmsStatusClass(baseEstado) : '');
+        if (statusCls === 'pendiente') {
+            const contrData = (typeof contrSvc.getContractorDataForTicket === 'function')
+                ? contrSvc.getContractorDataForTicket(record.ticket)
+                : null;
+            const contrEst = String(contrData && contrData.latest && contrData.latest.estado || '').trim().toUpperCase();
+            if (contrEst && contrEst !== 'SIN ESTADO' && contrEst !== 'N/A' && contrEst !== '--') {
+                return 'Asignado por fuera';
+            }
+        }
+        return baseEstado;
+    }
+
+    /**
      * Maneja el clic sobre una barra de estado individual dentro de un gráfico SVG
      */
     function handleChartBarClick(field, categoryValue, stateValue) {
@@ -70,8 +98,15 @@
         const tdCtrlInt = (typeof tdCtrlIntervalo !== 'undefined') ? tdCtrlIntervalo : null;
         const tdCtrlD = (typeof tdCtrlDia !== 'undefined') ? tdCtrlDia : null;
 
+        const isAsignadoFuera = (stateValue === 'Asignado por fuera');
+        const isAsignadoFueraActive = Boolean(
+            (typeof window !== 'undefined' && window.tdFilterAsignadoPorFuera === true) ||
+            (typeof globalThis !== 'undefined' && globalThis.tdFilterAsignadoPorFuera === true)
+        );
         const currStates = tdCtrlEst ? tdCtrlEst.getSelected() : [];
-        const isStateActive = currStates.length === 1 && currStates[0] === stateValue;
+        const isStateActive = isAsignadoFuera
+            ? (isAsignadoFueraActive && (!tdCtrlEst || (currStates.length === 1 && currStates[0] === 'Pendiente')))
+            : (!isAsignadoFueraActive && currStates.length === 1 && currStates[0] === stateValue);
 
         let isCategoryActive = false;
         if (isCtrlEmpresa && tdCtrlEmp) {
@@ -97,6 +132,8 @@
                 if (typeof globalThis !== 'undefined') globalThis.tdFilterDia = null;
                 if (typeof window !== 'undefined') window.tdFilterDia = null;
             }
+            if (typeof globalThis !== 'undefined') globalThis.tdFilterAsignadoPorFuera = false;
+            if (typeof window !== 'undefined') window.tdFilterAsignadoPorFuera = false;
             if (tdCtrlD) tdCtrlD.reset();
         } else {
             // Opción B: Aplicar filtro combinado de Categoría + Estado
@@ -120,8 +157,18 @@
                 if (tdCtrlD) tdCtrlD.setSelected([categoryValue], false);
             }
 
-            if (tdCtrlEst) {
-                tdCtrlEst.setSelected([stateValue], false);
+            if (isAsignadoFuera) {
+                if (typeof globalThis !== 'undefined') globalThis.tdFilterAsignadoPorFuera = true;
+                if (typeof window !== 'undefined') window.tdFilterAsignadoPorFuera = true;
+                if (tdCtrlEst) {
+                    tdCtrlEst.setSelected(['Pendiente'], false);
+                }
+            } else {
+                if (typeof globalThis !== 'undefined') globalThis.tdFilterAsignadoPorFuera = false;
+                if (typeof window !== 'undefined') window.tdFilterAsignadoPorFuera = false;
+                if (tdCtrlEst) {
+                    tdCtrlEst.setSelected([stateValue], false);
+                }
             }
         }
 
@@ -162,11 +209,16 @@
                 return `<section class="chart-card"><h3>${esc(title)}</h3><p style="color:#64748b; font-size:12px;">Sin registros para los filtros seleccionados.</p></section>`;
             }
 
-            const allStates = [...new Set(records.map(r => r.estado))].sort((a,b) => String(a).localeCompare(String(b), 'es'));
+            const statusSortFn = (typeof sortOmsStatuses === 'function')
+                ? sortOmsStatuses
+                : ((typeof DomUtils !== 'undefined' && typeof DomUtils.sortOmsStatuses === 'function')
+                    ? DomUtils.sortOmsStatuses
+                    : (a, b) => String(a).localeCompare(String(b), 'es'));
+            const allStates = [...new Set(records.map(r => resolveChartStatusLabel(r)))].sort(statusSortFn);
             const matrixCounts = {};
             allStates.forEach(st => { matrixCounts[st] = {}; categories.forEach(cat => { matrixCounts[st][cat] = 0; }); });
             records.forEach(r => {
-                const st = r.estado;
+                const st = resolveChartStatusLabel(r);
                 const cat = r[field];
                 if (matrixCounts[st] && matrixCounts[st][cat] !== undefined) {
                     matrixCounts[st][cat]++;
@@ -269,7 +321,8 @@
             return window.ContractorReport.drawVerticalGroupedBarChart(ctx, opts);
         }
 
-        const COLOR_EJECUCION = '#0284c7';
+        const COLOR_EJECUCION = '#3b599f';
+        const COLOR_ASIGNADO = '#0284c7';
         const COLOR_PENDIENTE = '#ea580c';
         const COLOR_LINEA = '#e2e8f0';
         const COLOR_TEXTO_MUTED = '#64748b';
@@ -287,17 +340,22 @@
         ctx.textAlign = 'left';
         ctx.fillText(title, x + 12, y + 22);
 
-        const legendX = x + width - 146;
+        const legendX = x + width - 210;
         ctx.fillStyle = COLOR_EJECUCION;
         ctx.fillRect(legendX, y + 12, 9, 9);
         ctx.fillStyle = '#475569';
         ctx.font = 'bold 10px system-ui, sans-serif';
         ctx.fillText('En Ejecución', legendX + 13, y + 20);
 
-        ctx.fillStyle = COLOR_PENDIENTE;
-        ctx.fillRect(legendX + 76, y + 12, 9, 9);
+        ctx.fillStyle = COLOR_ASIGNADO;
+        ctx.fillRect(legendX + 78, y + 12, 9, 9);
         ctx.fillStyle = '#475569';
-        ctx.fillText('Pendiente', legendX + 89, y + 20);
+        ctx.fillText('Asignado', legendX + 91, y + 20);
+
+        ctx.fillStyle = COLOR_PENDIENTE;
+        ctx.fillRect(legendX + 142, y + 12, 9, 9);
+        ctx.fillStyle = '#475569';
+        ctx.fillText('Pendiente', legendX + 155, y + 20);
 
         if (!categories || categories.length === 0) {
             ctx.fillStyle = COLOR_TEXTO_MUTED;
@@ -314,9 +372,11 @@
 
         let maxVal = 1;
         categories.forEach((cat, idx) => {
-            const ejec = (seriesData.ejecucion && seriesData.ejecucion[idx]) || 0;
-            const pend = (seriesData.pendiente && seriesData.pendiente[idx]) || 0;
+            const ejec = (seriesData && seriesData.ejecucion && seriesData.ejecucion[idx]) || 0;
+            const asig = (seriesData && seriesData.asignado && seriesData.asignado[idx]) || 0;
+            const pend = (seriesData && seriesData.pendiente && seriesData.pendiente[idx]) || 0;
             if (ejec > maxVal) maxVal = ejec;
+            if (asig > maxVal) maxVal = asig;
             if (pend > maxVal) maxVal = pend;
         });
 
@@ -339,38 +399,36 @@
 
         const numGroups = categories.length;
         const groupW = plotW / Math.max(numGroups, 1);
-        const barW = Math.max(4, Math.min(22, (groupW * 0.72) / 2));
+        const barW = Math.max(4, Math.min(18, (groupW * 0.78) / 3));
+        const barGap = 2;
+        const totalBarsW = barW * 3 + barGap * 2;
         const catFontSize = numGroups > 5 ? '9px' : '10px';
 
         categories.forEach((cat, idx) => {
-            const ejecVal = (seriesData.ejecucion && seriesData.ejecucion[idx]) || 0;
-            const pendVal = (seriesData.pendiente && seriesData.pendiente[idx]) || 0;
+            const ejecVal = (seriesData && seriesData.ejecucion && seriesData.ejecucion[idx]) || 0;
+            const asigVal = (seriesData && seriesData.asignado && seriesData.asignado[idx]) || 0;
+            const pendVal = (seriesData && seriesData.pendiente && seriesData.pendiente[idx]) || 0;
 
             const groupCenterX = plotX + (idx + 0.5) * groupW;
-            const bar1X = groupCenterX - barW - 1;
-            const bar2X = groupCenterX + 1;
+            const startX = groupCenterX - totalBarsW / 2;
+            const barSpecs = [
+                { val: ejecVal, color: COLOR_EJECUCION, x: startX },
+                { val: asigVal, color: COLOR_ASIGNADO, x: startX + barW + barGap },
+                { val: pendVal, color: COLOR_PENDIENTE, x: startX + (barW + barGap) * 2 }
+            ];
 
-            if (ejecVal > 0) {
-                const barH = (ejecVal / maxVal) * plotH;
-                const barY = plotY + plotH - barH;
-                ctx.fillStyle = COLOR_EJECUCION;
-                ctx.fillRect(bar1X, barY, barW, barH);
-                ctx.fillStyle = '#0f172a';
-                ctx.font = 'bold 10px system-ui, sans-serif';
-                ctx.textAlign = 'center';
-                ctx.fillText(String(ejecVal), bar1X + barW / 2, barY - 3);
-            }
-
-            if (pendVal > 0) {
-                const barH = (pendVal / maxVal) * plotH;
-                const barY = plotY + plotH - barH;
-                ctx.fillStyle = COLOR_PENDIENTE;
-                ctx.fillRect(bar2X, barY, barW, barH);
-                ctx.fillStyle = '#0f172a';
-                ctx.font = 'bold 10px system-ui, sans-serif';
-                ctx.textAlign = 'center';
-                ctx.fillText(String(pendVal), bar2X + barW / 2, barY - 3);
-            }
+            barSpecs.forEach(({ val, color, x: barX }) => {
+                if (val > 0) {
+                    const barH = (val / maxVal) * plotH;
+                    const barY = plotY + plotH - barH;
+                    ctx.fillStyle = color;
+                    ctx.fillRect(barX, barY, barW, barH);
+                    ctx.fillStyle = '#0f172a';
+                    ctx.font = 'bold 10px system-ui, sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(String(val), barX + barW / 2, barY - 3);
+                }
+            });
 
             ctx.fillStyle = '#1e293b';
             ctx.font = `bold ${catFontSize} system-ui, sans-serif`;
@@ -412,6 +470,7 @@
     return {
         summarizeDeadlineStatus,
         updateKpiCards,
+        resolveChartStatusLabel,
         handleChartBarClick,
         renderModernCharts,
         drawVerticalGroupedBarChart,

@@ -13,9 +13,11 @@
     if (root) {
         root.ContratistaView = api;
         root.renderContratistaView = api.renderContratistaView;
+        root.sortContratistaTable = api.sortContratistaTable;
         if (typeof window !== 'undefined' && window !== root) {
             window.ContratistaView = api;
             window.renderContratistaView = api.renderContratistaView;
+            window.sortContratistaTable = api.sortContratistaTable;
         }
     }
 }(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this), function (root) {
@@ -25,6 +27,8 @@
     let boundChartsGridEl = null;
     let lastVisibleEntries = [];
     let activePlazoFilter = '';
+    let currentSortCol = null;
+    let currentSortDir = 'asc';
     const SIN_TECNICO_KEY = '__SIN_TECNICO__';
     const SIN_TECNICO_LABEL = 'Sin técnico asignado';
 
@@ -42,6 +46,7 @@
     const CAT_EN_CURSO_STATES = new Set([
         'EN CAMINO',
         'EN EJECUCION',
+        'EN EJECUCION (FSM)',
         'EN SITIO'
     ]);
 
@@ -53,6 +58,8 @@
     const EN_CURSO_STATES = new Set([
         'EN CAMINO',
         'EN EJECUCION',
+        'EN EJECUCION (FSM)',
+        'ASIGNADO (FSM)',
         'EN SITIO',
         'PENDIENTE',
         'IMPEDIDO'
@@ -134,6 +141,95 @@
             if (!Number.isNaN(d)) return d;
         }
         return 0;
+    }
+
+    function parseIntervalRank(val) {
+        const s = cleanVal(val);
+        if (!s) return null;
+        const gt = s.match(/^>\s*(\d+)/);
+        if (gt) return Number(gt[1]) + 0.5;
+        const m = s.match(/(\d+)/);
+        return m ? Number(m[1]) : null;
+    }
+
+    function sortContractorEntries(entries, sortCol, sortDir) {
+        const list = Array.isArray(entries) ? [...entries] : [];
+        const col = cleanVal(sortCol);
+        if (!col || list.length <= 1) return list;
+        const mult = sortDir === 'desc' ? -1 : 1;
+
+        return list.sort((a, b) => {
+            if (col === 'ordenRuta') {
+                const ra = parseOrdenRuta(a && a.ordenRuta);
+                const rb = parseOrdenRuta(b && b.ordenRuta);
+                if (ra === null && rb === null) return 0;
+                if (ra === null) return 1;
+                if (rb === null) return -1;
+                return (ra - rb) * mult;
+            }
+            if (col === 'fecha') {
+                const ta = parseFechaTimestamp(a && a.fecha);
+                const tb = parseFechaTimestamp(b && b.fecha);
+                if (!ta && !tb) return 0;
+                if (!ta) return 1;
+                if (!tb) return -1;
+                return (ta - tb) * mult;
+            }
+            if (col === 'intervalo') {
+                const ia = cleanVal(a && a.intervalo);
+                const ib = cleanVal(b && b.intervalo);
+                if (!ia && !ib) return 0;
+                if (!ia) return 1;
+                if (!ib) return -1;
+                const sortIntFn = (typeof sortIntervals === 'function')
+                    ? sortIntervals
+                    : (typeof window !== 'undefined' && typeof window.sortIntervals === 'function' ? window.sortIntervals : null);
+                if (sortIntFn) {
+                    return sortIntFn(ia, ib) * mult;
+                }
+                const ra = parseIntervalRank(ia);
+                const rb = parseIntervalRank(ib);
+                if (ra !== null && rb !== null && ra !== rb) return (ra - rb) * mult;
+                return ia.localeCompare(ib, 'es', { numeric: true, sensitivity: 'base' }) * mult;
+            }
+
+            const va = cleanVal(a && a[col]);
+            const vb = cleanVal(b && b[col]);
+            if (!va && !vb) return 0;
+            if (!va) return 1;
+            if (!vb) return -1;
+            return va.localeCompare(vb, 'es', { numeric: true, sensitivity: 'base' }) * mult;
+        });
+    }
+
+    function updateContratistaSortHeaders() {
+        if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
+        const headers = document.querySelectorAll('#contratistaTable th[data-contr-sort]');
+        headers.forEach(th => {
+            const key = th.getAttribute('data-contr-sort');
+            const label = th.getAttribute('data-label') || th.textContent.trim();
+            if (key === currentSortCol) {
+                const icon = currentSortDir === 'asc' ? '▲' : '▼';
+                th.innerHTML = `${escapeHtmlSafe(label)} <span class="td-sort-icon" aria-hidden="true" style="color: #38bdf8; font-weight: bold;">${icon}</span>`;
+                th.setAttribute('aria-sort', currentSortDir === 'asc' ? 'ascending' : 'descending');
+            } else {
+                th.innerHTML = `${escapeHtmlSafe(label)} <span class="td-sort-icon" aria-hidden="true">↕</span>`;
+                th.setAttribute('aria-sort', 'none');
+            }
+        });
+    }
+
+    function sortContratistaTable(colKey) {
+        const key = cleanVal(colKey);
+        if (!key) return;
+        if (currentSortCol === key) {
+            currentSortDir = currentSortDir === 'asc' ? 'desc' : 'asc';
+        } else {
+            currentSortCol = key;
+            currentSortDir = 'asc';
+        }
+        updateContratistaSortHeaders();
+        renderContratistaView();
     }
 
     function getActivePlazoFilter() {
@@ -279,8 +375,270 @@
         return source.filter(rec => rec && typeof rec === 'object');
     }
 
+    function normalizeTechNameTokensFallback(name) {
+        const cleaned = cleanVal(name);
+        if (!cleaned) return [];
+        return cleaned
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toUpperCase()
+            .replace(/[^A-Z0-9\s]/g, ' ')
+            .split(/\s+/)
+            .filter(Boolean);
+    }
+
+    function matchTechnicianNamesFallback(nameA, nameB) {
+        const tokensA = normalizeTechNameTokensFallback(nameA);
+        const tokensB = normalizeTechNameTokensFallback(nameB);
+        if (tokensA.length === 0 || tokensB.length === 0) return false;
+        if (tokensA.join(' ') === tokensB.join(' ')) return true;
+
+        const setA = new Set(tokensA);
+        const setB = new Set(tokensB);
+        if (setA.size >= 2 && setA.size === setB.size) {
+            let allMatch = true;
+            for (const tok of setA) {
+                if (!setB.has(tok)) {
+                    allMatch = false;
+                    break;
+                }
+            }
+            if (allMatch) return true;
+        }
+
+        const smaller = setA.size <= setB.size ? setA : setB;
+        const larger = setA.size <= setB.size ? setB : setA;
+        if (smaller.size >= 2) {
+            for (const tok of smaller) {
+                if (!larger.has(tok)) return false;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    function classifyOmsFsmStatus(rawEstado) {
+        const norm = String(rawEstado === null || rawEstado === undefined ? '' : rawEstado)
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase()
+            .trim();
+        if (!norm) return '';
+        if (norm.includes('por fuera') || norm.includes('asignado_fuera')) return '';
+        if (norm.includes('ejecuc')) return 'ejecucion';
+        if (norm.includes('asignad')) return 'asignado';
+        return '';
+    }
+
+    function extractOmsFsmTechName(rec) {
+        if (!rec || typeof rec !== 'object') return '';
+        return cleanVal(
+            rec.tecnico_fsm
+            || rec.tecnicoFsm
+            || rec.Tecnico
+            || rec['Técnico']
+            || rec.TECNICO
+            || rec.tecnico
+            || ''
+        );
+    }
+
+    function extractOmsEstadoRaw(rec) {
+        if (!rec || typeof rec !== 'object') return '';
+        return cleanVal(rec.estado || rec.Estados || rec.Estado || rec.WO_STATUS_NAME || '');
+    }
+
+    function resolveCanonicalOperaLogNameSafe(sapName, candidatesOverride, svcOverride) {
+        const cleanedSap = cleanVal(sapName).toUpperCase();
+        if (!cleanedSap) {
+            return { matched: false, canonicalName: '', telefono: '', info: '' };
+        }
+        const svc = svcOverride || getContractorServiceSafe();
+        if (svc && typeof svc.resolveCanonicalOperaLogName === 'function') {
+            const res = svc.resolveCanonicalOperaLogName(cleanedSap, candidatesOverride);
+            if (res && typeof res === 'object') {
+                return {
+                    matched: Boolean(res.matched),
+                    canonicalName: cleanVal(res.canonicalName || cleanedSap).toUpperCase(),
+                    telefono: cleanVal(res.telefono),
+                    info: cleanVal(res.info)
+                };
+            }
+        }
+
+        const candidates = Array.isArray(candidatesOverride) ? candidatesOverride : [];
+        const match = candidates.find(c => {
+            if (!c || typeof c !== 'object') return false;
+            const cName = cleanVal(c.nombres || c.nombre || c.tecnico || '');
+            return cName && matchTechnicianNamesFallback(cleanedSap, cName);
+        });
+        if (!match) {
+            return { matched: false, canonicalName: cleanedSap, telefono: '', info: '' };
+        }
+        const frente = cleanVal(match.frente).toUpperCase();
+        const skill = cleanVal(match.skill).toUpperCase();
+        const info = cleanVal(match.info) || [frente, skill].filter(Boolean).join(' · ');
+        return {
+            matched: true,
+            canonicalName: cleanVal(match.nombres || match.nombre || match.tecnico).toUpperCase(),
+            telefono: cleanVal(match.celular || match.telefono || ''),
+            info
+        };
+    }
+
+    function evaluateFsmDiscrepancySafe(ticket, contractorTecnico, omsRec, svcOverride) {
+        const svc = svcOverride || getContractorServiceSafe();
+        if (svc && typeof svc.evaluateFsmTechnicianDiscrepancy === 'function') {
+            const res = svc.evaluateFsmTechnicianDiscrepancy(ticket, contractorTecnico, omsRec);
+            if (res && typeof res === 'object') {
+                return {
+                    hasFsmAssignment: Boolean(res.hasFsmAssignment),
+                    fsmEstado: cleanVal(res.fsmEstado || res.omsEstado || ''),
+                    fsmTecnico: cleanVal(res.fsmTecnico || ''),
+                    isSameTech: Boolean(res.isSameTech),
+                    hasDiscrepancy: Boolean(res.hasDiscrepancy)
+                };
+            }
+        }
+
+        const fsmTecnico = extractOmsFsmTechName(omsRec);
+        const fsmEstado = extractOmsEstadoRaw(omsRec);
+        const statusClass = classifyOmsFsmStatus(fsmEstado);
+        const hasFsmAssignment = Boolean(fsmTecnico) || statusClass === 'asignado' || statusClass === 'ejecucion';
+        const cleanContr = cleanVal(contractorTecnico);
+        let isSameTech = false;
+        let hasDiscrepancy = false;
+        if (hasFsmAssignment && fsmTecnico && cleanContr) {
+            isSameTech = matchTechnicianNamesFallback(fsmTecnico, cleanContr);
+            hasDiscrepancy = !isSameTech;
+        }
+        return {
+            hasFsmAssignment,
+            fsmEstado,
+            fsmTecnico,
+            isSameTech,
+            hasDiscrepancy
+        };
+    }
+
+    function matchesCompanyIsolation(empresa, isAdmin, normAssigned, normEmpresa) {
+        const rowEmpresa = normalizeText(empresa);
+        if (!isAdmin) {
+            if (!normAssigned || normAssigned === '*') return false;
+            return rowEmpresa === normAssigned;
+        }
+        if (normEmpresa && normEmpresa !== 'ALL') {
+            return rowEmpresa === normEmpresa;
+        }
+        return true;
+    }
+
     /**
-     * Extrae y filtra los registros activos visibles desde `recordsMap`.
+     * Unifica las entradas activas de `recordsMap` (fuente 'sistema') con tickets OMS/FSM
+     * en estado 'Asignado' o 'En Ejecución' (fuente 'fsm') sin duplicar tickets existentes,
+     * resolviendo nombres canónicos de OperaLog y marcando discrepancias de técnico FSM.
+     */
+    function buildUnifiedContractorEntries(recordsMap, omsRecords = [], options = {}) {
+        const opts = options && typeof options === 'object' ? options : {};
+        const normRole = String(opts.role || '').trim().toLowerCase();
+        const isAdmin = normRole === 'admin';
+        const normAssigned = normalizeText(opts.assignedContractor);
+        const normEmpresa = normalizeText(opts.empresaFilter);
+        const svc = opts.service || getContractorServiceSafe();
+        const candidatesOverride = Array.isArray(opts.operaLogCandidates) ? opts.operaLogCandidates : undefined;
+
+        const omsList = Array.isArray(omsRecords) ? omsRecords : [];
+        const omsByTicket = new Map();
+        for (let i = 0; i < omsList.length; i++) {
+            const rec = omsList[i];
+            if (!rec || typeof rec !== 'object') continue;
+            const tkKey = extractTicketIdFromSource(rec).toUpperCase();
+            if (tkKey && !omsByTicket.has(tkKey)) {
+                omsByTicket.set(tkKey, rec);
+            }
+        }
+
+        const unified = [];
+        const seenTickets = new Set();
+
+        if (recordsMap && typeof recordsMap.values === 'function') {
+            for (const rec of recordsMap.values()) {
+                const latest = rec && rec.latest ? rec.latest : null;
+                if (!latest || typeof latest !== 'object') continue;
+
+                const tkKey = cleanVal(latest.ticket).toUpperCase();
+                if (tkKey) seenTickets.add(tkKey);
+
+                if (!matchesCompanyIsolation(latest.empresa, isAdmin, normAssigned, normEmpresa)) continue;
+
+                const matchedOms = tkKey ? (omsByTicket.get(tkKey) || null) : null;
+                let fsmMismatch = false;
+                let fsmTecnico = '';
+                let fsmEstado = '';
+                if (matchedOms) {
+                    const disc = evaluateFsmDiscrepancySafe(latest.ticket, latest.tecnico, matchedOms, svc);
+                    fsmMismatch = Boolean(disc.hasDiscrepancy);
+                    fsmTecnico = disc.fsmTecnico || '';
+                    fsmEstado = disc.fsmEstado || '';
+                }
+
+                unified.push(Object.assign({}, latest, {
+                    source: 'sistema',
+                    fsmMismatch,
+                    fsmTecnico,
+                    fsmEstado
+                }));
+            }
+        }
+
+        for (let i = 0; i < omsList.length; i++) {
+            const rec = omsList[i];
+            if (!rec || typeof rec !== 'object') continue;
+
+            const ticket = extractTicketIdFromSource(rec);
+            const tkKey = ticket.toUpperCase();
+            if (!tkKey || seenTickets.has(tkKey)) continue;
+
+            const statusClass = classifyOmsFsmStatus(extractOmsEstadoRaw(rec));
+            if (statusClass !== 'asignado' && statusClass !== 'ejecucion') continue;
+
+            const recEmpresa = cleanVal(rec.empresa || rec.Empresa || rec.contratista || '').toUpperCase();
+            if (!matchesCompanyIsolation(recEmpresa, isAdmin, normAssigned, normEmpresa)) continue;
+
+            seenTickets.add(tkKey);
+
+            const rawFsmTech = extractOmsFsmTechName(rec);
+            const resolved = resolveCanonicalOperaLogNameSafe(rawFsmTech, candidatesOverride, svc);
+            const isExec = statusClass === 'ejecucion';
+
+            unified.push({
+                source: 'fsm',
+                ticket,
+                odm: cleanVal(rec.odm || rec.ODM || rec.nro_odm || ''),
+                empresa: recEmpresa,
+                estado: isExec ? 'EN EJECUCION (FSM)' : 'ASIGNADO (FSM)',
+                tecnico: resolved.canonicalName || rawFsmTech.toUpperCase(),
+                tecnicoTelefono: resolved.telefono || '',
+                tecnicoInfo: resolved.info || '',
+                sed: cleanVal(rec.sed || rec.SED || ''),
+                suministro: cleanVal(rec.suministro || rec.Suministro || ''),
+                intervalo: cleanVal(rec.intervalo || rec.Intervalo || ''),
+                fecha: cleanVal(rec.fecha_inicio || rec.fechaInicio || rec.fecha || ''),
+                codigo: '',
+                horaRestauracion: '',
+                descargo: '',
+                usuario: 'SAP/FSM',
+                fsmMismatch: false,
+                fsmTecnico: rawFsmTech,
+                fsmEstado: extractOmsEstadoRaw(rec)
+            });
+        }
+
+        return unified;
+    }
+
+    /**
+     * Extrae y filtra los registros activos visibles desde `recordsMap` unificados con FSM.
      * Función pura para facilitar pruebas unitarias y reutilización.
      */
     function getVisibleContractorEntries({
@@ -292,14 +650,23 @@
         plazoFilter = '',
         empresaFilter = '',
         query = '',
+        tdOmsRecords,
         tdOmsRecordsRef,
-        mapLocationsRef
+        mapLocationsRef,
+        operaLogCandidates,
+        service
     } = {}) {
-        if (!recordsMap || typeof recordsMap.values !== 'function') return [];
+        const omsSource = Array.isArray(tdOmsRecords)
+            ? tdOmsRecords
+            : (Array.isArray(tdOmsRecordsRef)
+                ? tdOmsRecordsRef
+                : (typeof window !== 'undefined' && Array.isArray(window.tdOmsRecords)
+                    ? window.tdOmsRecords
+                    : (root && Array.isArray(root.tdOmsRecords) ? root.tdOmsRecords : [])));
 
-        const normRole = String(role || '').trim().toLowerCase();
-        const isAdmin = normRole === 'admin';
-        const normAssigned = String(assignedContractor || '').trim().toUpperCase();
+        const hasValidMap = Boolean(recordsMap && typeof recordsMap.values === 'function');
+        if (!hasValidMap && omsSource.length === 0) return [];
+
         const rawEstadoFilter = String(estadoFilter === null || estadoFilter === undefined ? '' : estadoFilter).trim();
         const normEstado = normalizeText(rawEstadoFilter);
         const rawTecnicoFilter = String(tecnicoFilter === null || tecnicoFilter === undefined ? '' : tecnicoFilter).trim();
@@ -307,23 +674,24 @@
         const normTecnico = isSinTecnicoFilter ? '' : normalizeText(rawTecnicoFilter);
         const normPlazo = String(plazoFilter === null || plazoFilter === undefined ? '' : plazoFilter).trim().toLowerCase();
         const hasPlazoFilter = VALID_PLAZO_FILTERS.has(normPlazo);
-        const normEmpresa = String(empresaFilter || '').trim().toUpperCase();
         const normQuery = normalizeText(query);
 
-        const entries = [];
-        for (const rec of recordsMap.values()) {
-            const latest = rec && rec.latest ? rec.latest : null;
-            if (!latest || typeof latest !== 'object') continue;
-
-            const rowEmpresa = String(latest.empresa || '').trim().toUpperCase();
-
-            // Seguridad / aislamiento estricto por contratista
-            if (!isAdmin) {
-                if (!normAssigned || normAssigned === '*') continue;
-                if (rowEmpresa !== normAssigned) continue;
-            } else if (normEmpresa && normEmpresa !== 'ALL') {
-                if (rowEmpresa !== normEmpresa) continue;
+        const unified = buildUnifiedContractorEntries(
+            hasValidMap ? recordsMap : new Map(),
+            omsSource,
+            {
+                role,
+                assignedContractor,
+                empresaFilter,
+                operaLogCandidates,
+                service
             }
+        );
+
+        const entries = [];
+        for (let i = 0; i < unified.length; i++) {
+            const latest = unified[i];
+            if (!latest || typeof latest !== 'object') continue;
 
             if (rawEstadoFilter && normEstado && normEstado !== 'ALL') {
                 const st = normalizeText(latest.estado);
@@ -345,7 +713,7 @@
             }
 
             if (hasPlazoFilter) {
-                if (resolveDeadlineBucketForTicket(latest.ticket, tdOmsRecordsRef, mapLocationsRef) !== normPlazo) continue;
+                if (resolveDeadlineBucketForTicket(latest.ticket, omsSource, mapLocationsRef) !== normPlazo) continue;
             }
 
             if (normQuery) {
@@ -353,6 +721,7 @@
                     latest.ticket,
                     latest.odm,
                     latest.tecnico,
+                    latest.fsmTecnico,
                     latest.tecnicoTelefono,
                     latest.tecnicoInfo,
                     latest.codigo,
@@ -446,7 +815,7 @@
             bucket.total++;
 
             const st = normalizeText(row.estado);
-            if (st === 'PENDIENTE') {
+            if (st === 'PENDIENTE' || st === 'ASIGNADO (FSM)') {
                 bucket.pendiente++;
             } else if (CAT_EN_CURSO_STATES.has(st)) {
                 bucket.enCurso++;
@@ -482,7 +851,7 @@
 
     function extractTicketIdFromSource(item) {
         if (!item || typeof item !== 'object') return '';
-        return cleanVal(item.ticket || item.incidencia || item.nro_incidencia || item.codigo_incidencia || '');
+        return cleanVal(item.ticket || item.Ticket || item.TICKET || item.incidencia || item.nro_incidencia || item.codigo_incidencia || '');
     }
 
     /**
@@ -1512,7 +1881,7 @@
 
         renderContractorWorkloadGrid(workloadGrid, workloadSection, workloadBaseEntries, tecnicoFilter);
 
-        const entries = getVisibleContractorEntries({
+        const rawEntries = getVisibleContractorEntries({
             recordsMap,
             role,
             assignedContractor,
@@ -1523,6 +1892,11 @@
             query
         });
 
+        const entries = currentSortCol
+            ? sortContractorEntries(rawEntries, currentSortCol, currentSortDir)
+            : rawEntries;
+
+        updateContratistaSortHeaders();
         lastVisibleEntries = entries;
 
         // Actualizar KPIs
@@ -1586,7 +1960,7 @@
                 );
             }
 
-            if (ticket && ((canEdit && !isClosedRow) || isAdmin)) {
+            if (ticket && row.source !== 'fsm' && ((canEdit && !isClosedRow) || isAdmin)) {
                 actionButtons.push(
                     `<button type="button" class="ops-btn ops-btn-secondary ops-btn-sm contr-action-btn contr-delete-btn" data-delete-contractor-ticket="${escTicket}" title="Eliminar registro de supervisión del ticket ${escTicket}" aria-label="Eliminar registro ${escTicket}">🗑️</button>`
                 );
@@ -1600,20 +1974,30 @@
             const tecnicoTel = cleanVal(row.tecnicoTelefono);
             const tecnicoInfo = cleanVal(row.tecnicoInfo);
             const telDigits = tecnicoTel.replace(/\D+/g, '');
+            const fsmTecnicoLabel = cleanVal(row.fsmTecnico);
+            const fsmMismatchNoteHtml = (row.fsmMismatch && fsmTecnicoLabel)
+                ? `<div class="contr-fsm-mismatch-note">⚠️ Distinto en FSM: ${escapeHtmlSafe(fsmTecnicoLabel)}</div>`
+                : '';
             const tecnicoCellHtml = tecnicoName
                 ? `
                     <div class="sup-cell-jc">${escapeHtmlSafe(tecnicoName)}</div>
                     ${tecnicoTel ? `<div class="sup-cell-jc-phone"><span>📞 ${escapeHtmlSafe(tecnicoTel)}</span>${telDigits ? `<button type="button" class="sup-jc-copy-btn sup-jc-copy-btn-xs" onclick="event.stopPropagation(); if(typeof OperaLogService!=='undefined') OperaLogService.copyPhoneNumber('${escapeHtmlSafe(telDigits)}', this);" title="Copiar celular" aria-label="Copiar celular">📋</button>` : ''}</div>` : ''}
                     ${tecnicoInfo ? `<div class="contractor-sup-meta">${escapeHtmlSafe(tecnicoInfo)}</div>` : ''}
+                    ${fsmMismatchNoteHtml}
                 `
-                : '<span class="sup-cell-muted">--</span>';
+                : `<span class="sup-cell-muted">--</span>${fsmMismatchNoteHtml}`;
+
+            const fsmOriginBadgeHtml = row.source === 'fsm'
+                ? ' <span class="contr-fsm-origin-badge" title="Asignado en SAP/FSM">FSM</span>'
+                : '';
+            const trClassAttr = row.fsmMismatch ? ' class="contr-row-fsm-mismatch"' : '';
 
             return `
-                <tr>
+                <tr${trClassAttr}>
                     <td class="td-cell-mono">${ticketCellHtml}</td>
                     <td class="td-cell-mono">${escapeHtmlSafe(cleanVal(row.odm) || '--')}</td>
                     <td><span class="tech-tag-badge tech-tag-empresa">${escapeHtmlSafe(cleanVal(row.empresa) || '--')}</span></td>
-                    <td><span class="sup-status-badge ${badgeClass}">${escapeHtmlSafe(estado)}</span></td>
+                    <td><span class="sup-status-badge ${badgeClass}">${escapeHtmlSafe(estado)}</span>${fsmOriginBadgeHtml}</td>
                     <td>${tecnicoCellHtml}</td>
                     <td class="td-cell-center contr-route-cell">${rutaCellHtml}</td>
                     <td class="td-cell-mono">${escapeHtmlSafe(cleanVal(row.codigo) || '--')}</td>
@@ -1636,9 +2020,12 @@
         CAT_ALERTA,
         CAT_CERRADO,
         parseOrdenRuta,
+        sortContractorEntries,
+        sortContratistaTable,
         reorderContractorRouteEntries,
         syncEstadoSelectOptions,
         handleChartFilterSelect,
+        buildUnifiedContractorEntries,
         getVisibleContractorEntries,
         resolveDeadlineBucketForTicket,
         getScopedCompanyOmsRecords,
