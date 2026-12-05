@@ -1288,9 +1288,15 @@ body:not([data-primary-view="map"]) .map-legend {
   color: #ffffff;
 }
 
-.marker-sla-badge.contr-pin-alerta {
+.marker-sla-badge.contr-pin-impedido {
   background: linear-gradient(135deg, #9333ea, #a855f7) !important;
   border-color: #581c87 !important;
+  color: #ffffff;
+}
+
+.marker-sla-badge.contr-pin-derivado {
+  background: linear-gradient(135deg, #d97706, #f59e0b) !important;
+  border-color: #92400e !important;
   color: #ffffff;
 }
 

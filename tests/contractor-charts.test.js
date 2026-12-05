@@ -51,15 +51,16 @@ test('2. buildTechWorkloadChartData groups by technician, counts states, sorts d
         {
             pendiente: full.rows[0].pendiente,
             enCurso: full.rows[0].enCurso,
-            alerta: full.rows[0].alerta,
+            impedido: full.rows[0].impedido,
+            derivado: full.rows[0].derivado,
             cerrado: full.rows[0].cerrado,
             total: full.rows[0].total
         },
-        { pendiente: 0, enCurso: 2, alerta: 0, cerrado: 1, total: 3 }
+        { pendiente: 0, enCurso: 2, impedido: 0, derivado: 0, cerrado: 1, total: 3 }
     );
     assert.equal(full.rows[1].key, 'ANA TORRES');
     assert.equal(full.rows[1].pendiente, 1);
-    assert.equal(full.rows[1].alerta, 1);
+    assert.equal(full.rows[1].derivado, 1);
 
     const lastRow = full.rows[full.rows.length - 1];
     assert.equal(lastRow.key, '__SIN_TECNICO__');
@@ -67,7 +68,7 @@ test('2. buildTechWorkloadChartData groups by technician, counts states, sorts d
     assert.equal(lastRow.total, 4);
     assert.equal(lastRow.pendiente, 2);
     assert.equal(lastRow.enCurso, 1);
-    assert.equal(lastRow.alerta, 1);
+    assert.equal(lastRow.impedido, 1);
 });
 
 test('3. buildCoverageDonutData categorizes OMS records vs recordsMap, deduplicates tickets, and computes percentages', () => {
@@ -102,8 +103,10 @@ test('3. buildCoverageDonutData categorizes OMS records vs recordsMap, deduplica
     assert.equal(byKey.pendiente.color, '#22c55e');
     assert.equal(byKey.enCurso.count, 1);
     assert.equal(byKey.enCurso.color, '#2563eb');
-    assert.equal(byKey.alerta.count, 1);
-    assert.equal(byKey.alerta.color, '#9333ea');
+    assert.equal(byKey.impedido.count, 1);
+    assert.equal(byKey.impedido.color, '#9333ea');
+    assert.equal(byKey.derivado.count, 0);
+    assert.equal(byKey.derivado.color, '#d97706');
     assert.equal(byKey.cerrado.count, 1);
     assert.equal(byKey.cerrado.color, '#64748b');
 });

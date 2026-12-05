@@ -20,12 +20,12 @@
     <!-- PapaParse -->
     <script src="https://unpkg.com/papaparse@5.4.1/papaparse.min.js"></script>
 
-    <link rel="stylesheet" href="assets/css/00-foundation.css?v=7ee4f81e">
+    <link rel="stylesheet" href="assets/css/00-foundation.css?v=c6078c1c">
     <link rel="stylesheet" href="assets/css/10-map.css?v=45b39347">
-    <link rel="stylesheet" href="assets/css/20-dashboard.css?v=45d337a4">
-    <link rel="stylesheet" href="assets/css/40-technicians.css?v=515fd62a">
-    <link rel="stylesheet" href="assets/css/90-modern.css?v=f27051bf">
-    <link rel="stylesheet" href="assets/css/30-responsive.css?v=f9cd0d42">
+    <link rel="stylesheet" href="assets/css/20-dashboard.css?v=e6972237">
+    <link rel="stylesheet" href="assets/css/40-technicians.css?v=708a75fd">
+    <link rel="stylesheet" href="assets/css/90-modern.css?v=bf2b07e9">
+    <link rel="stylesheet" href="assets/css/30-responsive.css?v=5f3f9b98">
 </head>
 <body>
 
@@ -278,7 +278,11 @@
                 </div>
                 <div class="legend-item-row">
                     <span class="legend-contr-dot legend-contr-purple"></span>
-                    <span>Alerta / Impedido: <strong id="contrLegendAlerta">0</strong></span>
+                    <span>Impedido: <strong id="contrLegendImpedido">0</strong></span>
+                </div>
+                <div class="legend-item-row">
+                    <span class="legend-contr-dot legend-contr-amber"></span>
+                    <span>Derivado: <strong id="contrLegendDerivado">0</strong></span>
                 </div>
                 <div class="legend-item-row">
                     <span class="legend-contr-dot legend-contr-gray"></span>
@@ -873,6 +877,8 @@
             </div>
         </div>
 
+        <div id="contratistaPendingOmsAlert" class="contr-pending-oms-alert" role="alert" style="display: none;"></div>
+
         <div class="kpi-cards-grid contratista-kpi-grid">
             <div class="exec-kpi-card kpi-total">
                 <div class="kpi-lbl">Total registrados activos</div>
@@ -896,25 +902,7 @@
             </div>
         </div>
 
-        <section id="contratistaChartsSection" class="contratista-charts-section" aria-label="Analítica Operativa Contratista">
-            <div class="contratista-charts-toolbar">
-                <div class="contratista-charts-toolbar-left">
-                    <span class="contratista-charts-heading">Analítica del Turno</span>
-                    <div id="contratistaActiveChartFilterBar" class="contratista-active-filter-bar" style="display: none;"></div>
-                </div>
-                <button type="button" id="btnToggleContratistaCharts" class="ops-btn ops-btn-secondary ops-btn-sm is-collapsed" aria-expanded="false" aria-controls="contratistaChartsGrid">
-                    📊 Mostrar gráficos
-                </button>
-            </div>
-            <div id="contratistaChartsGrid" class="contratista-charts-grid is-collapsed" hidden></div>
-        </section>
-
-        <section id="contratistaWorkloadSection" class="contratista-workload-section" aria-label="Carga por Técnico">
-            <div class="contratista-workload-header">👷 Carga por Técnico (clic para filtrar)</div>
-            <div id="contratistaWorkloadGrid" class="contratista-workload-grid"></div>
-        </section>
-
-        <div class="table-section-card contratista-table-card">
+        <section id="contratistaFilterBarSection" class="contratista-filter-command-bar" aria-label="Filtros de Supervisión Contratista">
             <div class="contratista-filter-bar">
                 <div class="contratista-filter-field contratista-filter-field--search">
                     <label for="inputContratistaSearch" class="ops-label">Buscar</label>
@@ -939,9 +927,39 @@
                     </select>
                 </div>
                 <div class="contratista-filter-meta">
-                    Mostrando <strong id="contratistaFilteredCount">0</strong> registros activos
+                    <span>Mostrando <strong id="contratistaFilteredCount">0</strong> activos</span>
+                    <button type="button" id="btnClearContratistaFilters" class="ops-btn ops-btn-secondary ops-btn-sm contr-clear-filters-btn" style="display: none;" title="Limpiar filtros activos">✕ Limpiar</button>
                 </div>
             </div>
+        </section>
+
+        <section id="contratistaChartsSection" class="contratista-charts-section" aria-label="Analítica Operativa Contratista">
+            <div class="contratista-charts-toolbar">
+                <div class="contratista-charts-toolbar-left">
+                    <span class="contratista-charts-heading">Analítica del Turno</span>
+                    <div id="contratistaActiveChartFilterBar" class="contratista-active-filter-bar" style="display: none;"></div>
+                </div>
+                <button type="button" id="btnToggleContratistaCharts" class="ops-btn ops-btn-secondary ops-btn-sm is-collapsed" aria-expanded="false" aria-controls="contratistaChartsGrid">
+                    📊 Mostrar gráficos
+                </button>
+            </div>
+            <div id="contratistaChartsGrid" class="contratista-charts-grid is-collapsed" hidden></div>
+        </section>
+
+        <section id="contratistaWorkloadSection" class="contratista-workload-section" aria-label="Carga por Técnico">
+            <div class="contratista-workload-top">
+                <div class="contratista-workload-top-left">
+                    <div class="contratista-workload-header">👷 Carga por Técnico</div>
+                    <div id="contratistaWorkloadChannelBar" class="contr-channel-filter-bar" role="tablist" aria-label="Filtrar técnicos por canal"></div>
+                </div>
+                <button type="button" id="btnToggleContratistaWorkload" class="ops-btn ops-btn-secondary ops-btn-sm is-collapsed" aria-expanded="false" aria-controls="contratistaWorkloadGrid">
+                    <span class="contr-workload-chevron" aria-hidden="true">▸</span> Mostrar técnicos
+                </button>
+            </div>
+            <div id="contratistaWorkloadGrid" class="contratista-workload-grid is-collapsed" hidden></div>
+        </section>
+
+        <div class="table-section-card contratista-table-card">
 
             <div class="td-table-scroll contratista-table-scroll">
                 <table id="contratistaTable" class="contratista-table">
@@ -971,6 +989,32 @@
                 </table>
             </div>
         </div>
+
+        <section id="contratistaClosedOutsideSection" class="table-section-card contr-closed-outside-section" aria-label="Historial de Cerrados del Día — Fuera de Campo" style="display: none;">
+            <div class="contr-closed-outside-header">
+                <button type="button" id="btnToggleClosedOutside" class="contr-closed-outside-toggle" aria-expanded="false" aria-controls="contratistaClosedOutsideBody">
+                    <span class="contr-closed-outside-chevron" aria-hidden="true">▸</span>
+                    <span id="contratistaClosedOutsideTitle">📋 Historial de Cerrados del Día — Fuera de Campo (0)</span>
+                </button>
+                <span id="contratistaClosedOutsideDateBadge" class="contr-closed-outside-date-badge"></span>
+            </div>
+            <div id="contratistaClosedOutsideBody" class="td-table-scroll contr-closed-outside-body" hidden>
+                <table id="contratistaClosedOutsideTable" class="contratista-table contr-closed-outside-table">
+                    <thead>
+                        <tr>
+                            <th>Ticket</th>
+                            <th>ODM</th>
+                            <th>Técnico (JC)</th>
+                            <th>Hora Restauración</th>
+                            <th>Estado OMS</th>
+                            <th>Código</th>
+                            <th>Descargo</th>
+                        </tr>
+                    </thead>
+                    <tbody id="contratistaClosedOutsideTableBody"></tbody>
+                </table>
+            </div>
+        </section>
     </div>
 
     <!-- MODAL DE ACTUALIZACIÓN MASIVA (SUPERVISIÓN PLUZ) -->
@@ -1242,6 +1286,7 @@
             </div>
             <div class="tech-detail-body sup-drawer-body">
                 <form id="contractorSupForm" class="sup-ticket-form-box" autocomplete="off">
+                    <div id="contractorSupSapWarning" class="contractor-sap-warning-banner" role="alert" style="display: none;"></div>
                     <div class="sup-form-subcard sup-form-subcard--operativo">
                         <label class="sup-subcard-label">
                             <span>ESTADO DE SUPERVISIÓN:</span>
@@ -1673,26 +1718,26 @@
     <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 
     <!-- Paquete unificado de Estado, Utilidades, Componentes y Servicios Modulares (1 petición en lugar de 13) -->
-    <script src="assets/js/00-modules.bundle.js?v=ce86370b"></script>
+    <script src="assets/js/00-modules.bundle.js?v=5fc56f19"></script>
 
     <script src="assets/js/00-core.js?v=8cfb1447"></script>
     <script src="assets/js/sed-geometry.js?v=3bed3b46"></script>
     <script src="assets/js/10-map.js?v=c8edfa6f"></script>
-    <script src="assets/js/components/pluz24hMatrix.js?v=3224b8e6"></script>
+    <script src="assets/js/components/pluz24hMatrix.js?v=f81669cf"></script>
     <script src="assets/js/20-dashboard.js?v=715a2b69"></script>
     <script src="assets/js/22-seguimiento-dia.js?v=eb0e95f5"></script>
-    <script src="assets/js/23-creacion-ordenes.js?v=56caaab4"></script>
-    <script src="assets/js/25-contractor-report.js?v=751ece02"></script>
+    <script src="assets/js/23-creacion-ordenes.js?v=fb3e6360"></script>
+    <script src="assets/js/25-contractor-report.js?v=f443964b"></script>
     <script src="assets/js/30-llamadas.js?v=a52d8348"></script>
     <script src="assets/js/35-critical-panel.js?v=f418f54f"></script>
     <script src="assets/js/40-tecnicos.js?v=e9e19414"></script>
-    <script src="assets/js/services/cerradosService.js?v=5af52dff"></script>
-    <script src="assets/js/42-seguimiento-cerrados.js?v=aeb1a052"></script>
+    <script src="assets/js/services/cerradosService.js?v=bbd06a7e"></script>
+    <script src="assets/js/42-seguimiento-cerrados.js?v=3c0a114e"></script>
     <script src="assets/js/45-historial-pluz.js?v=1acd0624"></script>
-    <script src="assets/js/46-contratista-view.js?v=0e0638bd"></script>
+    <script src="assets/js/46-contratista-view.js?v=6545ca9a"></script>
     <script src="assets/js/50-navigation.js?v=6b447e53"></script>
-    <script src="assets/js/60-auth.js?v=e994bee4"></script>
+    <script src="assets/js/60-auth.js?v=245d2e0c"></script>
     <script src="assets/js/70-admin.js?v=75d2f1a6"></script>
-    <script src="assets/js/80-bootstrap.js?v=d0fcc834"></script>
+    <script src="assets/js/80-bootstrap.js?v=4b1fba4f"></script>
 </body>
 </html>

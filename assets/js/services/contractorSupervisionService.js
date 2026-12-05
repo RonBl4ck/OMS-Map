@@ -361,8 +361,9 @@
             .toUpperCase();
         if (!norm) return '';
         if (norm === 'PENDIENTE') return 'pendiente';
-        if (norm === 'EN CAMINO' || norm === 'EN EJECUCION') return 'encurso';
-        if (norm === 'IMPEDIDO' || norm === 'DERIVADO') return 'alerta';
+        if (norm === 'EN CAMINO' || norm === 'EN EJECUCION' || norm === 'EN SITIO') return 'encurso';
+        if (norm === 'IMPEDIDO') return 'impedido';
+        if (norm === 'DERIVADO') return 'derivado';
         if (norm === 'C. CAMPO' || norm === 'C.CAMPO' || norm === 'EJECUTADO') return 'cerrado';
         return '';
     }
@@ -375,6 +376,10 @@
             .trim()
             .toUpperCase();
         return norm === 'C. CAMPO' || norm === 'C.CAMPO' || norm === 'EJECUTADO';
+    }
+
+    function isClosedPendingOms(entry) {
+        return Boolean(entry && typeof entry === 'object' && isClosureState(entry.estado) && entry.closedOms !== true);
     }
 
     function parseComparableDateTime(raw) {
@@ -439,6 +444,18 @@
                 invalidField: 'horaRestauracion',
                 message: `La hora de restauración no puede ser menor a la hora de inicio del ticket (${cleanVal(horaInicio)}).`
             };
+        }
+
+        if (Number.isFinite(tsRest)) {
+            const nowMs = Number.isFinite(options && options.nowMs) ? options.nowMs : Date.now();
+            const maxAllowedMs = nowMs + 2 * 60 * 60 * 1000;
+            if (tsRest > maxAllowedMs) {
+                return {
+                    valid: false,
+                    invalidField: 'horaRestauracion',
+                    message: 'La hora de restauración no puede ser una fecha futura.'
+                };
+            }
         }
 
         return { valid: true };
@@ -1104,6 +1121,48 @@
         return null;
     }
 
+    function getSapFsmAssignmentInfo(ticket, omsRecordOverride) {
+        const omsRecord = (omsRecordOverride && typeof omsRecordOverride === 'object')
+            ? omsRecordOverride
+            : findOmsRecordByTicket(ticket);
+
+        if (!omsRecord || typeof omsRecord !== 'object') {
+            return { isAssigned: false, omsEstado: '', fsmTecnico: '', summary: '' };
+        }
+
+        const rawFsmTec = cleanVal(
+            omsRecord.tecnico_fsm ||
+            omsRecord.tecnicoFsm ||
+            getPropSafe(omsRecord, 'Tecnico', 'Técnico', 'TECNICO', 'tecnico')
+        );
+        const fsmTecnico = /^sin\s*asignar$/i.test(rawFsmTec) ? '' : rawFsmTec;
+        const omsEstado = cleanVal(omsRecord.estado || omsRecord.Estados || omsRecord.Estado || omsRecord.WO_STATUS_NAME);
+        const normEstado = omsEstado
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase();
+        const statusClass = getOmsStatusClassSafe(omsEstado);
+        const isPorFuera = normEstado.includes('por fuera') || normEstado.includes('asignado_fuera');
+
+        const isAssigned = !isPorFuera && (
+            statusClass === 'asignado' ||
+            statusClass === 'ejecucion' ||
+            normEstado.includes('escalado asignado') ||
+            Boolean(fsmTecnico)
+        );
+
+        const summary = isAssigned
+            ? `${omsEstado || 'Asignado'}${fsmTecnico ? ` · Técnico: ${fsmTecnico}` : ''}`
+            : '';
+
+        return {
+            isAssigned,
+            omsEstado,
+            fsmTecnico,
+            summary
+        };
+    }
+
     function evaluateFsmTechnicianDiscrepancy(ticket, contractorTecnico, omsRecordOverride) {
         const omsRecord = (omsRecordOverride && typeof omsRecordOverride === 'object')
             ? omsRecordOverride
@@ -1204,8 +1263,88 @@
         return result;
     }
 
+    function getLimaTimestampStr(dateObj) {
+        const target = dateObj instanceof Date ? dateObj : new Date();
+        try {
+            const parts = new Intl.DateTimeFormat('en-CA', {
+                timeZone: 'America/Lima',
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+                hour12: false
+            }).formatToParts(target);
+            const map = {};
+            for (let i = 0; i < parts.length; i++) {
+                map[parts[i].type] = parts[i].value;
+            }
+            const hh = map.hour === '24' ? '00' : map.hour;
+            return `${map.year}-${map.month}-${map.day} ${hh}:${map.minute}:${map.second}`;
+        } catch (_) {
+            const pad = (n) => String(n).padStart(2, '0');
+            return `${target.getFullYear()}-${pad(target.getMonth() + 1)}-${pad(target.getDate())} ${pad(target.getHours())}:${pad(target.getMinutes())}:${pad(target.getSeconds())}`;
+        }
+    }
+
+    function getNowLimaTimestampStr() {
+        return getLimaTimestampStr(new Date());
+    }
+
+    function upsertOptimisticCierreOmsRecord(payload) {
+        if (!payload || typeof payload !== 'object') return null;
+        const ticketVal = cleanVal(payload.ticket || payload.Ticket);
+        if (!ticketVal) return null;
+
+        const storage = getStorage();
+        const assignedContractor = storage ? cleanVal(storage.getItem('oms_assigned_contractor')).toUpperCase() : '';
+        const userId = storage ? cleanVal(storage.getItem('oms_user_id')) : '';
+
+        const record = {
+            Fecha_Registro: getNowLimaTimestampStr(),
+            Ticket: ticketVal,
+            ODM: cleanVal(payload.odm || payload.ODM),
+            Empresa: cleanVal(payload.empresa || payload.Empresa || assignedContractor).toUpperCase(),
+            Estado: cleanVal(payload.estado || payload.Estado).toUpperCase(),
+            Tecnico: cleanVal(payload.tecnico || payload.Tecnico).toUpperCase(),
+            Codigo: cleanVal(payload.codigo || payload.Codigo),
+            Hora_Restauracion: cleanVal(payload.horaRestauracion || payload.Hora_Restauracion || payload.hora_restauracion),
+            Descargo: cleanVal(payload.descargo || payload.Descargo),
+            SED: cleanVal(payload.sed || payload.SED),
+            Suministro: cleanVal(payload.suministro || payload.Suministro),
+            Intervalo: cleanVal(payload.intervalo || payload.Intervalo),
+            Usuario: cleanVal(payload.usuario || payload.Usuario || userId || assignedContractor) || 'CONTRATISTA'
+        };
+
+        const existingList = (typeof window !== 'undefined' && Array.isArray(window.contractorCierreOmsRecords))
+            ? window.contractorCierreOmsRecords.slice()
+            : (root && Array.isArray(root.contractorCierreOmsRecords) ? root.contractorCierreOmsRecords.slice() : []);
+
+        const key = ticketVal.toLowerCase();
+        const idx = existingList.findIndex(r => r && cleanVal(r.Ticket || r.ticket).toLowerCase() === key);
+        if (idx >= 0) {
+            existingList[idx] = record;
+        } else {
+            existingList.unshift(record);
+        }
+
+        if (typeof window !== 'undefined') {
+            window.contractorCierreOmsRecords = existingList;
+        }
+        if (root) {
+            root.contractorCierreOmsRecords = existingList;
+        }
+        const store = getStore();
+        if (store && typeof store.setState === 'function') {
+            store.setState({ contractorCierreOmsRecords: existingList });
+        }
+        return record;
+    }
+
     async function closeOmsContractorLog(payload) {
         const finalPayload = Object.assign({}, payload || {}, { closeOms: true });
+        upsertOptimisticCierreOmsRecord(finalPayload);
         return saveContractorLog(finalPayload);
     }
 
@@ -1489,11 +1628,15 @@
             ? 'Ver seguimiento cerrado del contratista (solo lectura)'
             : 'Actualizar supervisión contratista';
         const actionBtnIcon = isClosed ? '🔒' : '🔄';
+        const pendingOmsBadgeHtml = isClosedPendingOms(latest)
+            ? '<span class="contr-pending-oms-badge" title="Guardado como cerrado pero pendiente de presionar Cerrar OMS">⏳ Falta Cerrar OMS</span>'
+            : '';
 
         return `
             <td data-label="Sup. Contratista" class="td-cell-contractor-sup">
                 <div class="sup-cell-top">
                     <span class="sup-status-badge ${badgeClass}">${escapeHtmlSafe(estado)}</span>
+                    ${pendingOmsBadgeHtml}
                     <button type="button" class="btn-sup-action${isClosed ? ' is-locked' : ''}" onclick="openContractorSupModal('${escTicket}')" title="${escapeHtmlSafe(actionBtnTitle)}" aria-label="${escapeHtmlSafe(actionBtnAria)}">
                         ${actionBtnIcon}
                     </button>
@@ -1814,6 +1957,12 @@
             } else {
                 inHoraRest.removeAttribute('min');
             }
+            const maxHoraRest = toDateTimeLocalInputValue(getLimaTimestampStr(new Date(Date.now() + 2 * 60 * 60 * 1000)));
+            if (maxHoraRest) {
+                inHoraRest.setAttribute('max', maxHoraRest);
+            } else {
+                inHoraRest.removeAttribute('max');
+            }
         }
         if (inDescargo) inDescargo.value = (latest && latest.descargo) ? latest.descargo : '';
 
@@ -1827,6 +1976,18 @@
         hideContractorJcDropdown();
 
         const isLocked = isTicketClosedForContractor(cleanTicket);
+        const sapWarningEl = document.getElementById('contractorSupSapWarning');
+        if (sapWarningEl) {
+            const omsRecForSap = (rec && typeof rec === 'object' && Object.keys(rec).length > 0) ? rec : undefined;
+            const sapInfo = getSapFsmAssignmentInfo(cleanTicket, omsRecForSap);
+            if (sapInfo.isAssigned && !isLocked) {
+                sapWarningEl.textContent = `⚠️ Este ticket ya figura asignado en SAP/FSM (${sapInfo.omsEstado || 'Asignado'}${sapInfo.fsmTecnico ? ' · Técnico: ' + sapInfo.fsmTecnico : ''}). Puedes continuar si deseas registrarlo igualmente.`;
+                sapWarningEl.style.display = 'block';
+            } else {
+                sapWarningEl.textContent = '';
+                sapWarningEl.style.display = 'none';
+            }
+        }
         const btnRefreshJc = document.getElementById('btnRefreshContractorOperaLogJc');
         const btnSave = document.getElementById('btnSaveContractorSupLog');
         const btnCloseOms = document.getElementById('btnCloseOmsContractor');
@@ -2052,6 +2213,19 @@
                 const payload = buildAndValidateModalPayload({ forCloseOms: false });
                 if (!payload) return;
 
+                const sapInfo = getSapFsmAssignmentInfo(payload.ticket);
+                if (sapInfo.isAssigned) {
+                    const confirmFn = typeof confirm === 'function'
+                        ? confirm
+                        : (typeof window !== 'undefined' && typeof window.confirm === 'function' ? window.confirm : null);
+                    if (confirmFn) {
+                        const confirmed = confirmFn(
+                            `⚠️ El ticket #${payload.ticket} ya figura asignado en SAP/FSM (${sapInfo.omsEstado || 'Asignado'}, Técnico: ${sapInfo.fsmTecnico || 'No especificado'}). ¿Deseas continuar de todos modos?`
+                        );
+                        if (!confirmed) return;
+                    }
+                }
+
                 const ticketVal = payload.ticket;
 
                 if (btnSave) {
@@ -2068,7 +2242,11 @@
 
                 // Cerrar inmediatamente tras el guardado optimista (igual que Supervisión PLUZ)
                 if (typeof window !== 'undefined' && typeof window.showAppNotification === 'function') {
-                    window.showAppNotification(`Supervisión guardada para ticket #${ticketVal} (sincronizando con Sheets...)`, 'success');
+                    if (isClosureState(payload.estado)) {
+                        window.showAppNotification(`⚠️ Ticket #${ticketVal} guardado como ${payload.estado}, pero aún falta enviarlo con "Cerrar OMS".`, 'warning');
+                    } else {
+                        window.showAppNotification(`Supervisión guardada para ticket #${ticketVal} (sincronizando con Sheets...)`, 'success');
+                    }
                 }
                 closeContractorSupModal();
                 if (btnSave) {
@@ -2187,6 +2365,7 @@
         normalizeTechNameTokens,
         matchTechnicianNames,
         resolveCanonicalOperaLogName,
+        getSapFsmAssignmentInfo,
         evaluateFsmTechnicianDiscrepancy,
         loadContractorLogsLive,
         saveContractorLog,
@@ -2195,6 +2374,7 @@
         saveContractorBatchLog,
         saveContractorRouteOrder,
         isClosureState,
+        isClosedPendingOms,
         isTicketClosedForContractor,
         parseComparableDateTime,
         validateContractorClosureFields,

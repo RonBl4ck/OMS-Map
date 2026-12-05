@@ -298,7 +298,7 @@ test('buildBatchEntriesFromSelection enriquece metadatos OMS y resuelve telefono
     assert.equal(entriesMaria[0].tecnicoInfo, 'RECLAMOS · TEKO');
 });
 
-test('refreshContractorLegendCounts cuenta correctamente sinTomar, pendiente, encurso, alerta y cerrado solo en visibles', () => {
+test('refreshContractorLegendCounts cuenta correctamente sinTomar, pendiente, encurso, impedido, derivado y cerrado solo en visibles', () => {
     const statusByTicket = {
         'TK-1': '',
         'TK-2': 'PENDIENTE',
@@ -313,7 +313,8 @@ test('refreshContractorLegendCounts cuenta correctamente sinTomar, pendiente, en
         const s = String(estado || '').toUpperCase();
         if (s === 'PENDIENTE') return 'pendiente';
         if (s === 'EN CAMINO' || s === 'EN EJECUCION') return 'encurso';
-        if (s === 'IMPEDIDO' || s === 'DERIVADO') return 'alerta';
+        if (s === 'IMPEDIDO') return 'impedido';
+        if (s === 'DERIVADO') return 'derivado';
         if (s === 'EJECUTADO' || s === 'C. CAMPO') return 'cerrado';
         return '';
     };
@@ -348,7 +349,8 @@ test('refreshContractorLegendCounts cuenta correctamente sinTomar, pendiente, en
         sinTomar: 1,
         pendiente: 1,
         encurso: 2,
-        alerta: 1,
+        impedido: 1,
+        derivado: 0,
         cerrado: 1
     });
 });

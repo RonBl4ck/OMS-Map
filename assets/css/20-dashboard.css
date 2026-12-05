@@ -2706,7 +2706,7 @@
             letter-spacing: 0.03em;
             text-transform: uppercase;
             background: #e0f2fe;
-            color: #0369a1;
+            color: var(--pluz-blue);
             border: 1px solid #7dd3fc;
             vertical-align: middle;
         }
@@ -2714,4 +2714,638 @@
             background: rgba(14, 165, 233, 0.2);
             color: #7dd3fc;
             border-color: rgba(125, 211, 252, 0.45);
+        }
+        .contractor-sap-warning-banner {
+            margin-bottom: 12px;
+            padding: 10px 12px;
+            border-radius: 8px;
+            font-size: 12.5px;
+            font-weight: 600;
+            line-height: 1.4;
+            background: #fef3c7;
+            color: #92400e;
+            border: 1px solid #f59e0b;
+            border-left: 4px solid var(--pluz-blue);
+        }
+        [data-theme="dark"] .contractor-sap-warning-banner {
+            background: rgba(245, 158, 11, 0.16);
+            color: #fde68a;
+            border-color: rgba(245, 158, 11, 0.45);
+            border-left-color: #38bdf8;
+        }
+        .excel-bulk-badge-fsm {
+            background: rgba(14, 165, 233, 0.16);
+            color: var(--pluz-blue);
+            border-color: rgba(14, 165, 233, 0.35);
+        }
+        [data-theme="dark"] .excel-bulk-badge-fsm {
+            background: rgba(14, 165, 233, 0.22);
+            color: #7dd3fc;
+            border-color: rgba(125, 211, 252, 0.45);
+        }
+
+        /* Estados naturales (Impedido / Derivado) y alerta "Cerrado sin enviar a Cerrar OMS" */
+        .legend-contr-amber {
+            background: #d97706;
+            border-color: #92400e;
+        }
+        .contr-wl-impedido {
+            background: rgba(147, 51, 234, 0.12);
+            color: #7e22ce;
+            border-color: rgba(147, 51, 234, 0.28);
+        }
+        [data-theme="dark"] .contr-wl-impedido {
+            background: rgba(168, 85, 247, 0.2);
+            color: #d8b4fe;
+            border-color: rgba(192, 132, 252, 0.4);
+        }
+        .contr-wl-derivado {
+            background: rgba(217, 119, 6, 0.14);
+            color: #b45309;
+            border-color: rgba(217, 119, 6, 0.32);
+        }
+        [data-theme="dark"] .contr-wl-derivado {
+            background: rgba(245, 158, 11, 0.2);
+            color: #fcd34d;
+            border-color: rgba(251, 191, 36, 0.4);
+        }
+        .contr-pending-oms-alert {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin: 0 0 14px 0;
+            padding: 10px 14px;
+            border-radius: 10px;
+            background: #fffbeb;
+            color: #92400e;
+            border: 1px solid #f59e0b;
+            border-left: 4px solid #d97706;
+            font-size: 13px;
+            font-weight: 600;
+        }
+        [data-theme="dark"] .contr-pending-oms-alert {
+            background: rgba(217, 119, 6, 0.18);
+            color: #fde68a;
+            border-color: rgba(245, 158, 11, 0.45);
+            border-left-color: #f59e0b;
+        }
+        .contr-pending-oms-alert-text {
+            line-height: 1.4;
+        }
+        .contr-pending-oms-alert-btn {
+            white-space: nowrap;
+        }
+        .contr-pending-oms-badge {
+            display: inline-block;
+            margin-left: 4px;
+            padding: 1px 6px;
+            border-radius: 999px;
+            font-size: 10.5px;
+            font-weight: 700;
+            background: #fef3c7;
+            color: #92400e;
+            border: 1px solid #f59e0b;
+            vertical-align: middle;
+            white-space: nowrap;
+        }
+        [data-theme="dark"] .contr-pending-oms-badge {
+            background: rgba(245, 158, 11, 0.22);
+            color: #fde68a;
+            border-color: rgba(251, 191, 36, 0.45);
+        }
+        .contr-row-pending-oms,
+        .contr-row-pending-oms > td {
+            background-color: rgba(254, 243, 199, 0.55) !important;
+        }
+        [data-theme="dark"] .contr-row-pending-oms,
+        [data-theme="dark"] .contr-row-pending-oms > td {
+            background-color: rgba(217, 119, 6, 0.14) !important;
+        }
+
+        /* =========================================================================
+           Tasks 4 & 5: Canal FSM vs. Fuera de Campo, Cierres del Día e Historial
+           ========================================================================= */
+        #contratistaOverlay .view-header-bar,
+        #contratistaOverlay .kpi-cards-grid,
+        #contratistaOverlay .contr-pending-oms-alert,
+        #contratistaOverlay .contr-closed-outside-section {
+            max-width: min(1560px, 100%);
+            width: 100%;
+            margin-left: auto;
+            margin-right: auto;
+            box-sizing: border-box;
+        }
+        .contratista-filter-command-bar {
+            position: sticky;
+            top: 0;
+            z-index: 25;
+            max-width: min(1560px, 100%);
+            width: 100%;
+            margin: 0 auto var(--space-3);
+            padding: 10px 14px;
+            background: var(--surface-card);
+            border: 1px solid var(--border-default);
+            border-radius: var(--radius-md);
+            box-shadow: var(--shadow-sm);
+            box-sizing: border-box;
+        }
+        .contratista-filter-command-bar .contratista-filter-bar {
+            margin-bottom: 0;
+            padding-bottom: 0;
+            border-bottom: 0;
+        }
+        .contr-clear-filters-btn {
+            margin-left: 8px;
+            transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1), background-color 150ms ease, border-color 150ms ease;
+        }
+        .contr-clear-filters-btn:active {
+            transform: scale(0.97);
+        }
+        .contratista-workload-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 0;
+        }
+        .contratista-workload-top-left {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+        .contratista-workload-grid {
+            margin-top: 10px;
+            transition: opacity 180ms cubic-bezier(0.23, 1, 0.32, 1), transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
+        }
+        .contratista-workload-grid.is-collapsed {
+            display: none;
+        }
+        #btnToggleContratistaWorkload {
+            transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1), background-color 150ms ease, border-color 150ms ease;
+        }
+        #btnToggleContratistaWorkload:active {
+            transform: scale(0.97);
+        }
+        .contr-workload-chevron {
+            display: inline-block;
+            transition: transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
+        }
+        #btnToggleContratistaWorkload[aria-expanded="true"] .contr-workload-chevron {
+            transform: rotate(90deg);
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .contratista-workload-grid,
+            .contr-workload-chevron,
+            #btnToggleContratistaWorkload,
+            .contr-clear-filters-btn {
+                transition: none;
+            }
+        }
+        .contratista-workload-top .contratista-workload-header {
+            margin-bottom: 0;
+        }
+        .contr-channel-filter-bar {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+        .contr-channel-pill {
+            padding: 4px 10px;
+            border-radius: 999px;
+            border: 1px solid var(--border-default, #cbd5e1);
+            background: var(--surface-card, #ffffff);
+            color: var(--ink-secondary, #475569);
+            font-size: 11.5px;
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+            cursor: pointer;
+            transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1), background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+        }
+        .contr-channel-pill:active {
+            transform: scale(0.97);
+        }
+        .contr-channel-pill:hover {
+            border-color: var(--pluz-blue);
+            color: var(--ink-primary, #0f172a);
+        }
+        .contr-channel-pill.is-active {
+            background: var(--pluz-dark, #111c38);
+            border-color: var(--pluz-dark, #111c38);
+            color: #ffffff;
+        }
+        [data-theme="dark"] .contr-channel-pill {
+            background: rgba(30, 41, 59, 0.85);
+            border-color: rgba(148, 163, 184, 0.3);
+            color: #cbd5e1;
+        }
+        [data-theme="dark"] .contr-channel-pill.is-active {
+            background: var(--pluz-blue);
+            border-color: var(--pluz-blue);
+            color: #ffffff;
+        }
+
+        .contr-channel-badge {
+            display: inline-flex;
+            align-items: center;
+            margin-left: 5px;
+            padding: 1px 6px;
+            border-radius: 999px;
+            font-size: 10px;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+            vertical-align: middle;
+            white-space: nowrap;
+        }
+        .contr-channel-badge--fsm {
+            background: var(--pluz-blue-subtle, rgba(60, 90, 159, 0.12));
+            color: var(--pluz-blue);
+            border: 1px solid rgba(60, 90, 159, 0.32);
+        }
+        .contr-channel-badge--outside {
+            background: rgba(217, 119, 6, 0.12);
+            color: var(--plazo-warning);
+            border: 1px solid rgba(217, 119, 6, 0.32);
+        }
+        [data-theme="dark"] .contr-channel-badge--fsm {
+            background: rgba(60, 90, 159, 0.28);
+            color: #bfdbfe;
+            border-color: rgba(147, 197, 253, 0.4);
+        }
+        [data-theme="dark"] .contr-channel-badge--outside {
+            background: rgba(217, 119, 6, 0.22);
+            color: #fcd34d;
+            border-color: rgba(251, 191, 36, 0.4);
+        }
+
+        .contr-wl-pending-oms {
+            background: #fef3c7;
+            color: #92400e;
+            border-color: var(--plazo-warning);
+            font-variant-numeric: tabular-nums;
+        }
+        [data-theme="dark"] .contr-wl-pending-oms {
+            background: rgba(217, 119, 6, 0.22);
+            color: #fde68a;
+            border-color: rgba(251, 191, 36, 0.45);
+        }
+        .contr-wl-cerrado-oms-hoy {
+            background: rgba(108, 171, 94, 0.14);
+            color: #166534;
+            border-color: rgba(108, 171, 94, 0.35);
+            font-variant-numeric: tabular-nums;
+        }
+        [data-theme="dark"] .contr-wl-cerrado-oms-hoy {
+            background: rgba(108, 171, 94, 0.22);
+            color: #bbf7d0;
+            border-color: rgba(134, 239, 172, 0.4);
+        }
+        .contr-wl-cerrado-fsm-hoy {
+            background: var(--pluz-blue-subtle, rgba(60, 90, 159, 0.12));
+            color: var(--pluz-blue);
+            border-color: rgba(60, 90, 159, 0.35);
+            font-variant-numeric: tabular-nums;
+        }
+        [data-theme="dark"] .contr-wl-cerrado-fsm-hoy {
+            background: rgba(60, 90, 159, 0.26);
+            color: #bfdbfe;
+            border-color: rgba(147, 197, 253, 0.4);
+        }
+
+        /* Compact channel toggle inside Workload chart card */
+        .contr-chart-header-right {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .contr-chart-channel-toggle {
+            display: inline-flex;
+            border: 1px solid var(--border-default, #cbd5e1);
+            border-radius: 7px;
+            overflow: hidden;
+        }
+        .contr-chart-ch-btn {
+            padding: 3px 9px;
+            border: none;
+            background: transparent;
+            color: var(--ink-secondary, #475569);
+            font-size: 11px;
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+            cursor: pointer;
+            transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1), background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+        }
+        .contr-chart-ch-btn:active {
+            transform: scale(0.97);
+        }
+        .contr-chart-ch-btn.is-active {
+            background: var(--pluz-blue);
+            color: #ffffff;
+        }
+        [data-theme="dark"] .contr-chart-channel-toggle {
+            border-color: rgba(148, 163, 184, 0.3);
+        }
+        [data-theme="dark"] .contr-chart-ch-btn {
+            color: #cbd5e1;
+        }
+        [data-theme="dark"] .contr-chart-ch-btn.is-active {
+            background: var(--pluz-blue);
+            color: #ffffff;
+        }
+
+        /* Third row: Cierres del Día FSM vs. Fuera de Campo */
+        .contr-charts-row--closures {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 14px;
+            margin-top: 14px;
+        }
+        .contr-closure-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+        .contr-closure-title-row {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .contr-closure-total-badge {
+            display: inline-flex;
+            align-items: center;
+            width: fit-content;
+            align-self: center;
+            padding: 2px 9px;
+            border-radius: 999px;
+            font-size: 11.5px;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+            background: var(--pluz-blue-subtle, rgba(60, 90, 159, 0.12));
+            color: var(--pluz-blue);
+        }
+        [data-theme="dark"] .contr-closure-total-badge {
+            background: rgba(60, 90, 159, 0.28);
+            color: #bfdbfe;
+        }
+        .contr-closure-controls {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .contr-closure-date-label {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--ink-secondary, #475569);
+        }
+        .contr-closure-date-select {
+            padding: 4px 10px;
+            border-radius: 6px;
+            border: 1px solid var(--border-default, #cbd5e1);
+            background: var(--surface-card, #ffffff);
+            color: var(--ink-primary, #0f172a);
+            font-size: 12px;
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+            cursor: pointer;
+            transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1), background-color 160ms ease, border-color 160ms ease;
+        }
+        .contr-closure-date-select:active {
+            transform: scale(0.97);
+        }
+        [data-theme="dark"] .contr-closure-date-label {
+            color: #cbd5e1;
+        }
+        [data-theme="dark"] .contr-closure-date-select {
+            background: #1e293b;
+            border-color: rgba(148, 163, 184, 0.35);
+            color: #f8fafc;
+        }
+        .contr-closure-body {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .contr-closure-prop-bar {
+            display: flex;
+            width: 100%;
+            height: 8px;
+            gap: 2px;
+            border-radius: 6px;
+            overflow: hidden;
+            background: var(--surface-subtle, #f1f5f9);
+        }
+        .contr-closure-prop-seg {
+            height: 100%;
+            border-radius: 3px;
+            transition: width 220ms cubic-bezier(0.23, 1, 0.32, 1);
+        }
+        .contr-closure-prop-seg--fsm {
+            background: var(--pluz-blue);
+        }
+        .contr-closure-prop-seg--outside {
+            background: var(--pluz-green);
+        }
+        .contr-closure-prop-seg--solo {
+            background: #94a3b8;
+        }
+        .contr-kpi-dot {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 999px;
+            flex-shrink: 0;
+        }
+        .contr-kpi-dot--fsm {
+            background: var(--pluz-blue);
+        }
+        .contr-kpi-dot--outside {
+            background: var(--pluz-green);
+        }
+        .contr-kpi-dot--solo {
+            background: #94a3b8;
+        }
+        .contr-kpi-dot--queue {
+            background: var(--pluz-yellow);
+        }
+        .contr-kpi-dot--pending {
+            background: var(--plazo-overdue);
+        }
+        .contr-closure-kpis {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+        .contr-closure-kpi {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 10px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-variant-numeric: tabular-nums;
+            border: 1px solid var(--border-default, #e2e8f0);
+            background: var(--surface-subtle, #f8fafc);
+            color: var(--ink-primary, #1e293b);
+        }
+        .contr-closure-kpi--fsm {
+            background: rgba(60, 90, 159, 0.08);
+            border-color: rgba(60, 90, 159, 0.28);
+        }
+        .contr-closure-kpi--outside {
+            background: rgba(108, 171, 94, 0.1);
+            border-color: rgba(108, 171, 94, 0.32);
+        }
+        .contr-closure-kpi--queue {
+            background: rgba(251, 193, 64, 0.16);
+            border-color: rgba(217, 119, 6, 0.32);
+        }
+        .contr-closure-kpi--pending {
+            background: rgba(230, 57, 70, 0.08);
+            border-color: rgba(230, 57, 70, 0.3);
+        }
+        [data-theme="dark"] .contr-closure-kpi {
+            background: rgba(30, 41, 59, 0.75);
+            border-color: rgba(148, 163, 184, 0.28);
+            color: #e2e8f0;
+        }
+        [data-theme="dark"] .contr-closure-kpi--fsm {
+            background: rgba(60, 90, 159, 0.22);
+            border-color: rgba(147, 197, 253, 0.35);
+        }
+        [data-theme="dark"] .contr-closure-kpi--outside {
+            background: rgba(108, 171, 94, 0.2);
+            border-color: rgba(134, 239, 172, 0.38);
+        }
+        [data-theme="dark"] .contr-closure-kpi--queue {
+            background: rgba(251, 193, 64, 0.18);
+            border-color: rgba(251, 193, 64, 0.4);
+        }
+        [data-theme="dark"] .contr-closure-kpi--pending {
+            background: rgba(230, 57, 70, 0.2);
+            border-color: rgba(248, 113, 113, 0.45);
+        }
+        .contr-closure-hourly-wrap {
+            width: 100%;
+            overflow-x: auto;
+        }
+        .contr-closure-hourly-svg {
+            width: 100%;
+            max-width: none;
+            height: 170px;
+            display: block;
+        }
+
+        /* Collapsible History Section: Fuera de Campo */
+        .contr-closed-outside-section {
+            margin-top: 16px;
+        }
+        .contr-closed-outside-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 10px;
+            padding: 12px 16px;
+        }
+        .contr-closed-outside-toggle {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            border: none;
+            background: transparent;
+            color: var(--ink-primary, #0f172a);
+            font-size: 14px;
+            font-weight: 700;
+            cursor: pointer;
+            padding: 2px 4px;
+            border-radius: 6px;
+            text-align: left;
+            transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1), background-color 160ms ease, border-color 160ms ease;
+        }
+        .contr-closed-outside-toggle:active {
+            transform: scale(0.97);
+        }
+        [data-theme="dark"] .contr-closed-outside-toggle {
+            color: #f1f5f9;
+        }
+        .contr-closed-outside-chevron {
+            display: inline-block;
+            width: 14px;
+            font-size: 13px;
+            color: var(--ink-secondary, #64748b);
+        }
+        .contr-closed-outside-date-badge {
+            font-size: 12px;
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+            color: var(--ink-secondary, #475569);
+            padding: 3px 9px;
+            border-radius: 999px;
+            background: var(--surface-subtle, #f1f5f9);
+        }
+        [data-theme="dark"] .contr-closed-outside-date-badge {
+            background: rgba(51, 65, 85, 0.7);
+            color: #cbd5e1;
+        }
+        .contr-closed-outside-body {
+            border-top: 1px solid var(--border-default, #e2e8f0);
+        }
+        [data-theme="dark"] .contr-closed-outside-body {
+            border-top-color: rgba(148, 163, 184, 0.22);
+        }
+        .contr-oms-status-badge {
+            display: inline-flex;
+            align-items: center;
+            padding: 2px 8px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+        .contr-oms-status-badge--confirmed {
+            background: rgba(108, 171, 94, 0.14);
+            color: #166534;
+            border: 1px solid rgba(108, 171, 94, 0.35);
+        }
+        .contr-oms-status-badge--queue {
+            background: #fef3c7;
+            color: #92400e;
+            border: 1px solid var(--plazo-warning);
+        }
+        [data-theme="dark"] .contr-oms-status-badge--confirmed {
+            background: rgba(108, 171, 94, 0.22);
+            color: #bbf7d0;
+            border-color: rgba(134, 239, 172, 0.4);
+        }
+        [data-theme="dark"] .contr-oms-status-badge--queue {
+            background: rgba(217, 119, 6, 0.22);
+            color: #fde68a;
+            border-color: rgba(251, 191, 36, 0.45);
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .contr-channel-pill,
+            .contr-chart-ch-btn,
+            .contr-closed-outside-toggle,
+            .contr-closure-date-select,
+            .contr-closure-prop-seg {
+                transition: opacity 120ms ease;
+            }
+            .contr-channel-pill:active,
+            .contr-chart-ch-btn:active,
+            .contr-closed-outside-toggle:active,
+            .contr-closure-date-select:active {
+                transform: none;
+            }
         }

@@ -272,7 +272,8 @@ test('5. computeContractorTechWorkload groups by technician, counts statuses, an
     assert.equal(workload[0].total, 3);
     assert.equal(workload[0].pendiente, 0);
     assert.equal(workload[0].enCurso, 1);
-    assert.equal(workload[0].alerta, 1);
+    assert.equal(workload[0].impedido, 1);
+    assert.equal(workload[0].derivado, 0);
     assert.equal(workload[0].cerrado, 1);
     assert.equal(workload[0].telefono, '988777666');
 
@@ -280,14 +281,15 @@ test('5. computeContractorTechWorkload groups by technician, counts statuses, an
     assert.equal(workload[1].total, 3);
     assert.equal(workload[1].pendiente, 1);
     assert.equal(workload[1].enCurso, 1);
-    assert.equal(workload[1].alerta, 0);
+    assert.equal(workload[1].impedido, 0);
+    assert.equal(workload[1].derivado, 0);
     assert.equal(workload[1].cerrado, 1);
     assert.equal(workload[1].telefono, '999111222');
     assert.equal(workload[1].info, 'Móvil 01');
 
     assert.equal(workload[2].key, 'LUIS RAMOS');
     assert.equal(workload[2].total, 1);
-    assert.equal(workload[2].alerta, 1);
+    assert.equal(workload[2].derivado, 1);
 
     // Aunque __SIN_TECNICO__ tiene 4 tickets (más que todos), debe ir al final
     assert.equal(workload[3].key, '__SIN_TECNICO__');
@@ -809,9 +811,9 @@ function setupMockContratistaDom({ role = 'contractor', assignedContractor = 'AL
     return { elements, calls, svc, restore };
 }
 
-test('13. Category cross-filtering (CAT_EN_CURSO, CAT_ALERTA, CAT_CERRADO) and syncEstadoSelectOptions grouped options', () => {
+test('13. Category cross-filtering (CAT_EN_CURSO, IMPEDIDO, DERIVADO, CAT_CERRADO) and syncEstadoSelectOptions grouped options', () => {
     assert.equal(viewMod.CAT_EN_CURSO, '__CAT_EN_CURSO__');
-    assert.equal(viewMod.CAT_ALERTA, '__CAT_ALERTA__');
+    assert.equal(viewMod.CAT_PENDIENTE_OMS, '__CAT_PENDIENTE_OMS__');
     assert.equal(viewMod.CAT_CERRADO, '__CAT_CERRADO__');
 
     const recordsMap = buildSampleRecordsMap();
@@ -861,20 +863,20 @@ test('13. Category cross-filtering (CAT_EN_CURSO, CAT_ALERTA, CAT_CERRADO) and s
     });
     assert.deepEqual(enCursoByChartKey.map(r => r.ticket), ['TK-1006', 'TK-1003', 'TK-1001']);
 
-    // CAT_ALERTA y 'ALERTA' coinciden con IMPEDIDO, DERIVADO
-    const alertaByCat = viewMod.getVisibleContractorEntries({
+    // IMPEDIDO y DERIVADO se filtran naturalmente por separado (sin categoría Alerta)
+    const impedidoOnly = viewMod.getVisibleContractorEntries({
         recordsMap,
         role: 'admin',
-        estadoFilter: viewMod.CAT_ALERTA
+        estadoFilter: 'IMPEDIDO'
     });
-    assert.deepEqual(alertaByCat.map(r => r.ticket), ['TK-1007', 'TK-1005']);
+    assert.deepEqual(impedidoOnly.map(r => r.ticket), ['TK-1005']);
 
-    const alertaByKey = viewMod.getVisibleContractorEntries({
+    const derivadoOnly = viewMod.getVisibleContractorEntries({
         recordsMap,
         role: 'admin',
-        estadoFilter: 'ALERTA'
+        estadoFilter: 'DERIVADO'
     });
-    assert.deepEqual(alertaByKey.map(r => r.ticket), ['TK-1007', 'TK-1005']);
+    assert.deepEqual(derivadoOnly.map(r => r.ticket), ['TK-1007']);
 
     // CAT_CERRADO y 'CERRADO' coinciden con EJECUTADO, C. CAMPO, C.CAMPO
     const cerradoByCat = viewMod.getVisibleContractorEntries({
@@ -902,8 +904,10 @@ test('13. Category cross-filtering (CAT_EN_CURSO, CAT_ALERTA, CAT_CERRADO) and s
     sel.value = '__CAT_EN_CURSO__';
     viewMod.syncEstadoSelectOptions(sel, ['EN SITIO', 'IMPEDIDO', 'C. CAMPO']);
     assert.equal(sel.value, '__CAT_EN_CURSO__');
-    assert.ok(sel.innerHTML.includes('<option value="__CAT_ALERTA__">⚠️ Alerta (Impedido / Derivado)</option>'));
-    assert.ok(sel.innerHTML.includes('<option value="__CAT_CERRADO__">✅ Cerrado (C. Campo / Ejecutado)</option>'));
+    assert.ok(!sel.innerHTML.includes('__CAT_ALERTA__'));
+    assert.ok(!sel.innerHTML.includes('__CAT_CERRADO__'));
+    assert.ok(sel.innerHTML.includes('<option value="IMPEDIDO">IMPEDIDO</option>'));
+    assert.ok(sel.innerHTML.includes('<option value="C. CAMPO">C. CAMPO</option>'));
 });
 
 test('14. handleChartFilterSelect maps chart categories to selectContratistaEstado and syncs activeFilters.estado back to chart keys', () => {
@@ -936,13 +940,13 @@ test('14. handleChartFilterSelect maps chart categories to selectContratistaEsta
         assert.equal(env.elements.selectContratistaEstado.value, '');
         assert.equal(lastChartArgs.activeFilters.estado, '');
 
-        // Toggle ALERTA y luego CERRADO
-        viewMod.handleChartFilterSelect({ type: 'estado', value: 'ALERTA' });
-        assert.equal(env.elements.selectContratistaEstado.value, viewMod.CAT_ALERTA);
-        assert.equal(lastChartArgs.activeFilters.estado, 'ALERTA');
+        // Toggle IMPEDIDO y luego CERRADO
+        viewMod.handleChartFilterSelect({ type: 'estado', value: 'IMPEDIDO' });
+        assert.equal(env.elements.selectContratistaEstado.value, 'IMPEDIDO');
+        assert.equal(lastChartArgs.activeFilters.estado, 'IMPEDIDO');
 
         viewMod.handleChartFilterSelect({ type: 'estado', value: 'CERRADO' });
-        assert.equal(env.elements.selectContratistaEstado.value, viewMod.CAT_CERRADO);
+        assert.ok(['EJECUTADO', 'C. CAMPO', 'C.CAMPO'].includes(env.elements.selectContratistaEstado.value));
         assert.equal(lastChartArgs.activeFilters.estado, 'CERRADO');
 
         // SIN_TOMAR limpia el filtro de estado

@@ -962,6 +962,42 @@
         return lookup;
     }
 
+    function getSapFsmInfoSafe(displayTicket, omsRec) {
+        const svc = getContractorService();
+        if (svc && typeof svc.getSapFsmAssignmentInfo === 'function') {
+            return svc.getSapFsmAssignmentInfo(displayTicket, omsRec);
+        }
+        if (!omsRec || typeof omsRec !== 'object') {
+            return { isAssigned: false, omsEstado: '', fsmTecnico: '', summary: '' };
+        }
+        const rawFsmTec = cleanVal(
+            omsRec.tecnico_fsm ||
+            omsRec.tecnicoFsm ||
+            omsRec.Tecnico ||
+            omsRec['Técnico'] ||
+            omsRec.TECNICO ||
+            omsRec.tecnico
+        );
+        const fsmTecnico = /^sin\s*asignar$/i.test(rawFsmTec) ? '' : rawFsmTec;
+        const omsEstado = cleanVal(omsRec.estado || omsRec.Estados || omsRec.Estado || omsRec.WO_STATUS_NAME);
+        const normEstado = omsEstado
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase();
+        const statusClass = getOmsStatusClassSafe(omsEstado);
+        const isPorFuera = normEstado.includes('por fuera') || normEstado.includes('asignado_fuera');
+        const isAssigned = !isPorFuera && (
+            statusClass === 'asignado' ||
+            statusClass === 'ejecucion' ||
+            normEstado.includes('escalado asignado') ||
+            Boolean(fsmTecnico)
+        );
+        const summary = isAssigned
+            ? `${omsEstado || 'Asignado'}${fsmTecnico ? ` · Técnico: ${fsmTecnico}` : ''}`
+            : '';
+        return { isAssigned, omsEstado, fsmTecnico, summary };
+    }
+
     function detectAlreadyAssignedConflicts(ticketKeys, targetTecnico, contractorRecordsMapRef, omsRecordsRef) {
         let keysList = [];
         if (Array.isArray(ticketKeys)) {
@@ -1028,10 +1064,10 @@
 
             if (!addedSystemConflict && omsByKey.has(normKey)) {
                 const omsRec = omsByKey.get(normKey);
-                const omsEstado = cleanVal(omsRec && (omsRec.estado || omsRec.Estados || omsRec.Estado || omsRec.WO_STATUS_NAME));
-                const statusClass = getOmsStatusClassSafe(omsEstado);
-                if (statusClass === 'asignado' || statusClass === 'ejecucion') {
-                    const fsmTecnico = cleanVal(omsRec && (omsRec.tecnico_fsm || omsRec.tecnicoFsm));
+                const sapInfo = getSapFsmInfoSafe(displayTicket, omsRec);
+                if (sapInfo && sapInfo.isAssigned) {
+                    const fsmTecnico = cleanVal(sapInfo.fsmTecnico);
+                    const omsEstado = cleanVal(sapInfo.omsEstado);
                     const matchesFsm = Boolean(targetNorm && fsmTecnico && isSameTech(fsmTecnico, targetTecnico));
                     if (!matchesFsm) {
                         conflicts.push({
@@ -1278,7 +1314,8 @@
             sinTomar: 0,
             pendiente: 0,
             encurso: 0,
-            alerta: 0,
+            impedido: 0,
+            derivado: 0,
             cerrado: 0
         };
 
@@ -1301,7 +1338,7 @@
                     ? svc.getContractorMapStatusCategory(estado)
                     : '';
 
-                if (category === 'pendiente' || category === 'encurso' || category === 'alerta' || category === 'cerrado') {
+                if (category === 'pendiente' || category === 'encurso' || category === 'impedido' || category === 'derivado' || category === 'cerrado') {
                     counts[category]++;
                 } else {
                     counts.sinTomar++;
@@ -1314,7 +1351,8 @@
                 ['contrLegendSinTomar', counts.sinTomar],
                 ['contrLegendPendiente', counts.pendiente],
                 ['contrLegendEnCurso', counts.encurso],
-                ['contrLegendAlerta', counts.alerta],
+                ['contrLegendImpedido', counts.impedido],
+                ['contrLegendDerivado', counts.derivado],
                 ['contrLegendCerrado', counts.cerrado]
             ];
             mapIds.forEach(([id, value]) => {

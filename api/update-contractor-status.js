@@ -6,6 +6,8 @@ const path = require('path');
 const { verifyAuthToken } = require('./_lib/auth-token');
 
 const DEFAULT_WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbyUkkCUBRkPU6q0mM36l43LPWc5vUiKVlB2uz0d8p942T37B7YEz75w2YIl8K_O9X__/exec";
+const DEFAULT_CERRAR_OMS_SPREADSHEET_ID = "1hR3RHiGCnW9sstyz0VFRK41Nez2BIvqxxWwTyYQJjtU";
+const DEFAULT_CLOSED_CONTRACTOR_SPREADSHEET_ID = "1aGzQcrE_bRONsWSygQPK_J2wfjoZRz0uZkVIdkupqy0";
 
 function sendJson(res, statusCode, obj) {
     const payload = JSON.stringify(obj);
@@ -163,14 +165,26 @@ function validateClosureAndDates(entry, options) {
             };
         }
     }
-    if (entry.horaRestauracion && entry.horaInicio) {
+    if (entry.horaRestauracion) {
         const tsRest = parseComparableTimestamp(entry.horaRestauracion);
-        const tsInicio = parseComparableTimestamp(entry.horaInicio);
-        if (!Number.isNaN(tsRest) && !Number.isNaN(tsInicio) && tsRest < tsInicio) {
-            return {
-                valid: false,
-                message: 'La hora de restauración no puede ser menor a la hora de inicio del ticket.'
-            };
+        if (!Number.isNaN(tsRest)) {
+            if (entry.horaInicio) {
+                const tsInicio = parseComparableTimestamp(entry.horaInicio);
+                if (!Number.isNaN(tsInicio) && tsRest < tsInicio) {
+                    return {
+                        valid: false,
+                        message: 'La hora de restauración no puede ser menor a la hora de inicio del ticket.'
+                    };
+                }
+            }
+            const peruNowUtcEquiv = (Number.isFinite(opts.nowMs) ? opts.nowMs : Date.now()) - 5 * 60 * 60 * 1000;
+            const maxAllowed = peruNowUtcEquiv + 2 * 60 * 60 * 1000;
+            if (tsRest > maxAllowed) {
+                return {
+                    valid: false,
+                    message: 'La hora de restauración no puede ser una fecha futura.'
+                };
+            }
         }
     }
     return { valid: true };
@@ -293,6 +307,137 @@ async function parseGasJsonResponse(gasResp) {
     return null;
 }
 
+function getQueryParam(req, name) {
+    if (req && req.query && req.query[name] !== undefined && req.query[name] !== null) {
+        return String(req.query[name]).trim();
+    }
+    if (req && req.url) {
+        try {
+            const parsed = new URL(req.url, 'http://localhost');
+            const val = parsed.searchParams.get(name);
+            return val !== null ? String(val).trim() : '';
+        } catch (_) {}
+    }
+    return '';
+}
+
+function parseRfc4180Csv(csvText) {
+    if (typeof csvText !== 'string' || !csvText) return [];
+    let text = csvText;
+    if (text.charCodeAt(0) === 0xFEFF) {
+        text = text.slice(1);
+    }
+
+    const rows = [];
+    let currentRow = [];
+    let currentField = '';
+    let inQuotes = false;
+
+    for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (inQuotes) {
+            if (ch === '"') {
+                if (i + 1 < text.length && text[i + 1] === '"') {
+                    currentField += '"';
+                    i++;
+                } else {
+                    inQuotes = false;
+                }
+            } else {
+                currentField += ch;
+            }
+        } else {
+            if (ch === '"') {
+                inQuotes = true;
+            } else if (ch === ',') {
+                currentRow.push(currentField);
+                currentField = '';
+            } else if (ch === '\r') {
+                if (i + 1 < text.length && text[i + 1] === '\n') {
+                    i++;
+                }
+                currentRow.push(currentField);
+                rows.push(currentRow);
+                currentRow = [];
+                currentField = '';
+            } else if (ch === '\n') {
+                currentRow.push(currentField);
+                rows.push(currentRow);
+                currentRow = [];
+                currentField = '';
+            } else {
+                currentField += ch;
+            }
+        }
+    }
+
+    if (currentField.length > 0 || currentRow.length > 0) {
+        currentRow.push(currentField);
+        rows.push(currentRow);
+    }
+
+    if (rows.length < 2) return [];
+
+    const headers = rows[0].map((h) => String(h || '').trim());
+    const records = [];
+    for (let r = 1; r < rows.length; r++) {
+        const cols = rows[r];
+        const hasContent = cols.some((c) => String(c || '').trim() !== '');
+        if (!hasContent) continue;
+
+        const obj = {};
+        for (let c = 0; c < headers.length; c++) {
+            const header = headers[c];
+            if (!header) continue;
+            obj[header] = cols[c] !== undefined ? String(cols[c]).trim() : '';
+        }
+        records.push(obj);
+    }
+    return records;
+}
+
+function getRowCompanyUpper(row) {
+    if (!row || typeof row !== 'object') return '';
+    const direct = row.Empresa || row.empresa || row.EMPRESA || row.Contratista || row.contratista || row.CONTRATISTA;
+    if (direct !== undefined && direct !== null && String(direct).trim() !== '') {
+        return String(direct).trim().toUpperCase();
+    }
+    for (const key of Object.keys(row)) {
+        const lower = key.trim().toLowerCase();
+        if (lower === 'empresa' || lower === 'contratista') {
+            const val = String(row[key] || '').trim().toUpperCase();
+            if (val) return val;
+        }
+    }
+    return '';
+}
+
+function filterRowsForRole(rows, tokenRole, tokenContractorUpper) {
+    if (!Array.isArray(rows)) return [];
+    if (tokenRole !== 'contractor') return rows;
+    return rows.filter((r) => getRowCompanyUpper(r) === tokenContractorUpper);
+}
+
+async function fetchGvizCsvRows(spreadsheetId, sheetName) {
+    const cleanId = String(spreadsheetId || '').trim();
+    if (!cleanId) return [];
+    const url = `https://docs.google.com/spreadsheets/d/${cleanId}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(sheetName)}`;
+    try {
+        const resp = await fetch(url, {
+            method: 'GET',
+            redirect: 'follow'
+        });
+        if (!resp || !resp.ok) return [];
+        const rawText = typeof resp.text === 'function' ? await resp.text() : '';
+        if (!rawText || typeof rawText !== 'string') return [];
+        const trimmed = rawText.replace(/^\uFEFF/, '').trimStart();
+        if (!trimmed || trimmed.startsWith('<')) return [];
+        return parseRfc4180Csv(rawText);
+    } catch (_) {
+        return [];
+    }
+}
+
 function authenticateContractorRequest(req, localCfg) {
     const token = extractToken(req);
     if (!token) {
@@ -349,6 +494,33 @@ module.exports = async (req, res) => {
                 return sendJson(res, 403, {
                     success: false,
                     message: 'No autorizado para consultar estados de supervisión de contratistas.'
+                });
+            }
+
+            const scope = getQueryParam(req, 'scope').toLowerCase();
+            if (scope === 'closures') {
+                const cerrarOmsSpreadsheetId =
+                    process.env.CERRAR_OMS_SPREADSHEET_ID ||
+                    (localCfg && localCfg.cerrar_oms_spreadsheet_id) ||
+                    DEFAULT_CERRAR_OMS_SPREADSHEET_ID;
+                const closedContractorSpreadsheetId =
+                    process.env.CLOSED_CONTRACTOR_SPREADSHEET_ID ||
+                    (localCfg && localCfg.closed_contractor_spreadsheet_id) ||
+                    DEFAULT_CLOSED_CONTRACTOR_SPREADSHEET_ID;
+
+                const [rawCierreOmsRows, rawContractorClosedRows] = await Promise.all([
+                    fetchGvizCsvRows(cerrarOmsSpreadsheetId, 'CIERRE_OMS'),
+                    fetchGvizCsvRows(closedContractorSpreadsheetId, 'SEGUIMIENTO_CONTRATISTA_CERRADOS')
+                ]);
+
+                const cierreOmsRows = filterRowsForRole(rawCierreOmsRows, tokenRole, tokenContractorUpper);
+                const contractorClosedRows = filterRowsForRole(rawContractorClosedRows, tokenRole, tokenContractorUpper);
+
+                return sendJson(res, 200, {
+                    success: true,
+                    scope: 'closures',
+                    cierreOmsRows,
+                    contractorClosedRows
                 });
             }
 

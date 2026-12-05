@@ -350,12 +350,71 @@
         return null;
     }
 
+    function getSapFsmInfoSafe(ticket, omsRec) {
+        const svc = getContractorService();
+        if (svc && typeof svc.getSapFsmAssignmentInfo === 'function') {
+            return svc.getSapFsmAssignmentInfo(ticket, omsRec);
+        }
+        if (!omsRec || typeof omsRec !== 'object') {
+            return { isAssigned: false, omsEstado: '', fsmTecnico: '', summary: '' };
+        }
+        const rawFsmTec = cleanVal(
+            omsRec.tecnico_fsm ||
+            omsRec.tecnicoFsm ||
+            omsRec.Tecnico ||
+            omsRec['Técnico'] ||
+            omsRec.TECNICO ||
+            omsRec.tecnico
+        );
+        const fsmTecnico = /^sin\s*asignar$/i.test(rawFsmTec) ? '' : rawFsmTec;
+        const omsEstado = cleanVal(omsRec.estado || omsRec.Estados || omsRec.Estado || omsRec.WO_STATUS_NAME);
+        const normEstado = omsEstado
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase();
+        const isPorFuera = normEstado.includes('por fuera') || normEstado.includes('asignado_fuera');
+        const isAssigned = !isPorFuera && (
+            normEstado.includes('asignad') ||
+            normEstado.includes('ejecuc') ||
+            normEstado.includes('escalado asignado') ||
+            Boolean(fsmTecnico)
+        );
+        const summary = isAssigned
+            ? `${omsEstado || 'Asignado'}${fsmTecnico ? ` · Técnico: ${fsmTecnico}` : ''}`
+            : '';
+        return { isAssigned, omsEstado, fsmTecnico, summary };
+    }
+
+    function buildOmsRecordsIndex(omsRecordsRef) {
+        if (omsRecordsRef !== undefined) {
+            return buildRecordIndex(omsRecordsRef);
+        }
+        const index = buildRecordIndex(getTdOmsRecords());
+        const locIndex = buildRecordIndex(getMapLocations());
+        locIndex.forEach((rec, key) => {
+            if (!index.has(key)) {
+                index.set(key, rec);
+            }
+        });
+        return index;
+    }
+
     /**
-     * Detecta tickets que ya tienen un técnico asignado distinto al nuevo JC (o cuando el nuevo JC está vacío).
+     * Detecta tickets que ya tienen un técnico asignado distinto al nuevo JC (o cuando el nuevo JC está vacío),
+     * tanto en SEGUIMIENTO_CONTRATISTA (source: 'sistema') como en SAP/FSM (source: 'fsm').
      */
-    function detectExcelAssignedConflicts(items, contractorRecordsMapRef) {
+    function detectExcelAssignedConflicts(items, contractorRecordsMapRef, omsRecordsRef) {
         if (!Array.isArray(items) || items.length === 0) return [];
         const conflicts = [];
+        const svc = getContractorService();
+        const omsByKey = buildOmsRecordsIndex(omsRecordsRef);
+
+        const isSameTech = (nameA, nameB) => {
+            if (svc && typeof svc.matchTechnicianNames === 'function') {
+                return Boolean(svc.matchTechnicianNames(nameA, nameB));
+            }
+            return normalizeNameForMatch(nameA) === normalizeNameForMatch(nameB);
+        };
 
         for (let i = 0; i < items.length; i++) {
             const item = items[i];
@@ -367,19 +426,49 @@
             const existing = lookupContractorRecord(ticket, key, contractorRecordsMapRef);
             const latest = (existing && existing.latest) ? existing.latest : existing;
             const currentTecnico = cleanVal(latest && latest.tecnico).toUpperCase();
-            if (!currentTecnico) continue;
-
             const currentEstado = cleanVal(latest && latest.estado).toUpperCase();
             const newTecnico = cleanVal(item.resolvedJc || item.jc || item.jcInput).toUpperCase();
 
-            if (!newTecnico || normalizeNameForMatch(currentTecnico) !== normalizeNameForMatch(newTecnico)) {
-                conflicts.push({
-                    ticket,
-                    key,
-                    currentTecnico,
-                    currentEstado,
-                    newTecnico
-                });
+            let addedSystemConflict = false;
+            if (currentTecnico) {
+                if (!newTecnico || !isSameTech(currentTecnico, newTecnico)) {
+                    const sysConflict = {
+                        ticket,
+                        key,
+                        currentTecnico,
+                        currentEstado,
+                        newTecnico
+                    };
+                    Object.defineProperty(sysConflict, 'source', {
+                        value: 'sistema',
+                        enumerable: false,
+                        configurable: true,
+                        writable: true
+                    });
+                    conflicts.push(sysConflict);
+                    addedSystemConflict = true;
+                }
+            }
+
+            if (!addedSystemConflict && omsByKey.has(key)) {
+                const omsRec = omsByKey.get(key);
+                const sapInfo = getSapFsmInfoSafe(ticket, omsRec);
+                if (sapInfo && sapInfo.isAssigned) {
+                    const fsmTecnico = cleanVal(sapInfo.fsmTecnico);
+                    const omsEstado = cleanVal(sapInfo.omsEstado);
+                    const matchesFsm = Boolean(newTecnico && fsmTecnico && isSameTech(fsmTecnico, newTecnico));
+                    if (!matchesFsm) {
+                        conflicts.push({
+                            ticket,
+                            key,
+                            currentTecnico: fsmTecnico || 'Asignado en FSM (SAP)',
+                            currentEstado: omsEstado || 'ASIGNADO',
+                            fsmEstado: omsEstado || 'ASIGNADO',
+                            newTecnico,
+                            source: 'fsm'
+                        });
+                    }
+                }
             }
         }
 
@@ -589,7 +678,11 @@
                         badges.push('<span class="excel-bulk-badge excel-bulk-badge-operalog">✅ OperaLog</span>');
                     }
                     if (!isClosed && conflict) {
-                        badges.push(`<span class="excel-bulk-badge excel-bulk-badge-conflict">⚠️ Ya asignado: ${escapeHtmlSafe(conflict.currentTecnico)}</span>`);
+                        if (conflict.source === 'fsm') {
+                            badges.push(`<span class="excel-bulk-badge excel-bulk-badge-fsm">🔵 SAP/FSM: ${escapeHtmlSafe(conflict.currentTecnico)}</span>`);
+                        } else {
+                            badges.push(`<span class="excel-bulk-badge excel-bulk-badge-conflict">⚠️ Ya asignado: ${escapeHtmlSafe(conflict.currentTecnico)}</span>`);
+                        }
                     }
                     if (!inOms) {
                         badges.push('<span class="excel-bulk-badge excel-bulk-badge-no-oms">Sin cruce OMS</span>');

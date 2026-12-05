@@ -2231,9 +2231,15 @@ body:not([data-primary-view="map"]) .map-legend {
   color: #ffffff;
 }
 
-.marker-sla-badge.contr-pin-alerta {
+.marker-sla-badge.contr-pin-impedido {
   background: linear-gradient(135deg, #9333ea, #a855f7) !important;
   border-color: #581c87 !important;
+  color: #ffffff;
+}
+
+.marker-sla-badge.contr-pin-derivado {
+  background: linear-gradient(135deg, #d97706, #f59e0b) !important;
+  border-color: #92400e !important;
   color: #ffffff;
 }
 
@@ -9692,7 +9698,9 @@ tr.row-sup-overdue {
    GRÁFICOS OPERATIVOS — PESTAÑA CONTRATISTA (Impeccable Operate + Emil Motion)
    ========================================================================== */
 .contratista-charts-section {
-  margin: 0 0 var(--space-4);
+  max-width: min(1560px, 100%);
+  width: 100%;
+  margin: 0 auto var(--space-4);
 }
 
 .contratista-charts-toolbar {
@@ -10147,9 +10155,9 @@ tr.row-sup-overdue {
 
 .contr-hourly-svg {
   width: 100%;
-  max-width: 420px;
-  height: 136px;
-  max-height: 140px;
+  max-width: 100%;
+  height: 148px;
+  max-height: 152px;
   display: block;
 }
 
@@ -10214,7 +10222,8 @@ tr.row-sup-overdue {
   .contr-plazo-row:hover {
     border-color: var(--border-strong);
   }
-  .contr-hourly-svg:hover .contr-hourly-bar-group:not(:hover) {
+  .contr-hourly-svg:hover .contr-hourly-bar-group:not(:hover),
+  .contr-closure-hourly-svg:hover .contr-hourly-bar-group:not(:hover) {
     opacity: 0.48;
   }
 }

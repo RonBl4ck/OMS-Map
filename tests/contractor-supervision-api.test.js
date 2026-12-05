@@ -1142,8 +1142,8 @@ test('ContractorSupervisionService.getContractorMapStatusCategory: mapea los 7 e
     assert.equal(service.getContractorMapStatusCategory('EN CAMINO'), 'encurso');
     assert.equal(service.getContractorMapStatusCategory('EN EJECUCION'), 'encurso');
     assert.equal(service.getContractorMapStatusCategory('En Ejecución'), 'encurso');
-    assert.equal(service.getContractorMapStatusCategory('IMPEDIDO'), 'alerta');
-    assert.equal(service.getContractorMapStatusCategory('DERIVADO'), 'alerta');
+    assert.equal(service.getContractorMapStatusCategory('IMPEDIDO'), 'impedido');
+    assert.equal(service.getContractorMapStatusCategory('DERIVADO'), 'derivado');
     assert.equal(service.getContractorMapStatusCategory('C. CAMPO'), 'cerrado');
     assert.equal(service.getContractorMapStatusCategory('C.CAMPO'), 'cerrado');
     assert.equal(service.getContractorMapStatusCategory('EJECUTADO'), 'cerrado');

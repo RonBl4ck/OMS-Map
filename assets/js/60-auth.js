@@ -491,6 +491,89 @@ function isPageReloadNavigation() {
     return false;
 }
 
+async function loadContractorClosureHistory() {
+    if (typeof CONTRACTOR_SUPERVISION_ACTIVE === 'undefined' || !CONTRACTOR_SUPERVISION_ACTIVE) {
+        if (typeof window !== 'undefined') {
+            window.contractorCierreOmsRecords = [];
+            window.contractorClosedHistoryRecords = [];
+        } else if (typeof globalThis !== 'undefined') {
+            globalThis.contractorCierreOmsRecords = [];
+            globalThis.contractorClosedHistoryRecords = [];
+        }
+        if (typeof omsStore !== 'undefined' && typeof omsStore.setState === 'function') {
+            omsStore.setState({
+                contractorCierreOmsRecords: [],
+                contractorClosedHistoryRecords: []
+            });
+        }
+        return { success: false, cierreOmsRows: [], contractorClosedRows: [] };
+    }
+
+    const token = (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('oms_auth_token') : null) || '';
+    if (!token) {
+        return { success: false, cierreOmsRows: [], contractorClosedRows: [] };
+    }
+
+    try {
+        const fetchFn = typeof fetchWithTimeout === 'function'
+            ? (url, opts) => fetchWithTimeout(url, opts, 12000)
+            : (url, opts) => fetch(url, opts);
+
+        const resp = await fetchFn('/api/update-contractor-status?scope=closures', {
+            method: 'GET',
+            headers: {
+                'Authorization': `Bearer ${token}`
+            }
+        });
+
+        if (!resp || !resp.ok) {
+            return { success: false, cierreOmsRows: [], contractorClosedRows: [] };
+        }
+
+        const data = await resp.json();
+        if (!data || !data.success) {
+            return { success: false, cierreOmsRows: [], contractorClosedRows: [] };
+        }
+
+        const cierreOmsRows = Array.isArray(data.cierreOmsRows) ? data.cierreOmsRows : [];
+        const contractorClosedRows = Array.isArray(data.contractorClosedRows) ? data.contractorClosedRows : [];
+
+        if (typeof window !== 'undefined') {
+            window.contractorCierreOmsRecords = cierreOmsRows;
+            window.contractorClosedHistoryRecords = contractorClosedRows;
+        } else if (typeof globalThis !== 'undefined') {
+            globalThis.contractorCierreOmsRecords = cierreOmsRows;
+            globalThis.contractorClosedHistoryRecords = contractorClosedRows;
+        }
+
+        if (typeof omsStore !== 'undefined' && typeof omsStore.setState === 'function') {
+            omsStore.setState({
+                contractorCierreOmsRecords: cierreOmsRows,
+                contractorClosedHistoryRecords: contractorClosedRows
+            });
+        }
+
+        console.log(`📦 [Historial Cierres Contratista] CIERRE_OMS: ${cierreOmsRows.length} | CERRADOS: ${contractorClosedRows.length}`);
+
+        if (typeof renderContratistaView === 'function') {
+            renderContratistaView();
+        } else if (typeof window !== 'undefined' && typeof window.renderContratistaView === 'function') {
+            window.renderContratistaView();
+        }
+
+        return { success: true, cierreOmsRows, contractorClosedRows };
+    } catch (e) {
+        console.warn("⚠️ No se pudo cargar historial de cierres de contratista:", e);
+        return { success: false, cierreOmsRows: [], contractorClosedRows: [] };
+    }
+}
+
+if (typeof window !== 'undefined') {
+    window.loadContractorClosureHistory = loadContractorClosureHistory;
+} else if (typeof globalThis !== 'undefined') {
+    globalThis.loadContractorClosureHistory = loadContractorClosureHistory;
+}
+
 function _resetReloadCacheFlagForTests() {
     _reloadCacheClearedOnce = false;
 }
@@ -855,6 +938,10 @@ async function loadData() {
 
         const contractorSupervisorPromise = (async () => {
             if (CONTRACTOR_SUPERVISION_ACTIVE) {
+                loadContractorClosureHistory().catch((err) => {
+                    console.warn("⚠️ Error no bloqueante cargando historial de cierres de contratista:", err);
+                });
+
                 if (typeof ContractorSupervisionService !== 'undefined' && typeof ContractorSupervisionService.loadContractorLogsLive === 'function') {
                     try {
                         const liveRes = await ContractorSupervisionService.loadContractorLogsLive();
@@ -915,8 +1002,20 @@ async function loadData() {
                         });
                     }
                 }
-            } else if (typeof contractorRecordsMap !== 'undefined' && contractorRecordsMap.clear) {
-                contractorRecordsMap.clear();
+            } else {
+                if (typeof contractorRecordsMap !== 'undefined' && contractorRecordsMap.clear) {
+                    contractorRecordsMap.clear();
+                }
+                if (typeof window !== 'undefined') {
+                    window.contractorCierreOmsRecords = [];
+                    window.contractorClosedHistoryRecords = [];
+                }
+                if (typeof omsStore !== 'undefined' && typeof omsStore.setState === 'function') {
+                    omsStore.setState({
+                        contractorCierreOmsRecords: [],
+                        contractorClosedHistoryRecords: []
+                    });
+                }
             }
         })();
 
