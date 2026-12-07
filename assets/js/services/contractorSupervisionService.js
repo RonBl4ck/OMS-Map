@@ -467,6 +467,20 @@
         return estado || 'SIN ESTADO';
     }
 
+    function getContractorJcLabelForMap(ticket, omsRecordOverride) {
+        const data = getContractorDataForTicket(ticket);
+        const contractorJc = data && data.latest ? cleanVal(data.latest.tecnico).toUpperCase() : '';
+        if (contractorJc) return contractorJc;
+
+        const omsRecord = (omsRecordOverride && typeof omsRecordOverride === 'object')
+            ? omsRecordOverride
+            : findOmsRecordByTicket(ticket);
+        const fsmTech = omsRecord
+            ? cleanVal(omsRecord.tecnico_fsm || omsRecord.tecnicoFsm || getPropSafe(omsRecord, 'Tecnico', 'Técnico', 'TECNICO', 'tecnico')).toUpperCase()
+            : '';
+        return fsmTech || 'SIN JC';
+    }
+
     function isContractorMapColorModeEnabled() {
         if (!canEditContractorSupervision()) return false;
         const storage = getStorage();
@@ -2379,6 +2393,7 @@
         parseComparableDateTime,
         validateContractorClosureFields,
         getContractorStatusLabelForMap,
+        getContractorJcLabelForMap,
         getContractorMapStatusCategory,
         isContractorMapColorModeEnabled,
         setContractorMapColorModeEnabled,

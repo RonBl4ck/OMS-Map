@@ -1578,3 +1578,175 @@ body:not([data-primary-view="map"]) .map-legend {
   color: #9a3412;
   border: 1px solid #fdba74;
 }
+
+/* --- ÁREAS ORGÁNICAS POR JC (CONTRATISTA) --- */
+.jc-area-shape {
+  transition: fill-opacity 150ms ease, stroke-width 150ms ease, opacity 150ms ease;
+  cursor: pointer;
+}
+
+.jc-area-connector {
+  pointer-events: none;
+  stroke-linecap: round;
+}
+
+.jc-areas-pane--passthrough {
+  pointer-events: none !important;
+}
+
+.jc-areas-pane--passthrough path,
+.jc-areas-pane--passthrough svg {
+  pointer-events: none !important;
+}
+
+.leaflet-tooltip.jc-area-label {
+  background: rgba(15, 23, 42, 0.9);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.28);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.leaflet-tooltip.jc-area-label::before {
+  display: none;
+}
+
+.jc-area-popup {
+  min-width: 220px;
+  max-width: 280px;
+  font-family: var(--font-sans);
+  color: var(--ink-primary, #0f172a);
+}
+
+.jc-area-popup-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--border-subtle, #e2e8f0);
+}
+
+.jc-area-color-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  border: 2px solid currentColor;
+  flex-shrink: 0;
+}
+
+.jc-area-popup-title-wrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.jc-area-popup-title {
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.2;
+  color: var(--ink-primary, #0f172a);
+  word-break: break-word;
+}
+
+.jc-area-popup-count {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-secondary, #475569);
+  font-variant-numeric: tabular-nums;
+}
+
+.jc-area-popup-statuses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.jc-area-status-pill {
+  font-size: 10.5px;
+  line-height: 1.25;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--surface-subtle, #f1f5f9);
+  color: var(--ink-secondary, #334155);
+  border: 1px solid var(--border-default, #cbd5e1);
+}
+
+.jc-area-popup-list {
+  list-style: none;
+  margin: 0 0 10px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 148px;
+  overflow-y: auto;
+}
+
+.jc-area-popup-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: var(--surface-subtle, #f8fafc);
+}
+
+.jc-area-ticket-id {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--ink-primary, #0f172a);
+  white-space: nowrap;
+}
+
+.jc-area-ticket-meta {
+  color: var(--ink-muted, #64748b);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.jc-area-popup-more {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-secondary, #475569);
+  text-align: center;
+  padding-top: 2px;
+}
+
+.jc-area-filter-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid #059669;
+  background: #059669;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 120ms ease;
+}
+
+.jc-area-filter-btn:hover {
+  background: #065f46;
+  border-color: #065f46;
+}
+
+.jc-area-filter-btn:active {
+  transform: scale(0.98);
+}

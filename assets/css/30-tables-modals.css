@@ -4444,6 +4444,27 @@ tr.row-sup-overdue {
   box-shadow: 0 0 0 3px rgba(60, 90, 159, 0.22);
 }
 
+.btn-contractor-jc-areas {
+  background: var(--surface-card);
+  color: #065f46;
+  border: 1px solid rgba(5, 150, 105, 0.38);
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background-color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
+}
+
+.btn-contractor-jc-areas:hover {
+  background: rgba(5, 150, 105, 0.09);
+  border-color: #059669;
+}
+
+.btn-contractor-jc-areas.active {
+  background: #059669;
+  color: #ffffff;
+  border-color: #059669;
+  box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.22);
+}
+
 .contractor-map-bulk-bar {
   position: fixed;
   bottom: 20px;

@@ -20,12 +20,12 @@
     <!-- PapaParse -->
     <script src="https://unpkg.com/papaparse@5.4.1/papaparse.min.js"></script>
 
-    <link rel="stylesheet" href="assets/css/00-foundation.css?v=c6078c1c">
+    <link rel="stylesheet" href="assets/css/00-foundation.css?v=7ee4f81e">
     <link rel="stylesheet" href="assets/css/10-map.css?v=45b39347">
     <link rel="stylesheet" href="assets/css/20-dashboard.css?v=e6972237">
-    <link rel="stylesheet" href="assets/css/40-technicians.css?v=708a75fd">
-    <link rel="stylesheet" href="assets/css/90-modern.css?v=bf2b07e9">
-    <link rel="stylesheet" href="assets/css/30-responsive.css?v=5f3f9b98">
+    <link rel="stylesheet" href="assets/css/40-technicians.css?v=515fd62a">
+    <link rel="stylesheet" href="assets/css/90-modern.css?v=612c46b8">
+    <link rel="stylesheet" href="assets/css/30-responsive.css?v=f9cd0d42">
 </head>
 <body>
 
@@ -159,6 +159,7 @@
                 <div id="mapMultiFalla" class="custom-multiselect"><button type="button" class="multiselect-btn multiselect-btn--loading" disabled aria-busy="true">Falla: —</button></div>
                 <div id="mapMultiEstadoPluz" class="custom-multiselect" style="display: none;"><button type="button" class="multiselect-btn multiselect-btn--loading" disabled aria-busy="true">Estado (PLUZ): —</button></div>
                 <div id="mapMultiEstadoContratista" class="custom-multiselect" style="display: none;"><button type="button" class="multiselect-btn multiselect-btn--loading" disabled aria-busy="true">Estado (Contr.): —</button></div>
+                <div id="mapMultiJcContratista" class="custom-multiselect" style="display: none;"><button type="button" class="multiselect-btn multiselect-btn--loading" disabled aria-busy="true">JC: —</button></div>
                 <div id="mapMultiTecnicoPluz" class="custom-multiselect" style="display: none;"><button type="button" class="multiselect-btn multiselect-btn--loading" disabled aria-busy="true">Técnico: —</button></div>
                 <div id="mapMultiCapaSed" class="custom-multiselect" style="display: none;"><button type="button" class="multiselect-btn multiselect-btn--loading" disabled aria-busy="true">🗂️ Capa SED: —</button></div>
                 <div id="mapMultiFiltros" class="custom-multiselect map-criteria-dropdown">
@@ -188,6 +189,7 @@
                 </div>
                 <button class="btn-action-sm btn-contractor-sin-asignar" id="btnFilterSinAsignarMap" type="button" style="display: none;" data-requires-primary-data aria-pressed="false" title="Filtrar tickets Pendientes en OMS y Sin Estado en Contratista">📭 Sin asignar</button>
                 <button class="btn-action-sm btn-contractor-bulk-toggle" id="btnToggleContractorBulkMap" type="button" style="display: none;" data-requires-primary-data title="Seleccionar varios tickets en el mapa para asignar técnico y estado en bloque">🎯 Selección Masiva</button>
+                <button class="btn-action-sm btn-contractor-jc-areas" id="btnToggleJcAreasMap" type="button" style="display: none;" data-requires-primary-data aria-pressed="false" title="Mostrar áreas orgánicas agrupadas por JC en el mapa">👷 Áreas JC</button>
                 <button class="btn-action-sm btn-reset" id="btnLimpiar" type="button" data-requires-primary-data>Limpiar</button>
             </div>
         </div>
@@ -1718,26 +1720,26 @@
     <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 
     <!-- Paquete unificado de Estado, Utilidades, Componentes y Servicios Modulares (1 petición en lugar de 13) -->
-    <script src="assets/js/00-modules.bundle.js?v=5fc56f19"></script>
+    <script src="assets/js/00-modules.bundle.js?v=f20cc5e7"></script>
 
     <script src="assets/js/00-core.js?v=8cfb1447"></script>
     <script src="assets/js/sed-geometry.js?v=3bed3b46"></script>
-    <script src="assets/js/10-map.js?v=c8edfa6f"></script>
-    <script src="assets/js/components/pluz24hMatrix.js?v=f81669cf"></script>
+    <script src="assets/js/10-map.js?v=d8fb07c3"></script>
+    <script src="assets/js/components/pluz24hMatrix.js?v=3224b8e6"></script>
     <script src="assets/js/20-dashboard.js?v=715a2b69"></script>
     <script src="assets/js/22-seguimiento-dia.js?v=eb0e95f5"></script>
-    <script src="assets/js/23-creacion-ordenes.js?v=fb3e6360"></script>
-    <script src="assets/js/25-contractor-report.js?v=f443964b"></script>
+    <script src="assets/js/23-creacion-ordenes.js?v=56caaab4"></script>
+    <script src="assets/js/25-contractor-report.js?v=751ece02"></script>
     <script src="assets/js/30-llamadas.js?v=a52d8348"></script>
     <script src="assets/js/35-critical-panel.js?v=f418f54f"></script>
     <script src="assets/js/40-tecnicos.js?v=e9e19414"></script>
-    <script src="assets/js/services/cerradosService.js?v=bbd06a7e"></script>
-    <script src="assets/js/42-seguimiento-cerrados.js?v=3c0a114e"></script>
+    <script src="assets/js/services/cerradosService.js?v=5af52dff"></script>
+    <script src="assets/js/42-seguimiento-cerrados.js?v=aeb1a052"></script>
     <script src="assets/js/45-historial-pluz.js?v=1acd0624"></script>
     <script src="assets/js/46-contratista-view.js?v=6545ca9a"></script>
     <script src="assets/js/50-navigation.js?v=6b447e53"></script>
     <script src="assets/js/60-auth.js?v=245d2e0c"></script>
     <script src="assets/js/70-admin.js?v=75d2f1a6"></script>
-    <script src="assets/js/80-bootstrap.js?v=4b1fba4f"></script>
+    <script src="assets/js/80-bootstrap.js?v=d0fcc834"></script>
 </body>
 </html>

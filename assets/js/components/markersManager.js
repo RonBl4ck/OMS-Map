@@ -45,6 +45,14 @@
         return 'SIN ESTADO';
     }
 
+    function getTicketContractorJcForMap(ticket, loc) {
+        const svc = getContractorSupervisionSvc();
+        if (svc && typeof svc.getContractorJcLabelForMap === 'function') {
+            return svc.getContractorJcLabelForMap(ticket, loc);
+        }
+        return 'SIN JC';
+    }
+
     /**
      * Crea el DivIcon personalizado para un ticket con SLA y estado
      * @param {Object} loc Datos de la incidencia
@@ -240,6 +248,7 @@
         const mapEstPluz = (typeof mapCtrlEstadoPluz !== 'undefined') ? mapCtrlEstadoPluz : (typeof window !== 'undefined' ? window.mapCtrlEstadoPluz : null);
         const mapTecPluz = (typeof mapCtrlTecnicoPluz !== 'undefined') ? mapCtrlTecnicoPluz : (typeof window !== 'undefined' ? window.mapCtrlTecnicoPluz : null);
         const mapEstContr = (typeof mapCtrlEstadoContratista !== 'undefined') ? mapCtrlEstadoContratista : (typeof window !== 'undefined' ? window.mapCtrlEstadoContratista : null);
+        const mapJcContr = (typeof mapCtrlJcContratista !== 'undefined') ? mapCtrlJcContratista : (typeof window !== 'undefined' ? window.mapCtrlJcContratista : null);
         const mapCapaSed = (typeof mapCtrlCapaSed !== 'undefined') ? mapCtrlCapaSed : (typeof window !== 'undefined' ? window.mapCtrlCapaSed : null);
 
         const selDias = mapDia ? mapDia.getSelected() : [];
@@ -250,6 +259,8 @@
         const selTecPluz = mapTecPluz ? mapTecPluz.getSelected() : [];
         const selEstContr = mapEstContr ? mapEstContr.getSelected() : [];
         const hasEstContrCtrl = Boolean(mapEstContr);
+        const selJcContr = mapJcContr ? mapJcContr.getSelected() : [];
+        const hasJcContrCtrl = Boolean(mapJcContr);
         const contrSvc = getContractorSupervisionSvc();
         const canEditContr = Boolean(contrSvc && typeof contrSvc.canEditContractorSupervision === 'function' && contrSvc.canEditContractorSupervision());
         const selCapasSed = mapCapaSed ? mapCapaSed.getSelected() : [];
@@ -293,6 +304,8 @@
             const matchTecPluz = !isAdmin || !mapTecPluz || ((typeof matchesMultiSelection === 'function') ? matchesMultiSelection(itemTecPluz, selTecPluz) : true);
             const itemEstContr = getTicketContractorStatusForMap(item.ticket);
             const matchEstContr = !canEditContr || !hasEstContrCtrl || ((typeof matchesMultiSelection === 'function') ? matchesMultiSelection(itemEstContr, selEstContr) : true);
+            const itemJcContr = getTicketContractorJcForMap(item.ticket, item);
+            const matchJcContr = !canEditContr || !hasJcContrCtrl || ((typeof matchesMultiSelection === 'function') ? matchesMultiSelection(itemJcContr, selJcContr) : true);
             const matchCapaSed = !isAdmin || !mapCapaSed || ((typeof recordMatchesSedLayers === 'function') ? recordMatchesSedLayers(item, selCapasSed) : true);
             const numLlamadas = parseInt(item.llamadas || 0, 10) || 0;
             const matchLlamadas = !only7Llamadas || numLlamadas >= 7;
@@ -303,7 +316,7 @@
             const isImpSum = isAdmin && Boolean(item.es_suministro_importante || (typeof isSuministroImportante === 'function' && isSuministroImportante(item.suministro)));
             const matchImp = !onlyImpSum || isImpSum;
 
-            return matchQuery && matchDia && matchEst && matchEmp && matchFal && matchEstPluz && matchTecPluz && matchEstContr && matchCapaSed && matchLlamadas && matchSed && matchSum && matchCrit && matchImp;
+            return matchQuery && matchDia && matchEst && matchEmp && matchFal && matchEstPluz && matchTecPluz && matchEstContr && matchJcContr && matchCapaSed && matchLlamadas && matchSed && matchSum && matchCrit && matchImp;
         }
 
         const allRecordsSource = (tdRecords && tdRecords.length > 0) ? tdRecords : locs;
@@ -359,6 +372,14 @@
             root.SedCloudsManager.renderSedPerimeters(visibleLocations);
         }
 
+        if (typeof window !== 'undefined' && window.JcAreasManager && typeof window.JcAreasManager.renderJcAreas === 'function') {
+            window.JcAreasManager.renderJcAreas(visibleLocations);
+        } else if (root && root.JcAreasManager && typeof root.JcAreasManager.renderJcAreas === 'function') {
+            root.JcAreasManager.renderJcAreas(visibleLocations);
+        } else if (typeof renderJcAreas === 'function') {
+            renderJcAreas(visibleLocations);
+        }
+
         if (typeof window !== 'undefined' && window.ContractorMapBulkManager) {
             if (typeof window.ContractorMapBulkManager.syncContractorMapToolbarVisibility === 'function') {
                 window.ContractorMapBulkManager.syncContractorMapToolbarVisibility();
@@ -404,6 +425,7 @@
             if (!entry || !entry.marker || !entry.loc) return;
             const { marker, loc } = entry;
             loc.estado_contratista = getTicketContractorStatusForMap(loc.ticket);
+            loc.jc_contratista = getTicketContractorJcForMap(loc.ticket, loc);
             if (typeof marker.setIcon === 'function') {
                 const nextIcon = getMarkerIcon(loc);
                 if (nextIcon) marker.setIcon(nextIcon);
@@ -446,6 +468,39 @@
             }
         }
 
+        const mapJcContr = (typeof window !== 'undefined' && window.mapCtrlJcContratista)
+            ? window.mapCtrlJcContratista
+            : (root && root.mapCtrlJcContratista ? root.mapCtrlJcContratista : null);
+        if (mapJcContr) {
+            const jcValues = [];
+            if (typeof mm.forEach === 'function') {
+                mm.forEach((entry) => {
+                    if (entry && entry.loc) {
+                        const jc = getTicketContractorJcForMap(entry.loc.ticket, entry.loc);
+                        entry.loc.jc_contratista = jc;
+                        jcValues.push(jc);
+                    }
+                });
+            }
+            if (typeof syncMultiSelectControl === 'function') {
+                syncMultiSelectControl(
+                    mapJcContr,
+                    'mapMultiJcContratista',
+                    'JC',
+                    jcValues,
+                    typeof applyMapFilters === 'function' ? applyMapFilters : undefined,
+                    { searchable: true, searchPlaceholder: 'Buscar JC...' }
+                );
+            } else {
+                if (typeof mapJcContr.setBaseOptions === 'function') {
+                    mapJcContr.setBaseOptions(jcValues);
+                }
+                if (typeof mapJcContr.setOptions === 'function') {
+                    mapJcContr.setOptions(jcValues);
+                }
+            }
+        }
+
         const bulkMgr = (typeof window !== 'undefined' && window.ContractorMapBulkManager)
             ? window.ContractorMapBulkManager
             : (root && root.ContractorMapBulkManager ? root.ContractorMapBulkManager : null);
@@ -461,6 +516,7 @@
         window.filterMapMarkers = filterMapMarkers;
         window.refreshContractorMarkers = refreshContractorMarkers;
         window.getTicketContractorStatusForMap = getTicketContractorStatusForMap;
+        window.getTicketContractorJcForMap = getTicketContractorJcForMap;
     }
 
     return {
@@ -468,6 +524,7 @@
         filterMapMarkers,
         refreshContractorMarkers,
         getTicketContractorStatusForMap,
+        getTicketContractorJcForMap,
         getMarkerIcon,
         createMarkerIcon: getMarkerIcon
     };

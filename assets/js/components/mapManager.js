@@ -172,6 +172,13 @@
             } else if (root.SedCloudsManager && typeof root.SedCloudsManager.syncSedCloudLabelVisibility === 'function') {
                 root.SedCloudsManager.syncSedCloudLabelVisibility();
             }
+            if (typeof window !== 'undefined' && window.JcAreasManager && typeof window.JcAreasManager.syncJcAreaLabelVisibility === 'function') {
+                window.JcAreasManager.syncJcAreaLabelVisibility();
+            } else if (root && root.JcAreasManager && typeof root.JcAreasManager.syncJcAreaLabelVisibility === 'function') {
+                root.JcAreasManager.syncJcAreaLabelVisibility();
+            } else if (typeof syncJcAreaLabelVisibility === 'function') {
+                syncJcAreaLabelVisibility();
+            }
             updateCurrentDistrictHud();
         });
 

@@ -461,11 +461,20 @@
         return bulkSelectMode;
     }
 
+    function notifyJcAreasBulkMode(isBulkActive) {
+        if (typeof window !== 'undefined' && window.JcAreasManager && typeof window.JcAreasManager.syncBulkModeInteractivity === 'function') {
+            window.JcAreasManager.syncBulkModeInteractivity(Boolean(isBulkActive));
+        } else if (root && root.JcAreasManager && typeof root.JcAreasManager.syncBulkModeInteractivity === 'function') {
+            root.JcAreasManager.syncBulkModeInteractivity(Boolean(isBulkActive));
+        }
+    }
+
     function toggleBulkSelectMode(force) {
         const nextState = (typeof force === 'boolean') ? force : !bulkSelectMode;
         if (nextState && !canEdit()) {
             bulkSelectMode = false;
             updateBulkBarUi();
+            notifyJcAreasBulkMode(false);
             return false;
         }
 
@@ -478,12 +487,14 @@
             bulkSelectMode = false;
             clearSelection();
             updateBulkBarUi();
+            notifyJcAreasBulkMode(false);
             return false;
         }
 
         bulkSelectMode = true;
         bindMapBoxSelectEvents();
         updateBulkBarUi();
+        notifyJcAreasBulkMode(true);
         return true;
     }
 
@@ -500,6 +511,7 @@
         }
         if (nextState && !bulkSelectMode) {
             bulkSelectMode = true;
+            notifyJcAreasBulkMode(true);
         }
 
         boxSelectMode = nextState;
@@ -1372,6 +1384,8 @@
             const legendSection = document.getElementById('contractorMapLegendSection');
             const chkColor = document.getElementById('chkContractorColorMode');
             const estadoContrFilter = document.getElementById('mapMultiEstadoContratista');
+            const jcContrFilter = document.getElementById('mapMultiJcContratista');
+            const btnJcAreas = document.getElementById('btnToggleJcAreasMap');
 
             if (btnSinAsignar) {
                 btnSinAsignar.style.display = editable ? '' : 'none';
@@ -1379,11 +1393,17 @@
             if (btnToggle) {
                 btnToggle.style.display = editable ? '' : 'none';
             }
+            if (btnJcAreas) {
+                btnJcAreas.style.display = editable ? '' : 'none';
+            }
             if (legendSection) {
                 legendSection.style.display = editable ? '' : 'none';
             }
             if (estadoContrFilter) {
                 estadoContrFilter.style.display = editable ? '' : 'none';
+            }
+            if (jcContrFilter) {
+                jcContrFilter.style.display = editable ? '' : 'none';
             }
             if (chkColor) {
                 const svc = getContractorService();
@@ -1399,6 +1419,16 @@
         }
         if (!editable && bulkSelectMode) {
             toggleBulkSelectMode(false);
+        }
+        if (
+            !editable &&
+            typeof window !== 'undefined' &&
+            window.JcAreasManager &&
+            typeof window.JcAreasManager.toggleJcAreas === 'function' &&
+            window.JcAreasManager.isJcAreasVisible &&
+            window.JcAreasManager.isJcAreasVisible()
+        ) {
+            window.JcAreasManager.toggleJcAreas(false);
         }
         return editable;
     }

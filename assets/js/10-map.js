@@ -17,6 +17,10 @@
                     const sedMod = require('./components/sedCloudsManager.js');
                     if (typeof globalThis !== 'undefined') globalThis.SedCloudsManager = sedMod.SedCloudsManager || sedMod;
                 }
+                if (typeof JcAreasManager === 'undefined') {
+                    const jcAreasMod = require('./components/jcAreasManager.js');
+                    if (typeof globalThis !== 'undefined') globalThis.JcAreasManager = jcAreasMod.JcAreasManager || jcAreasMod;
+                }
             } catch (e) {
                 // Standalone execution
             }
@@ -148,10 +152,20 @@
             });
             leafletMap.on('zoomend', () => {
                 syncSedCloudLabelVisibility();
+                if (typeof window !== 'undefined' && window.JcAreasManager && typeof window.JcAreasManager.syncJcAreaLabelVisibility === 'function') {
+                    window.JcAreasManager.syncJcAreaLabelVisibility();
+                } else if (typeof syncJcAreaLabelVisibility === 'function') {
+                    syncJcAreaLabelVisibility();
+                }
                 if (typeof window !== 'undefined' && window.MapManager && typeof window.MapManager.updateCurrentDistrictHud === 'function') {
                     window.MapManager.updateCurrentDistrictHud();
                 }
             });
+            if (typeof window !== 'undefined' && window.JcAreasManager && typeof window.JcAreasManager.initJcAreasEvents === 'function') {
+                window.JcAreasManager.initJcAreasEvents();
+            } else if (typeof initJcAreasEvents === 'function') {
+                initJcAreasEvents();
+            }
         }
 
         function getTicketContractorStatusForMap(ticket) {
@@ -160,13 +174,20 @@
             }
             return 'SIN ESTADO';
         }
+        function getTicketContractorJcForMap(ticket, loc) {
+            if (typeof window !== 'undefined' && window.ContractorSupervisionService && typeof window.ContractorSupervisionService.getContractorJcLabelForMap === 'function') {
+                return window.ContractorSupervisionService.getContractorJcLabelForMap(ticket, loc);
+            }
+            return 'SIN JC';
+        }
         if (typeof window !== 'undefined') {
             window.getTicketContractorStatusForMap = getTicketContractorStatusForMap;
+            window.getTicketContractorJcForMap = getTicketContractorJcForMap;
         }
 
-        let mapCtrlDia, mapCtrlEstado, mapCtrlEmpresa, mapCtrlFalla, mapCtrlEstadoPluz, mapCtrlTecnicoPluz, mapCtrlEstadoContratista, mapCtrlCapaSed;
+        let mapCtrlDia, mapCtrlEstado, mapCtrlEmpresa, mapCtrlFalla, mapCtrlEstadoPluz, mapCtrlTecnicoPluz, mapCtrlEstadoContratista, mapCtrlJcContratista, mapCtrlCapaSed;
         let tdCtrlDia, tdCtrlIntervalo, tdCtrlEmpresa, tdCtrlFalla, tdCtrlEstado, tdCtrlEstadoPluz, tdCtrlCapaSed;
-        const MAP_FILTER_FIELDS = { dia: 'mapMultiDia', estado: 'mapMultiEstado', empresa: 'mapMultiEmpresa', falla: 'mapMultiFalla', estado_pluz: 'mapMultiEstadoPluz', tecnico_pluz: 'mapMultiTecnicoPluz', estado_contratista: 'mapMultiEstadoContratista' };
+        const MAP_FILTER_FIELDS = { dia: 'mapMultiDia', estado: 'mapMultiEstado', empresa: 'mapMultiEmpresa', falla: 'mapMultiFalla', estado_pluz: 'mapMultiEstadoPluz', tecnico_pluz: 'mapMultiTecnicoPluz', estado_contratista: 'mapMultiEstadoContratista', jc_contratista: 'mapMultiJcContratista' };
         const TD_FILTER_FIELDS = { dia: 'tdMultiDia', intervalo: 'tdMultiIntervalo', empresa: 'tdMultiEmpresa', falla: 'tdMultiFalla', estado: 'tdMultiEstado', estado_pluz: 'tdMultiEstadoPluz' };
 
         function filterSelections(controls) {
@@ -181,7 +202,7 @@
         }
 
         function applyMapFilters() {
-            const controls = { mapMultiDia: mapCtrlDia, mapMultiEstado: mapCtrlEstado, mapMultiEmpresa: mapCtrlEmpresa, mapMultiFalla: mapCtrlFalla, mapMultiEstadoPluz: mapCtrlEstadoPluz, mapMultiTecnicoPluz: mapCtrlTecnicoPluz, mapMultiEstadoContratista: mapCtrlEstadoContratista };
+            const controls = { mapMultiDia: mapCtrlDia, mapMultiEstado: mapCtrlEstado, mapMultiEmpresa: mapCtrlEmpresa, mapMultiFalla: mapCtrlFalla, mapMultiEstadoPluz: mapCtrlEstadoPluz, mapMultiTecnicoPluz: mapCtrlTecnicoPluz, mapMultiEstadoContratista: mapCtrlEstadoContratista, mapMultiJcContratista: mapCtrlJcContratista };
             refreshFacetedControls(mapLocations, MAP_FILTER_FIELDS, controls);
             filterMapMarkers();
         }
@@ -378,6 +399,7 @@
                 const estadoContratistaVal = getTicketContractorStatusForMap(ticket);
                 const rawTecnicoFsm = getProp(item, 'Tecnico', 'Técnico', 'TECNICO', 'tecnico');
                 const tecnicoFsm = (rawTecnicoFsm && rawTecnicoFsm !== 'N/A' && rawTecnicoFsm !== '-') ? String(rawTecnicoFsm).trim() : '';
+                const jcContratistaVal = getTicketContractorJcForMap(ticket, { ticket, tecnico_fsm: tecnicoFsm });
                 const isAdminRecord = (typeof isCurrentUserAdmin === 'function')
                     ? isCurrentUserAdmin()
                     : (typeof sessionStorage !== 'undefined' && (sessionStorage.getItem('oms_user_role') === 'admin' || sessionStorage.getItem('oms_user_role') === '*'));
@@ -388,7 +410,7 @@
                 const suministroImportanteTitular = impSuministroInfo ? impSuministroInfo.titular : '';
 
                 const record = {
-                    lat, lon, ticket, odm, estado: est, estado_pluz: estadoPluzVal, tecnico_pluz: tecnicoPluzVal, estado_contratista: estadoContratistaVal, tecnico_fsm: tecnicoFsm, empresa: emp, falla: fal, prioridad, duracion, sla,
+                    lat, lon, ticket, odm, estado: est, estado_pluz: estadoPluzVal, tecnico_pluz: tecnicoPluzVal, estado_contratista: estadoContratistaVal, jc_contratista: jcContratistaVal, tecnico_fsm: tecnicoFsm, empresa: emp, falla: fal, prioridad, duracion, sla,
                     sla_max_horas: slaMaxHoras, fecha_limite_sla: fechaLimiteSla,
                     cadena, suministro, suministro_count: finalSuministroCount, suministro_historial: parsedHistorialItems, suministro_ventana_dias: parsedDias, suministro_reincidente: isSuministroReincidente,
                     es_suministro_importante: esSuministroImportante, suministro_importante_titular: suministroImportanteTitular,
@@ -464,6 +486,14 @@
                 mapLocations.map(m => getTicketContractorStatusForMap(m.ticket)),
                 applyMapFilters
             );
+            mapCtrlJcContratista = syncMultiSelectControl(
+                mapCtrlJcContratista,
+                "mapMultiJcContratista",
+                "JC",
+                mapLocations.map(m => getTicketContractorJcForMap(m.ticket, m)),
+                applyMapFilters,
+                { searchable: true, searchPlaceholder: "Buscar JC..." }
+            );
             if (typeof initSedLayerMultiSelect === 'function') {
                 mapCtrlCapaSed = syncSedLayerControl(mapCtrlCapaSed, "mapMultiCapaSed", "Capa SED", applyMapFilters);
             }
@@ -487,6 +517,7 @@
                 window.mapCtrlEstadoPluz = mapCtrlEstadoPluz;
                 window.mapCtrlTecnicoPluz = mapCtrlTecnicoPluz;
                 window.mapCtrlEstadoContratista = mapCtrlEstadoContratista;
+                window.mapCtrlJcContratista = mapCtrlJcContratista;
                 window.mapCtrlCapaSed = mapCtrlCapaSed;
                 window.tdCtrlDia = tdCtrlDia;
                 window.tdCtrlIntervalo = tdCtrlIntervalo;
@@ -1337,6 +1368,8 @@
             const selTecPluz = mapCtrlTecnicoPluz ? mapCtrlTecnicoPluz.getSelected() : [];
             const selEstContr = mapCtrlEstadoContratista ? mapCtrlEstadoContratista.getSelected() : [];
             const hasEstContrCtrl = Boolean(mapCtrlEstadoContratista);
+            const selJcContr = mapCtrlJcContratista ? mapCtrlJcContratista.getSelected() : [];
+            const hasJcContrCtrl = Boolean(mapCtrlJcContratista);
             const canEditContr = Boolean(
                 typeof window !== 'undefined' &&
                 window.ContractorSupervisionService &&
@@ -1385,6 +1418,8 @@
                 const matchTecPluz = !isAdmin || !mapCtrlTecnicoPluz || matchesMultiSelection(itemTecPluz, selTecPluz);
                 const itemEstContr = getTicketContractorStatusForMap(item.ticket);
                 const matchEstContr = !canEditContr || !hasEstContrCtrl || matchesMultiSelection(itemEstContr, selEstContr);
+                const itemJcContr = getTicketContractorJcForMap(item.ticket, item);
+                const matchJcContr = !canEditContr || !hasJcContrCtrl || matchesMultiSelection(itemJcContr, selJcContr);
                 const matchCapaSed = !isAdmin || !mapCtrlCapaSed || (typeof recordMatchesSedLayers === 'function' ? recordMatchesSedLayers(item, selCapasSed) : true);
                 const numLlamadas = parseInt(item.llamadas || 0, 10) || 0;
                 const matchLlamadas = !only7Llamadas || numLlamadas >= 7;
@@ -1395,7 +1430,7 @@
                 const isImpSum = isAdmin && Boolean(item.es_suministro_importante || (typeof isSuministroImportante === 'function' && isSuministroImportante(item.suministro)));
                 const matchImp = !onlyImpSum || isImpSum;
 
-                return matchQuery && matchDia && matchEst && matchEmp && matchFal && matchEstPluz && matchTecPluz && matchEstContr && matchCapaSed && matchLlamadas && matchSed && matchSum && matchCrit && matchImp;
+                return matchQuery && matchDia && matchEst && matchEmp && matchFal && matchEstPluz && matchTecPluz && matchEstContr && matchJcContr && matchCapaSed && matchLlamadas && matchSed && matchSum && matchCrit && matchImp;
             }
 
             // Contar el total de incidencias que cumplen el filtro (incluyendo las no georreferenciadas / sin GPS)
@@ -1779,6 +1814,7 @@
                 if (mapCtrlEstadoPluz) mapCtrlEstadoPluz.reset();
                 if (mapCtrlTecnicoPluz) mapCtrlTecnicoPluz.reset();
                 if (mapCtrlEstadoContratista) mapCtrlEstadoContratista.reset();
+                if (mapCtrlJcContratista) mapCtrlJcContratista.reset();
                 if (mapCtrlCapaSed) mapCtrlCapaSed.reset();
                 updateMapFiltrosDropdownLabel();
                 filterMapMarkers();
