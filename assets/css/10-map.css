@@ -627,6 +627,14 @@
             padding: 6px 8px;
             border-bottom: 1px solid var(--border-default);
         }
+        .multiselect-pinned-list {
+            background: var(--surface-subtle);
+            padding: 2px 0;
+        }
+        .multiselect-item--pinned {
+            font-weight: 600;
+            color: var(--ink-primary);
+        }
         .multiselect-search-input,
         .search-container-map .multiselect-search-box .multiselect-search-input {
             width: 100%;

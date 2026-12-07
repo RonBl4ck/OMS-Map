@@ -296,3 +296,106 @@ test('ContractorMapBulkManager.syncContractorMapToolbarVisibility muestra #mapMu
     assert.equal(dom.btnToggleJcAreasMap.style.display, 'none');
     assert.deepEqual(toggleJcAreasCalls, [false]);
 });
+
+test('DomUtils.initMultiSelect Opción A: fija SIN JC arriba, nunca lo oculta al buscar y lo mantiene independiente de (Seleccionar todos los JC)', () => {
+    function createMiniNode(tag) {
+        const listeners = {};
+        const node = {
+            tagName: String(tag || 'DIV').toUpperCase(),
+            className: '',
+            id: '',
+            type: '',
+            value: '',
+            checked: false,
+            innerText: '',
+            textContent: '',
+            style: {},
+            children: [],
+            attributes: {},
+            classList: {
+                _set: new Set(),
+                toggle(c) { if (this._set.has(c)) this._set.delete(c); else this._set.add(c); },
+                contains(c) { return this._set.has(c); },
+                remove(c) { this._set.delete(c); },
+                add(c) { this._set.add(c); }
+            },
+            set innerHTML(v) { if (v === '') this.children = []; },
+            get innerHTML() { return ''; },
+            setAttribute(k, v) { this.attributes[k] = String(v); },
+            appendChild(child) { this.children.push(child); return child; },
+            addEventListener(ev, fn) { (listeners[ev] ||= []).push(fn); },
+            dispatch(ev, payload = {}) {
+                (listeners[ev] || []).forEach((fn) => fn(Object.assign({ stopPropagation() {} }, payload)));
+            },
+            focus() {}
+        };
+        return node;
+    }
+
+    const container = createMiniNode('div');
+    const mockDoc = {
+        readyState: 'complete',
+        getElementById: (id) => (id === 'mapMultiJcContratista' ? container : null),
+        createElement: (tag) => createMiniNode(tag),
+        createTextNode: (txt) => ({ nodeType: 3, textContent: String(txt) }),
+        querySelectorAll: () => [],
+        addEventListener() {}
+    };
+
+    loadFreshModules({ document: mockDoc });
+    const domUtilsPath = path.resolve(__dirname, '..', 'assets', 'js', 'utils', 'domUtils.js');
+    delete require.cache[domUtilsPath];
+    const domUtils = require(domUtilsPath);
+    const changes = [];
+    const ctrl = domUtils.initMultiSelect(
+        'mapMultiJcContratista',
+        'JC',
+        ['SOTO DAVID', 'CALERO', 'SIN JC', 'JUAN FUERTES'],
+        (sel) => changes.push(sel),
+        undefined,
+        {
+            searchable: true,
+            searchPlaceholder: 'Buscar JC...',
+            pinnedTopValues: ['SIN JC'],
+            pinnedIndependentFromAll: true,
+            selectAllLabel: '(Seleccionar todos los JC)',
+            optionLabels: { 'SIN JC': '📭 Sin asignar (SIN JC)' }
+        }
+    );
+
+    // menu = container.children[1]
+    // children order: [0]=searchBox, [1]=pinnedOptionList, [2]=pinnedDivider, [3]=allItem, [4]=divider, [5]=optionList
+    const menu = container.children[1];
+    const searchInput = menu.children[0].children[0];
+    const pinnedList = menu.children[1];
+    const allItem = menu.children[3];
+    const allCb = allItem.children[0];
+    const regularList = menu.children[5];
+
+    assert.equal(pinnedList.className, 'multiselect-pinned-list');
+    assert.equal(pinnedList.children.length, 1);
+    assert.equal(pinnedList.children[0].children[0].value, 'SIN JC');
+    assert.equal(pinnedList.children[0].children[1].textContent, '📭 Sin asignar (SIN JC)');
+    assert.equal(allItem.children[1].textContent, '(Seleccionar todos los JC)');
+    assert.deepEqual(regularList.children.map((l) => l.children[0].value), ['CALERO', 'JUAN FUERTES', 'SOTO DAVID']);
+
+    // 1) Desmarcar "(Seleccionar todos los JC)" -> desmarca solo JCs, SIN JC sigue marcado!
+    allCb.checked = false;
+    allCb.dispatch('change');
+    assert.deepEqual(ctrl.getSelected(), ['SIN JC']);
+    assert.equal(pinnedList.children[0].children[0].checked, true);
+
+    // 2) Escribir "CALERO" en el buscador -> oculta otros JCs pero SIN JC sigue visible arriba!
+    searchInput.value = 'CALERO';
+    searchInput.dispatch('input');
+    assert.equal(pinnedList.children[0].style.display, '');
+    assert.equal(regularList.children[0].style.display, ''); // CALERO
+    assert.equal(regularList.children[1].style.display, 'none'); // JUAN FUERTES
+    assert.equal(regularList.children[2].style.display, 'none'); // SOTO DAVID
+
+    // 3) Marcar CALERO -> quedan seleccionados SIN JC + CALERO
+    const caleroCb = regularList.children[0].children[0];
+    caleroCb.checked = true;
+    caleroCb.dispatch('change');
+    assert.deepEqual(ctrl.getSelected().sort(), ['CALERO', 'SIN JC']);
+});

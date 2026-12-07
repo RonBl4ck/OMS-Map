@@ -184,6 +184,19 @@
 
         const isSearchable = Boolean(config && config.searchable);
         const searchPlaceholder = (config && config.searchPlaceholder) ? String(config.searchPlaceholder) : "Buscar...";
+        const pinnedTopValues = Array.isArray(config && config.pinnedTopValues)
+            ? config.pinnedTopValues.filter(Boolean)
+            : [];
+        const pinnedTopSet = new Set(pinnedTopValues);
+        const pinnedIndependentFromAll = Boolean(config && config.pinnedIndependentFromAll && pinnedTopSet.size > 0);
+        const selectAllLabel = (config && config.selectAllLabel) ? String(config.selectAllLabel) : "(Seleccionar todos)";
+        const optionLabels = (config && config.optionLabels && typeof config.optionLabels === 'object') ? config.optionLabels : null;
+        const formatOptionLabel = (val) => {
+            if (optionLabels && Object.prototype.hasOwnProperty.call(optionLabels, val)) {
+                return String(optionLabels[val]);
+            }
+            return labelFormatter(val);
+        };
 
         const resolveSortDias = (typeof root !== 'undefined' && root.sortDias) || (typeof sortDias === 'function' ? sortDias : null);
         const resolveSortIntervals = (typeof root !== 'undefined' && root.sortIntervals) || (typeof sortIntervals === 'function' ? sortIntervals : null);
@@ -223,7 +236,7 @@
             } else if (selectedVals.size === 0) {
                 btn.innerText = `${titlePrefix}: 0 selec.`;
             } else if (selectedVals.size === 1) {
-                btn.innerText = `${titlePrefix}: ${labelFormatter(Array.from(selectedVals)[0])}`;
+                btn.innerText = `${titlePrefix}: ${formatOptionLabel(Array.from(selectedVals)[0])}`;
             } else {
                 btn.innerText = `${titlePrefix}: ${selectedVals.size} selec.`;
             }
@@ -243,6 +256,17 @@
             menu.appendChild(searchBox);
         }
 
+        let pinnedOptionList = null;
+        let pinnedDivider = null;
+        if (pinnedTopSet.size > 0) {
+            pinnedOptionList = document.createElement("div");
+            pinnedOptionList.className = "multiselect-pinned-list";
+            menu.appendChild(pinnedOptionList);
+            pinnedDivider = document.createElement("div");
+            pinnedDivider.className = "multiselect-divider";
+            menu.appendChild(pinnedDivider);
+        }
+
         const allItem = document.createElement("label");
         allItem.className = "multiselect-item";
         allItem.style.fontWeight = "bold";
@@ -250,7 +274,7 @@
         allCb.type = "checkbox";
         allCb.checked = true;
         allItem.appendChild(allCb);
-        allItem.appendChild(document.createTextNode("(Seleccionar todos)"));
+        allItem.appendChild(document.createTextNode(selectAllLabel));
         menu.appendChild(allItem);
 
         const divider = document.createElement("div");
@@ -265,11 +289,20 @@
             return searchInput ? normalizeKey(searchInput.value) : '';
         }
 
+        function getAllControlledItems() {
+            return pinnedIndependentFromAll
+                ? optionItems.filter(entry => !entry.isPinned)
+                : optionItems;
+        }
+
         function syncAllCheckbox() {
             const query = getNormalizedQuery();
+            const controlled = getAllControlledItems();
             if (query) {
-                const visible = optionItems.filter(entry => entry.item.style.display !== 'none');
+                const visible = controlled.filter(entry => entry.item.style.display !== 'none');
                 allCb.checked = visible.length > 0 && visible.every(entry => entry.cb.checked);
+            } else if (pinnedIndependentFromAll) {
+                allCb.checked = controlled.length > 0 && controlled.every(entry => entry.cb.checked);
             } else {
                 allCb.checked = isAllSelectedState || (options.length > 0 && selectedVals.size === options.length);
             }
@@ -278,6 +311,10 @@
         function applySearchFilter() {
             const query = getNormalizedQuery();
             optionItems.forEach(entry => {
+                if (entry.isPinned) {
+                    entry.item.style.display = '';
+                    return;
+                }
                 entry.item.style.display = (!query || entry.searchKey.includes(query)) ? '' : 'none';
             });
             syncAllCheckbox();
@@ -303,15 +340,27 @@
         }
 
         function renderOptions() {
+            if (pinnedOptionList) pinnedOptionList.innerHTML = "";
             optionList.innerHTML = "";
-            optionItems = options.map(val => {
+            const pinnedVals = pinnedTopValues.filter(v => options.includes(v));
+            const regularVals = options.filter(v => !pinnedTopSet.has(v));
+            const orderedVals = pinnedVals.concat(regularVals);
+
+            if (pinnedOptionList && pinnedDivider) {
+                const hasPinned = pinnedVals.length > 0;
+                pinnedOptionList.style.display = hasPinned ? '' : 'none';
+                pinnedDivider.style.display = hasPinned ? '' : 'none';
+            }
+
+            optionItems = orderedVals.map(val => {
+                const isPinned = pinnedTopSet.has(val);
                 const item = document.createElement("label");
-                item.className = "multiselect-item";
+                item.className = isPinned ? "multiselect-item multiselect-item--pinned" : "multiselect-item";
                 const cb = document.createElement("input");
                 cb.type = "checkbox";
                 cb.value = val;
                 cb.checked = selectedVals.has(val);
-                const labelText = labelFormatter(val);
+                const labelText = formatOptionLabel(val);
                 cb.addEventListener("change", () => {
                     if (cb.checked) {
                         selectedVals.add(val);
@@ -327,11 +376,16 @@
                 });
                 item.appendChild(cb);
                 item.appendChild(document.createTextNode(labelText));
-                optionList.appendChild(item);
+                if (isPinned && pinnedOptionList) {
+                    pinnedOptionList.appendChild(item);
+                } else {
+                    optionList.appendChild(item);
+                }
                 return {
                     item,
                     cb,
                     val,
+                    isPinned,
                     searchKey: normalizeKey(`${labelText} ${val}`)
                 };
             });
@@ -342,9 +396,22 @@
         allCb.addEventListener("change", () => {
             const checkAll = allCb.checked;
             const query = getNormalizedQuery();
+            const controlled = getAllControlledItems();
             if (query) {
-                const visible = optionItems.filter(entry => entry.item.style.display !== 'none');
+                const visible = controlled.filter(entry => entry.item.style.display !== 'none');
                 visible.forEach(entry => {
+                    entry.cb.checked = checkAll;
+                    if (checkAll) {
+                        selectedVals.add(entry.val);
+                        intendedSelectedVals.add(entry.val);
+                    } else {
+                        selectedVals.delete(entry.val);
+                        intendedSelectedVals.delete(entry.val);
+                    }
+                });
+                isAllSelectedState = options.length > 0 && selectedVals.size === options.length;
+            } else if (pinnedIndependentFromAll) {
+                controlled.forEach(entry => {
                     entry.cb.checked = checkAll;
                     if (checkAll) {
                         selectedVals.add(entry.val);

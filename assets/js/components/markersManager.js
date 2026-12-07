@@ -489,7 +489,14 @@
                     'JC',
                     jcValues,
                     typeof applyMapFilters === 'function' ? applyMapFilters : undefined,
-                    { searchable: true, searchPlaceholder: 'Buscar JC...' }
+                    {
+                        searchable: true,
+                        searchPlaceholder: 'Buscar JC...',
+                        pinnedTopValues: ['SIN JC'],
+                        pinnedIndependentFromAll: true,
+                        selectAllLabel: '(Seleccionar todos los JC)',
+                        optionLabels: { 'SIN JC': '📭 Sin asignar (SIN JC)' }
+                    }
                 );
             } else {
                 if (typeof mapJcContr.setBaseOptions === 'function') {

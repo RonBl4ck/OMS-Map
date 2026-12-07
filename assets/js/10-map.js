@@ -492,7 +492,14 @@
                 "JC",
                 mapLocations.map(m => getTicketContractorJcForMap(m.ticket, m)),
                 applyMapFilters,
-                { searchable: true, searchPlaceholder: "Buscar JC..." }
+                {
+                    searchable: true,
+                    searchPlaceholder: "Buscar JC...",
+                    pinnedTopValues: ["SIN JC"],
+                    pinnedIndependentFromAll: true,
+                    selectAllLabel: "(Seleccionar todos los JC)",
+                    optionLabels: { "SIN JC": "📭 Sin asignar (SIN JC)" }
+                }
             );
             if (typeof initSedLayerMultiSelect === 'function') {
                 mapCtrlCapaSed = syncSedLayerControl(mapCtrlCapaSed, "mapMultiCapaSed", "Capa SED", applyMapFilters);
