@@ -6967,6 +6967,34 @@
         }
     }
 
+    function getOperaLogClientCacheTtlMs(nowDate = new Date()) {
+        const target = nowDate instanceof Date ? nowDate : new Date(nowDate);
+        let hour = 12;
+        try {
+            const parts = new Intl.DateTimeFormat('en-US', {
+                timeZone: 'America/Lima',
+                hour: '2-digit',
+                hour12: false
+            }).formatToParts(target);
+            const hPart = parts.find(p => p.type === 'hour');
+            if (hPart) {
+                hour = parseInt(hPart.value, 10) % 24;
+            }
+        } catch (_) {
+            hour = ((target.getUTCHours() - 5) + 24) % 24;
+        }
+        return (hour >= 6 && hour < 11) ? (5 * 60 * 1000) : (25 * 60 * 1000);
+    }
+
+    function getOperaLogCacheStorage() {
+        try {
+            if (typeof localStorage !== 'undefined' && localStorage) return localStorage;
+            if (typeof window !== 'undefined' && window.localStorage) return window.localStorage;
+            if (root && root.localStorage) return root.localStorage;
+        } catch (_) {}
+        return getStorage();
+    }
+
     function getOperaLogSessionCacheKey(storage) {
         const rawAssigned = storage ? cleanVal(storage.getItem('oms_assigned_contractor')).toUpperCase() : '';
         const assignedContractor = (rawAssigned && rawAssigned !== '*') ? rawAssigned : '';
@@ -6975,31 +7003,33 @@
     }
 
     function syncOperaLogCacheWithStorage() {
-        const storage = getStorage();
-        const cacheKey = getOperaLogSessionCacheKey(storage);
-        if (storage !== _operaLogCachedStorageRef || cacheKey !== _operaLogCachedKey) {
+        const sessionRef = getStorage();
+        const cacheStorage = getOperaLogCacheStorage();
+        const cacheKey = getOperaLogSessionCacheKey(sessionRef);
+        const ttlMs = getOperaLogClientCacheTtlMs();
+        if (cacheStorage !== _operaLogCachedStorageRef || cacheKey !== _operaLogCachedKey) {
             _operaLogTurnsCache = [];
             _operaLogCachedAt = 0;
-            _operaLogCachedStorageRef = storage;
+            _operaLogCachedStorageRef = cacheStorage;
             _operaLogCachedKey = cacheKey;
         }
-        if (_operaLogTurnsCache.length === 0 && storage) {
+        if (_operaLogTurnsCache.length === 0 && cacheStorage) {
             try {
-                const raw = storage.getItem(cacheKey);
+                const raw = cacheStorage.getItem(cacheKey);
                 if (raw) {
                     const parsed = JSON.parse(raw);
                     const ts = parsed && typeof parsed === 'object' ? Number(parsed.ts ?? parsed.timestamp ?? 0) : 0;
                     const rows = parsed && Array.isArray(parsed.rows) ? parsed.rows : (parsed && Array.isArray(parsed.data) ? parsed.data : null);
-                    if (rows && ts > 0 && (Date.now() - ts) < OPERALOG_CACHE_TTL_MS) {
+                    if (rows && ts > 0 && (Date.now() - ts) < ttlMs) {
                         _operaLogTurnsCache = rows.map(normalizeTurnRow).filter(Boolean);
                         _operaLogCachedAt = ts;
-                    } else if (ts > 0 && (Date.now() - ts) >= OPERALOG_CACHE_TTL_MS) {
-                        storage.removeItem(cacheKey);
+                    } else if (ts > 0 && (Date.now() - ts) >= ttlMs) {
+                        cacheStorage.removeItem(cacheKey);
                     }
                 }
             } catch (_) {}
         }
-        return { storage, cacheKey };
+        return { storage: sessionRef, cacheStorage, cacheKey, ttlMs };
     }
 
     function isOperaLogLoading() {
@@ -7022,8 +7052,8 @@
     }
 
     async function loadContractorOperaLogTurns(forceRefresh = false) {
-        const { storage, cacheKey } = syncOperaLogCacheWithStorage();
-        const isFresh = !forceRefresh && _operaLogTurnsCache.length > 0 && (Date.now() - _operaLogCachedAt) < OPERALOG_CACHE_TTL_MS;
+        const { storage, cacheStorage, cacheKey, ttlMs } = syncOperaLogCacheWithStorage();
+        const isFresh = !forceRefresh && _operaLogTurnsCache.length > 0 && (Date.now() - _operaLogCachedAt) < ttlMs;
         if (isFresh) {
             return { ok: true, rows: _operaLogTurnsCache };
         }
@@ -7056,11 +7086,11 @@
                 const now = Date.now();
                 _operaLogTurnsCache = normalized;
                 _operaLogCachedAt = now;
-                _operaLogCachedStorageRef = storage;
+                _operaLogCachedStorageRef = cacheStorage;
                 _operaLogCachedKey = cacheKey;
-                if (storage) {
+                if (cacheStorage) {
                     try {
-                        storage.setItem(cacheKey, JSON.stringify({ ts: now, rows: normalized }));
+                        cacheStorage.setItem(cacheKey, JSON.stringify({ ts: now, rows: normalized }));
                     } catch (_) {}
                 }
                 return { ok: Boolean(data && data.ok !== false), rows: normalized, contratista: data && data.contratista };
@@ -7573,7 +7603,8 @@
         return saveContractorLog(finalPayload);
     }
 
-    async function loadContractorLogsLive() {
+    async function loadContractorLogsLive(options = {}) {
+        const forceRefresh = Boolean(options && options.forceRefresh === true);
         const storage = getStorage();
         const token = storage ? (storage.getItem('oms_auth_token') || '') : '';
         const fetchFn = (typeof fetch === 'function') ? fetch : (typeof window !== 'undefined' ? window.fetch : null);
@@ -7581,7 +7612,8 @@
             return { ok: false, liveSupported: false, rows: [] };
         }
         try {
-            const resp = await fetchFn('/api/update-contractor-status', {
+            const url = forceRefresh ? '/api/update-contractor-status?force=1' : '/api/update-contractor-status';
+            const resp = await fetchFn(url, {
                 method: 'GET',
                 headers: {
                     'Authorization': `Bearer ${token}`
@@ -8584,6 +8616,7 @@
         getContractorDataForTicket,
         addContractorLogOptimistic,
         loadContractorOperaLogTurns,
+        getOperaLogClientCacheTtlMs,
         isOperaLogLoading,
         getJcCandidates,
         resolveJcTurnSmart,
@@ -13871,14 +13904,49 @@
         return '';
     }
 
+    function getOperaLogClientCacheTtlMs(nowDate = new Date()) {
+        const target = nowDate instanceof Date ? nowDate : new Date(nowDate);
+        let hour = 12;
+        try {
+            const parts = new Intl.DateTimeFormat('en-US', {
+                timeZone: 'America/Lima',
+                hour: '2-digit',
+                hour12: false
+            }).formatToParts(target);
+            const hPart = parts.find(p => p.type === 'hour');
+            if (hPart) {
+                hour = parseInt(hPart.value, 10) % 24;
+            }
+        } catch (_) {
+            hour = ((target.getUTCHours() - 5) + 24) % 24;
+        }
+        return (hour >= 6 && hour < 11) ? (5 * 60 * 1000) : (25 * 60 * 1000);
+    }
+
+    function getCacheStorage() {
+        try {
+            if (typeof localStorage !== 'undefined' && localStorage) return localStorage;
+            if (typeof window !== 'undefined' && window.localStorage) return window.localStorage;
+            if (root && root.localStorage) return root.localStorage;
+        } catch (_) {}
+        try {
+            if (typeof sessionStorage !== 'undefined' && sessionStorage) return sessionStorage;
+            if (typeof window !== 'undefined' && window.sessionStorage) return window.sessionStorage;
+            if (root && root.sessionStorage) return root.sessionStorage;
+        } catch (_) {}
+        return null;
+    }
+
     function readSessionCache(fecha) {
         try {
-            if (typeof sessionStorage === 'undefined') return null;
-            const raw = sessionStorage.getItem('oms_operalog_bt_turns_' + fecha);
+            const storage = getCacheStorage();
+            if (!storage) return null;
+            const raw = storage.getItem('oms_operalog_bt_turns_' + fecha);
             if (!raw) return null;
             const parsed = JSON.parse(raw);
             if (!parsed || !Array.isArray(parsed.rows)) return null;
-            if (Date.now() - (parsed.ts || 0) > CACHE_TTL_MS) return null;
+            const ttlMs = getOperaLogClientCacheTtlMs();
+            if (Date.now() - (parsed.ts || 0) > ttlMs) return null;
             return parsed.rows;
         } catch (_) {
             return null;
@@ -13887,8 +13955,9 @@
 
     function writeSessionCache(fecha, rows) {
         try {
-            if (typeof sessionStorage === 'undefined') return;
-            sessionStorage.setItem('oms_operalog_bt_turns_' + fecha, JSON.stringify({
+            const storage = getCacheStorage();
+            if (!storage) return;
+            storage.setItem('oms_operalog_bt_turns_' + fecha, JSON.stringify({
                 ts: Date.now(),
                 rows
             }));
@@ -13902,7 +13971,8 @@
             return { ok: false, configured: false, fecha, rows: cachedRows };
         }
 
-        const isMemFresh = !forceRefresh && cachedFecha === fecha && cachedRows.length > 0 && (Date.now() - cachedAt) < CACHE_TTL_MS;
+        const ttlMs = getOperaLogClientCacheTtlMs();
+        const isMemFresh = !forceRefresh && cachedFecha === fecha && cachedRows.length > 0 && (Date.now() - cachedAt) < ttlMs;
         if (isMemFresh) {
             return { ok: true, configured: true, fecha, rows: cachedRows };
         }
@@ -14170,6 +14240,7 @@
 
     return {
         loadTodayTurns,
+        getOperaLogClientCacheTtlMs,
         normalizeTurnRows,
         getFieldCandidates,
         findMatchByJcName,

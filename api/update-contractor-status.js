@@ -64,12 +64,31 @@ function parseEnabledContractors(raw) {
     ));
 }
 
+const LIVE_LOGS_CACHE_TTL_MS = 45 * 1000;
+const CLOSURES_CACHE_TTL_MS = 5 * 60 * 1000;
+const liveLogsCache = new Map();
+const closuresCache = new Map();
+
+function clearContractorStatusCache() {
+    liveLogsCache.clear();
+    closuresCache.clear();
+}
+
+let localConfigCache = { path: '', mtimeMs: -1, value: null };
 function readLocalConfig() {
     try {
         const configPath = path.join(process.cwd(), 'config.json');
-        if (fs.existsSync(configPath)) {
-            return JSON.parse(fs.readFileSync(configPath, 'utf-8'));
+        if (!fs.existsSync(configPath)) {
+            localConfigCache = { path: configPath, mtimeMs: -1, value: null };
+            return null;
         }
+        const stat = fs.statSync(configPath);
+        if (localConfigCache.path === configPath && localConfigCache.mtimeMs === stat.mtimeMs) {
+            return localConfigCache.value;
+        }
+        const parsed = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
+        localConfigCache = { path: configPath, mtimeMs: stat.mtimeMs, value: parsed };
+        return parsed;
     } catch (_) {}
     return null;
 }
@@ -462,7 +481,7 @@ function authenticateContractorRequest(req, localCfg) {
     };
 }
 
-module.exports = async (req, res) => {
+const handler = async (req, res) => {
     res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,POST');
@@ -498,6 +517,9 @@ module.exports = async (req, res) => {
             }
 
             const scope = getQueryParam(req, 'scope').toLowerCase();
+            const forceParam = getQueryParam(req, 'force');
+            const forceRefresh = forceParam === '1' || forceParam.toLowerCase() === 'true';
+
             if (scope === 'closures') {
                 const cerrarOmsSpreadsheetId =
                     process.env.CERRAR_OMS_SPREADSHEET_ID ||
@@ -508,10 +530,36 @@ module.exports = async (req, res) => {
                     (localCfg && localCfg.closed_contractor_spreadsheet_id) ||
                     DEFAULT_CLOSED_CONTRACTOR_SPREADSHEET_ID;
 
-                const [rawCierreOmsRows, rawContractorClosedRows] = await Promise.all([
-                    fetchGvizCsvRows(cerrarOmsSpreadsheetId, 'CIERRE_OMS'),
-                    fetchGvizCsvRows(closedContractorSpreadsheetId, 'SEGUIMIENTO_CONTRATISTA_CERRADOS')
-                ]);
+                const closuresCacheKey = `${cerrarOmsSpreadsheetId}|${closedContractorSpreadsheetId}`;
+                let rawCierreOmsRows = null;
+                let rawContractorClosedRows = null;
+
+                if (!forceRefresh) {
+                    const cached = closuresCache.get(closuresCacheKey);
+                    if (
+                        cached &&
+                        (Date.now() - cached.ts) < CLOSURES_CACHE_TTL_MS &&
+                        Array.isArray(cached.rawCierreOmsRows) &&
+                        Array.isArray(cached.rawContractorClosedRows)
+                    ) {
+                        rawCierreOmsRows = cached.rawCierreOmsRows;
+                        rawContractorClosedRows = cached.rawContractorClosedRows;
+                    }
+                }
+
+                if (!rawCierreOmsRows || !rawContractorClosedRows) {
+                    const [fetchedCierreOms, fetchedContractorClosed] = await Promise.all([
+                        fetchGvizCsvRows(cerrarOmsSpreadsheetId, 'CIERRE_OMS'),
+                        fetchGvizCsvRows(closedContractorSpreadsheetId, 'SEGUIMIENTO_CONTRATISTA_CERRADOS')
+                    ]);
+                    rawCierreOmsRows = fetchedCierreOms;
+                    rawContractorClosedRows = fetchedContractorClosed;
+                    closuresCache.set(closuresCacheKey, {
+                        ts: Date.now(),
+                        rawCierreOmsRows,
+                        rawContractorClosedRows
+                    });
+                }
 
                 const cierreOmsRows = filterRowsForRole(rawCierreOmsRows, tokenRole, tokenContractorUpper);
                 const contractorClosedRows = filterRowsForRole(rawContractorClosedRows, tokenRole, tokenContractorUpper);
@@ -529,6 +577,18 @@ module.exports = async (req, res) => {
                 return sendJson(res, 200, { success: true, liveSupported: false, rows: [] });
             }
 
+            if (!forceRefresh) {
+                const cached = liveLogsCache.get(webhookUrl);
+                if (cached && (Date.now() - cached.ts) < LIVE_LOGS_CACHE_TTL_MS && Array.isArray(cached.rawRows)) {
+                    const filteredRows = filterRowsForRole(cached.rawRows, tokenRole, tokenContractorUpper);
+                    return sendJson(res, 200, {
+                        success: true,
+                        liveSupported: true,
+                        rows: filteredRows
+                    });
+                }
+            }
+
             const sep = webhookUrl.includes('?') ? '&' : '?';
             const liveUrl = `${webhookUrl}${sep}action=get_contractor_logs`;
 
@@ -543,13 +603,11 @@ module.exports = async (req, res) => {
 
                 const data = await parseGasJsonResponse(gasResp);
                 if (data && data.success && Array.isArray(data.rows)) {
-                    const filteredRows = tokenRole === 'contractor'
-                        ? data.rows.filter((r) => {
-                            if (!r || typeof r !== 'object') return false;
-                            const rowEmp = String(r.Empresa || r.empresa || r.Contratista || r.contratista || '').trim().toUpperCase();
-                            return rowEmp === tokenContractorUpper;
-                        })
-                        : data.rows;
+                    liveLogsCache.set(webhookUrl, {
+                        ts: Date.now(),
+                        rawRows: data.rows
+                    });
+                    const filteredRows = filterRowsForRole(data.rows, tokenRole, tokenContractorUpper);
 
                     return sendJson(res, 200, {
                         success: true,
@@ -648,6 +706,7 @@ module.exports = async (req, res) => {
             }
 
             deleteFromLocalBackup(tickets, targetEmpresa);
+            clearContractorStatusCache();
 
             return sendJson(res, 200, {
                 success: true,
@@ -730,6 +789,7 @@ module.exports = async (req, res) => {
             }
 
             appendLocalBackup(sanitizedEntries);
+            clearContractorStatusCache();
 
             return sendJson(res, 200, {
                 success: true,
@@ -813,6 +873,7 @@ module.exports = async (req, res) => {
 
         // 5. Respaldo local (solo fuera de Vercel)
         appendLocalBackup([entry]);
+        clearContractorStatusCache();
 
         const responsePayload = {
             success: true,
@@ -829,3 +890,6 @@ module.exports = async (req, res) => {
         return sendJson(res, 500, { success: false, message: 'Error interno del servidor: ' + error.message });
     }
 };
+
+handler._clearContractorStatusCache = clearContractorStatusCache;
+module.exports = handler;

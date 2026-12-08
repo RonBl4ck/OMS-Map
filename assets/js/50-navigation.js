@@ -140,6 +140,9 @@
             if (typeof window.renderContratistaView === 'function') {
                 window.renderContratistaView();
             }
+            if (typeof window !== 'undefined' && typeof window.loadContractorClosureHistory === 'function') {
+                window.loadContractorClosureHistory({ forceRefresh: false }).catch(() => {});
+            }
         }
 
         selectPrimaryView('map');

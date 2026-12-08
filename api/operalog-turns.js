@@ -47,12 +47,21 @@ function parseEnabledContractors(raw) {
     ));
 }
 
+let localConfigCache = { path: '', mtimeMs: -1, value: null };
 function readLocalConfig() {
     try {
         const configPath = path.join(process.cwd(), 'config.json');
-        if (fs.existsSync(configPath)) {
-            return JSON.parse(fs.readFileSync(configPath, 'utf-8'));
+        if (!fs.existsSync(configPath)) {
+            localConfigCache = { path: configPath, mtimeMs: -1, value: null };
+            return null;
         }
+        const stat = fs.statSync(configPath);
+        if (localConfigCache.path === configPath && localConfigCache.mtimeMs === stat.mtimeMs) {
+            return localConfigCache.value;
+        }
+        const parsed = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
+        localConfigCache = { path: configPath, mtimeMs: stat.mtimeMs, value: parsed };
+        return parsed;
     } catch (_) {}
     return null;
 }
@@ -120,8 +129,33 @@ function getLimaTodayStr() {
     }
 }
 
-const CACHE_TTL_MS = 90 * 1000;
+const MORNING_CACHE_TTL_MS = 60 * 1000;
+const DEFAULT_CACHE_TTL_MS = 15 * 60 * 1000;
 const turnApiCache = new Map();
+
+function getLimaHour(nowDate = new Date()) {
+    const dateObj = nowDate instanceof Date ? nowDate : new Date(nowDate);
+    try {
+        const hourStr = new Intl.DateTimeFormat('en-US', {
+            timeZone: 'America/Lima',
+            hour: '2-digit',
+            hour12: false
+        }).format(dateObj);
+        const parsed = Number.parseInt(hourStr, 10);
+        if (Number.isFinite(parsed)) {
+            return parsed === 24 ? 0 : parsed;
+        }
+    } catch (_) {}
+    const limaMs = dateObj.getTime() - (5 * 60 * 60 * 1000);
+    return new Date(limaMs).getUTCHours();
+}
+
+function getEffectiveOperaLogCacheTtlMs(nowDate = new Date()) {
+    const limaHour = getLimaHour(nowDate);
+    return (limaHour >= 6 && limaHour <= 10)
+        ? MORNING_CACHE_TTL_MS
+        : DEFAULT_CACHE_TTL_MS;
+}
 
 const handler = async (req, res) => {
     res.setHeader('Access-Control-Allow-Credentials', 'true');
@@ -190,10 +224,11 @@ const handler = async (req, res) => {
         const forceRefresh = forceParam === '1' || forceParam.toLowerCase() === 'true';
         const cacheKey = `${operalogGasUrl}|${fecha}|${requestedContractor}|${grupo}`;
 
+        const effectiveTtlMs = getEffectiveOperaLogCacheTtlMs();
         let rawRows = null;
         if (!forceRefresh) {
             const cached = turnApiCache.get(cacheKey);
-            if (cached && (Date.now() - cached.ts) < CACHE_TTL_MS && Array.isArray(cached.rawRows)) {
+            if (cached && (Date.now() - cached.ts) < effectiveTtlMs && Array.isArray(cached.rawRows)) {
                 rawRows = cached.rawRows;
             }
         }
@@ -255,4 +290,5 @@ const handler = async (req, res) => {
 };
 
 handler._clearOperaLogTurnsCache = () => turnApiCache.clear();
+handler._getEffectiveCacheTtlMs = getEffectiveOperaLogCacheTtlMs;
 module.exports = handler;

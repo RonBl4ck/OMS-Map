@@ -802,6 +802,7 @@ test('update-contractor-status: rechaza closeOms:true con 400 cuando estado es P
 
 test('update-contractor-status (GET): filtra estrictamente por contratista, permite admin ver todo y degrada con liveSupported:false en GAS antiguo', async () => {
     const handler = require('../api/update-contractor-status.js');
+    handler._clearContractorStatusCache();
     const alfacoToken = createAuthToken({ user: 'u_alfaco', role: 'contractor', contractor: 'ALFACO' });
     const cobraToken = createAuthToken({ user: 'u_cobra', role: 'contractor', contractor: 'COBRA' });
     const adminToken = createAuthToken({ user: 'admin_pluz', role: 'admin', contractor: '*' });
@@ -861,6 +862,7 @@ test('update-contractor-status (GET): filtra estrictamente por contratista, perm
             assert.equal(bodyAdmin.rows.length, 3, 'Admin debe recibir todas las filas');
 
             // Old GAS returning { success: true, status: "OK" } without rows[]
+            handler._clearContractorStatusCache();
             global.fetch = async () => ({
                 ok: true,
                 status: 200,

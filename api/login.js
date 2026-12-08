@@ -2,6 +2,8 @@
 // Endpoint Serverless compatible con Vercel y Node.js para autenticación con tokens HMAC-SHA256
 
 const { createAuthToken } = require('./_lib/auth-token');
+const { getCachedUsers } = require('./_lib/users-cache');
+const { readLocalConfig } = require('./_lib/local-config');
 
 module.exports = async (req, res) => {
     // Cabeceras CORS
@@ -42,19 +44,13 @@ module.exports = async (req, res) => {
 
         const usersSheetUrl = process.env.SHEETS_URL_USERS || process.env.SHEETS_URL_ACCESOS;
         let users = [];
+        let usersFromCache = false;
 
-        // 1. Si existe la URL de la hoja de Google Sheets para usuarios, la consultamos en servidor
+        // 1. Si existe la URL de la hoja de Google Sheets para usuarios, la consultamos con cache en memoria
         if (usersSheetUrl) {
-            try {
-                const fetchUrl = usersSheetUrl + (usersSheetUrl.includes('?') ? '&' : '?') + '_t=' + Date.now();
-                const response = await fetch(fetchUrl);
-                if (response.ok) {
-                    const csvText = await response.text();
-                    users = parseUsersCsv(csvText);
-                }
-            } catch (err) {
-                console.error("Error consultando Google Sheet de Usuarios:", err);
-            }
+            const cachedResult = await getCachedUsers({ sheetUrl: usersSheetUrl, parseUsersCsv });
+            users = cachedResult.users;
+            usersFromCache = cachedResult.fromCache;
         }
 
         // Obtener Carto Key de entorno o config local
@@ -71,20 +67,15 @@ module.exports = async (req, res) => {
 
         // 2. Fallback con variables de entorno o archivo local si la hoja no está configurada aún
         if (!users || users.length === 0 || !resolvedCartoKey) {
-            const fs = require('fs');
-            const path = require('path');
-            try {
-                const configPath = path.join(process.cwd(), 'config.json');
-                if (fs.existsSync(configPath)) {
-                    const cfg = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
-                    if ((!users || users.length === 0) && Array.isArray(cfg.users) && cfg.users.length > 0) {
-                        users = cfg.users;
-                    }
-                    if (!resolvedCartoKey && (cfg.carto_api_key || cfg.cartoApiKey || cfg.carto_key)) {
-                        resolvedCartoKey = cfg.carto_api_key || cfg.cartoApiKey || cfg.carto_key;
-                    }
+            const cfg = readLocalConfig();
+            if (cfg) {
+                if ((!users || users.length === 0) && Array.isArray(cfg.users) && cfg.users.length > 0) {
+                    users = cfg.users;
                 }
-            } catch(e) {}
+                if (!resolvedCartoKey && (cfg.carto_api_key || cfg.cartoApiKey || cfg.carto_key)) {
+                    resolvedCartoKey = cfg.carto_api_key || cfg.cartoApiKey || cfg.carto_key;
+                }
+            }
         }
 
         const cleanUser = String(user).trim().toUpperCase();
@@ -128,12 +119,22 @@ module.exports = async (req, res) => {
             return res.end(payload);
         }
 
-        // 4. Validación contra usuarios registrados
-        const match = users.find(u => 
+        // 4. Validación contra usuarios registrados (con refresco automático ante fallo de auth si vino de cache)
+        const findUserMatch = (list) => list.find(u => 
             String(u.user || '').trim().toUpperCase() === cleanUser &&
             String(u.password || '').trim() === cleanPass &&
             (u.estado ? String(u.estado).trim().toLowerCase() !== 'inactivo' : true)
         );
+
+        let match = findUserMatch(users);
+
+        if (!match && usersSheetUrl && usersFromCache) {
+            const refreshed = await getCachedUsers({ sheetUrl: usersSheetUrl, parseUsersCsv, forceRefresh: true });
+            if (refreshed.users && refreshed.users.length > 0) {
+                users = refreshed.users;
+                match = findUserMatch(users);
+            }
+        }
 
         if (match) {
             const resolvedUser = match.user;
@@ -190,21 +191,16 @@ function buildUserConfig(role, cartoApiKey) {
     let sheetsUrlSupervisor = process.env.SHEETS_URL_SUPERVISOR || "";
 
     if (!sheetsUrl || !sheetsUrlEjecutados || !sheetsUrlLlamadas || !sheetsUrlTecnicos || !sheetsUrlSedCriticas || !sheetsUrlSuministrosImportantes || !sheetsUrlSupervisor) {
-        try {
-            const fs = require('fs');
-            const path = require('path');
-            const configPath = path.join(process.cwd(), 'config.json');
-            if (fs.existsSync(configPath)) {
-                const cfg = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
-                if (!sheetsUrl && cfg.sheets_url) sheetsUrl = cfg.sheets_url;
-                if (!sheetsUrlEjecutados && cfg.sheets_url_ejecutados) sheetsUrlEjecutados = cfg.sheets_url_ejecutados;
-                if (!sheetsUrlLlamadas && cfg.sheets_url_llamadas) sheetsUrlLlamadas = cfg.sheets_url_llamadas;
-                if (!sheetsUrlTecnicos && cfg.sheets_url_tecnicos) sheetsUrlTecnicos = cfg.sheets_url_tecnicos;
-                if (!sheetsUrlSedCriticas && cfg.sheets_url_sed_criticas) sheetsUrlSedCriticas = cfg.sheets_url_sed_criticas;
-                if (!sheetsUrlSuministrosImportantes && cfg.sheets_url_suministros_importantes) sheetsUrlSuministrosImportantes = cfg.sheets_url_suministros_importantes;
-                if (!sheetsUrlSupervisor && cfg.sheets_url_supervisor) sheetsUrlSupervisor = cfg.sheets_url_supervisor;
-            }
-        } catch (_) {}
+        const cfg = readLocalConfig();
+        if (cfg) {
+            if (!sheetsUrl && cfg.sheets_url) sheetsUrl = cfg.sheets_url;
+            if (!sheetsUrlEjecutados && cfg.sheets_url_ejecutados) sheetsUrlEjecutados = cfg.sheets_url_ejecutados;
+            if (!sheetsUrlLlamadas && cfg.sheets_url_llamadas) sheetsUrlLlamadas = cfg.sheets_url_llamadas;
+            if (!sheetsUrlTecnicos && cfg.sheets_url_tecnicos) sheetsUrlTecnicos = cfg.sheets_url_tecnicos;
+            if (!sheetsUrlSedCriticas && cfg.sheets_url_sed_criticas) sheetsUrlSedCriticas = cfg.sheets_url_sed_criticas;
+            if (!sheetsUrlSuministrosImportantes && cfg.sheets_url_suministros_importantes) sheetsUrlSuministrosImportantes = cfg.sheets_url_suministros_importantes;
+            if (!sheetsUrlSupervisor && cfg.sheets_url_supervisor) sheetsUrlSupervisor = cfg.sheets_url_supervisor;
+        }
     }
 
     if (!sheetsUrlSupervisor && sheetsUrl && sheetsUrl.includes('docs.google.com/spreadsheets') && !sheetsUrl.includes('/d/e/')) {

@@ -3,6 +3,90 @@
 // ==========================================
 
 const OMS_CACHE_TTL_MS = 5 * 60 * 1000;
+const SED_LAYERS_CACHE_TTL_MS = 45 * 60 * 1000;
+const CONTRACTOR_CLOSURES_CACHE_TTL_MS = 10 * 60 * 1000;
+const PERSISTED_SESSION_KEY = 'oms_persisted_session_v1';
+
+function decodeAuthTokenExp(token) {
+    if (typeof token !== 'string' || !token) return null;
+    const payloadPart = token.split('.')[0];
+    if (!payloadPart) return null;
+    try {
+        let b64 = payloadPart.replace(/-/g, '+').replace(/_/g, '/');
+        while (b64.length % 4 !== 0) b64 += '=';
+        let jsonStr = '';
+        if (typeof atob === 'function') {
+            jsonStr = atob(b64);
+        } else if (typeof Buffer !== 'undefined') {
+            jsonStr = Buffer.from(b64, 'base64').toString('utf8');
+        } else {
+            return null;
+        }
+        const parsed = JSON.parse(jsonStr);
+        if (parsed && typeof parsed.exp === 'number' && Number.isFinite(parsed.exp)) {
+            return parsed.exp;
+        }
+        return null;
+    } catch (_) {
+        return null;
+    }
+}
+
+function persistSessionToLocalStorage({ token, user, contractor, role, cartoApiKey } = {}) {
+    const localStorageRef = (typeof localStorage !== 'undefined') ? localStorage : (typeof window !== 'undefined' ? window.localStorage : null);
+    if (!localStorageRef || !token) return;
+    try {
+        const decodedExp = decodeAuthTokenExp(token);
+        const exp = (typeof decodedExp === 'number' && Number.isFinite(decodedExp))
+            ? decodedExp
+            : (Date.now() + 24 * 3600 * 1000);
+        localStorageRef.setItem(PERSISTED_SESSION_KEY, JSON.stringify({
+            token,
+            user,
+            contractor,
+            role,
+            cartoApiKey: cartoApiKey || '',
+            exp
+        }));
+    } catch (_) {}
+}
+
+function hydrateSessionFromLocalStorage() {
+    const storage = (typeof sessionStorage !== 'undefined') ? sessionStorage : (typeof window !== 'undefined' ? window.sessionStorage : null);
+    if (storage && storage.getItem('oms_auth_token')) {
+        return true;
+    }
+    const localStorageRef = (typeof localStorage !== 'undefined') ? localStorage : (typeof window !== 'undefined' ? window.localStorage : null);
+    if (!localStorageRef) return false;
+    try {
+        const raw = localStorageRef.getItem(PERSISTED_SESSION_KEY);
+        if (!raw) return false;
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object' || !parsed.token || typeof parsed.exp !== 'number' || Date.now() >= parsed.exp) {
+            try { localStorageRef.removeItem(PERSISTED_SESSION_KEY); } catch (_) {}
+            return false;
+        }
+        if (storage) {
+            storage.setItem('oms_auth_token', parsed.token);
+            if (parsed.user !== undefined && parsed.user !== null) storage.setItem('oms_user_id', parsed.user);
+            if (parsed.contractor !== undefined && parsed.contractor !== null) storage.setItem('oms_assigned_contractor', parsed.contractor);
+            if (parsed.role !== undefined && parsed.role !== null) storage.setItem('oms_user_role', parsed.role);
+            if (parsed.cartoApiKey) storage.setItem('oms_carto_key', parsed.cartoApiKey);
+        }
+        return true;
+    } catch (_) {
+        try { localStorageRef.removeItem(PERSISTED_SESSION_KEY); } catch (__) {}
+        return false;
+    }
+}
+
+function clearPersistedSession() {
+    const localStorageRef = (typeof localStorage !== 'undefined') ? localStorage : (typeof window !== 'undefined' ? window.localStorage : null);
+    if (!localStorageRef) return;
+    try {
+        localStorageRef.removeItem(PERSISTED_SESSION_KEY);
+    } catch (_) {}
+}
 
 /**
  * Reconstruye supervisorRecordsMap y supervisorRecordsBySedMap desde las filas CSV de SEGUIMIENTO_SUPERVISOR.
@@ -470,6 +554,7 @@ function updateUserBadge() {
     const btnLogout = document.getElementById("btnLogout");
     if (btnLogout) {
         btnLogout.onclick = () => {
+            clearPersistedSession();
             sessionStorage.clear();
             location.reload();
         };
@@ -491,7 +576,8 @@ function isPageReloadNavigation() {
     return false;
 }
 
-async function loadContractorClosureHistory() {
+async function loadContractorClosureHistory(options = {}) {
+    const forceRefresh = Boolean(options && options.forceRefresh);
     if (typeof CONTRACTOR_SUPERVISION_ACTIVE === 'undefined' || !CONTRACTOR_SUPERVISION_ACTIVE) {
         if (typeof window !== 'undefined') {
             window.contractorCierreOmsRecords = [];
@@ -514,12 +600,46 @@ async function loadContractorClosureHistory() {
         return { success: false, cierreOmsRows: [], contractorClosedRows: [] };
     }
 
+    if (!forceRefresh) {
+        const cached = getSessionCache('oms_contractor_closures_v1', CONTRACTOR_CLOSURES_CACHE_TTL_MS);
+        if (cached && Array.isArray(cached.cierreOmsRows) && Array.isArray(cached.contractorClosedRows)) {
+            if (typeof window !== 'undefined') {
+                window.contractorCierreOmsRecords = cached.cierreOmsRows;
+                window.contractorClosedHistoryRecords = cached.contractorClosedRows;
+            } else if (typeof globalThis !== 'undefined') {
+                globalThis.contractorCierreOmsRecords = cached.cierreOmsRows;
+                globalThis.contractorClosedHistoryRecords = cached.contractorClosedRows;
+            }
+            if (typeof omsStore !== 'undefined' && typeof omsStore.setState === 'function') {
+                omsStore.setState({
+                    contractorCierreOmsRecords: cached.cierreOmsRows,
+                    contractorClosedHistoryRecords: cached.contractorClosedRows
+                });
+            }
+            if (typeof renderContratistaView === 'function') {
+                renderContratistaView();
+            } else if (typeof window !== 'undefined' && typeof window.renderContratistaView === 'function') {
+                window.renderContratistaView();
+            }
+            return {
+                success: true,
+                cierreOmsRows: cached.cierreOmsRows,
+                contractorClosedRows: cached.contractorClosedRows,
+                fromCache: true
+            };
+        }
+    }
+
     try {
         const fetchFn = typeof fetchWithTimeout === 'function'
             ? (url, opts) => fetchWithTimeout(url, opts, 12000)
             : (url, opts) => fetch(url, opts);
 
-        const resp = await fetchFn('/api/update-contractor-status?scope=closures', {
+        const closuresUrl = forceRefresh
+            ? '/api/update-contractor-status?scope=closures&force=1'
+            : '/api/update-contractor-status?scope=closures';
+
+        const resp = await fetchFn(closuresUrl, {
             method: 'GET',
             headers: {
                 'Authorization': `Bearer ${token}`
@@ -537,6 +657,8 @@ async function loadContractorClosureHistory() {
 
         const cierreOmsRows = Array.isArray(data.cierreOmsRows) ? data.cierreOmsRows : [];
         const contractorClosedRows = Array.isArray(data.contractorClosedRows) ? data.contractorClosedRows : [];
+
+        setSessionCache('oms_contractor_closures_v1', { cierreOmsRows, contractorClosedRows });
 
         if (typeof window !== 'undefined') {
             window.contractorCierreOmsRecords = cierreOmsRows;
@@ -578,7 +700,9 @@ function _resetReloadCacheFlagForTests() {
     _reloadCacheClearedOnce = false;
 }
 
-async function loadData() {
+async function loadData(options = {}) {
+    const isSilent = Boolean(options && options.silent);
+    const forceApiRefresh = Boolean(options && options.forceApiRefresh);
     if (!_reloadCacheClearedOnce && isPageReloadNavigation()) {
         _reloadCacheClearedOnce = true;
         const reloadStorage = (typeof sessionStorage !== 'undefined') ? sessionStorage : (typeof window !== 'undefined' ? window.sessionStorage : null);
@@ -665,8 +789,8 @@ async function loadData() {
                     window.ContractorMapBulkManager.syncContractorMapToolbarVisibility();
                 }
             }
-            if (CONTRACTOR_SUPERVISION_ACTIVE && !isAdmin && typeof ContractorSupervisionService !== 'undefined' && typeof ContractorSupervisionService.loadContractorOperaLogTurns === 'function') {
-                ContractorSupervisionService.loadContractorOperaLogTurns(false).catch(() => {});
+            if (!isSilent && CONTRACTOR_SUPERVISION_ACTIVE && !isAdmin && typeof ContractorSupervisionService !== 'undefined' && typeof ContractorSupervisionService.loadContractorOperaLogTurns === 'function') {
+                ContractorSupervisionService.loadContractorOperaLogTurns(forceApiRefresh).catch(() => {});
             }
             GOOGLE_SHEET_CREACION_ODM_URL = (isAdmin && cfg.sheets_url_creacion_odm) ? cfg.sheets_url_creacion_odm : "";
             if (typeof window !== 'undefined') window.GOOGLE_SHEET_CREACION_ODM_URL = GOOGLE_SHEET_CREACION_ODM_URL;
@@ -675,8 +799,8 @@ async function loadData() {
             if (typeof omsStore !== 'undefined' && typeof omsStore.setState === 'function') {
                 omsStore.setState({ OPERALOG_GAS_URL: operalogGasUrl });
             }
-            if (isAdmin && operalogGasUrl && typeof OperaLogService !== 'undefined' && typeof OperaLogService.loadTodayTurns === 'function') {
-                OperaLogService.loadTodayTurns(false).then((res) => {
+            if (!isSilent && isAdmin && operalogGasUrl && typeof OperaLogService !== 'undefined' && typeof OperaLogService.loadTodayTurns === 'function') {
+                OperaLogService.loadTodayTurns(forceApiRefresh).then((res) => {
                     if (!res || !res.ok || !Array.isArray(res.rows) || res.rows.length === 0) return;
                     if (typeof renderTdOmsTable === 'function' && typeof getFilteredTdOms === 'function') {
                         renderTdOmsTable(getFilteredTdOms());
@@ -821,11 +945,12 @@ async function loadData() {
 
         const sedLayersPromise = (async () => {
             if (isAdmin) {
-                let cachedLayers = getSessionCache('oms_config_data_sed_layers', OMS_CACHE_TTL_MS);
+                let cachedLayers = forceApiRefresh ? null : getSessionCache('oms_config_data_sed_layers', SED_LAYERS_CACHE_TTL_MS);
                 if (!cachedLayers) {
                     try {
                         const token = (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('oms_auth_token') : null) || '';
-                        const resp = await fetchWithTimeout(`/api/sed-layers?role=${encodeURIComponent(userRole)}`, {
+                        const sedLayersUrl = `/api/sed-layers?role=${encodeURIComponent(userRole)}${forceApiRefresh ? '&force=1' : ''}`;
+                        const resp = await fetchWithTimeout(sedLayersUrl, {
                             headers: {
                                 'Authorization': `Bearer ${token}`,
                                 'x-user-role': userRole
@@ -861,7 +986,7 @@ async function loadData() {
         })();
 
         // Precarga paralela y no bloqueante de Bitácora Permanente por SED (exclusivo PLUZ / admin)
-        if (isAdmin && typeof SedBitacoraService !== 'undefined' && typeof SedBitacoraService.loadSedBitacoraFromApi === 'function') {
+        if (isAdmin && !isSilent && typeof SedBitacoraService !== 'undefined' && typeof SedBitacoraService.loadSedBitacoraFromApi === 'function') {
             SedBitacoraService.loadSedBitacoraFromApi().catch((e) => {
                 console.warn("⚠️ No se pudo precargar BITACORA_SED desde /api/sed-bitacora:", e);
             });
@@ -938,13 +1063,16 @@ async function loadData() {
 
         const contractorSupervisorPromise = (async () => {
             if (CONTRACTOR_SUPERVISION_ACTIVE) {
-                loadContractorClosureHistory().catch((err) => {
-                    console.warn("⚠️ Error no bloqueante cargando historial de cierres de contratista:", err);
-                });
+                const isContratistaViewActive = typeof document !== 'undefined' && document.body && document.body.dataset && document.body.dataset.primaryView === 'contratista';
+                if (forceApiRefresh || isContratistaViewActive) {
+                    loadContractorClosureHistory({ forceRefresh: forceApiRefresh }).catch((err) => {
+                        console.warn("⚠️ Error no bloqueante cargando historial de cierres de contratista:", err);
+                    });
+                }
 
                 if (typeof ContractorSupervisionService !== 'undefined' && typeof ContractorSupervisionService.loadContractorLogsLive === 'function') {
                     try {
-                        const liveRes = await ContractorSupervisionService.loadContractorLogsLive();
+                        const liveRes = await ContractorSupervisionService.loadContractorLogsLive({ forceRefresh: forceApiRefresh });
                         if (liveRes && liveRes.ok && liveRes.liveSupported) {
                             console.log(`👷 [Supervisión Contratista] ${typeof contractorRecordsMap !== 'undefined' ? contractorRecordsMap.size : liveRes.rows.length} tickets con reporte contratista cargados en vivo.`);
                             return;
@@ -1148,6 +1276,13 @@ async function handleLogin(selectedUser, passVal) {
             sessionStorage.setItem("oms_assigned_contractor", data.contractor);
             sessionStorage.setItem("oms_user_role", data.role);
         }
+        persistSessionToLocalStorage({
+            token: data.token || "authenticated",
+            user: data.user,
+            contractor: data.contractor,
+            role: data.role,
+            cartoApiKey: data.cartoApiKey
+        });
         if (data.config && data.role) {
             setSessionCache('oms_config_data_' + data.role, data.config);
         }
@@ -1199,12 +1334,13 @@ async function refreshLiveOmsData(options = {}) {
             storage.removeItem('oms_contractor_supervisor_csv');
             if (!options.silent) {
                 storage.removeItem('oms_config_data_sed_layers');
+                storage.removeItem('oms_contractor_closures_v1');
             }
         }
 
         const loadFn = (typeof loadData === 'function') ? loadData : (typeof window !== 'undefined' ? window.loadData : null);
         if (typeof loadFn === 'function') {
-            await loadFn();
+            await loadFn({ silent: Boolean(options.silent), forceApiRefresh: !options.silent });
         }
         if (typeof window !== 'undefined' && typeof window.renderContratistaView === 'function') {
             window.renderContratistaView();
@@ -1311,6 +1447,7 @@ async function loadPublicLoginProfiles() {
 
 function checkAuthentication() {
     initAuth();
+    hydrateSessionFromLocalStorage();
 
     const authOverlay = document.getElementById("authModalOverlay");
     const userInput = document.getElementById("authUserInput");
@@ -1421,17 +1558,28 @@ if (typeof window !== 'undefined') {
     window.refreshLiveOmsData = refreshLiveOmsData;
     window.startLiveOmsAutoRefresh = startLiveOmsAutoRefresh;
     window.initAuth = initAuth;
+    window.persistSessionToLocalStorage = persistSessionToLocalStorage;
+    window.hydrateSessionFromLocalStorage = hydrateSessionFromLocalStorage;
+    window.clearPersistedSession = clearPersistedSession;
 }
 
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
         OMS_CACHE_TTL_MS,
+        SED_LAYERS_CACHE_TTL_MS,
+        CONTRACTOR_CLOSURES_CACHE_TTL_MS,
+        PERSISTED_SESSION_KEY,
         getSessionCache,
         setSessionCache,
         fetchWithTimeout,
         rebuildOmsTicketIndex,
         isPageReloadNavigation,
         _resetReloadCacheFlagForTests,
+        decodeAuthTokenExp,
+        persistSessionToLocalStorage,
+        hydrateSessionFromLocalStorage,
+        clearPersistedSession,
+        loadContractorClosureHistory,
         get omsRecordsByTicketMap() {
             return (typeof window !== 'undefined' && window.omsRecordsByTicketMap)
                 || (typeof globalThis !== 'undefined' && globalThis.omsRecordsByTicketMap)

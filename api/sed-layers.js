@@ -4,6 +4,10 @@
 const fs = require('fs');
 const path = require('path');
 const { verifyAuthToken } = require('./_lib/auth-token');
+const { readLocalConfig } = require('./_lib/local-config');
+
+const SED_LAYERS_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutos
+const sedLayersCache = new Map(); // webhookUrl -> { layers, fetchedAt }
 
 function getPeruDateTimeString() {
     const now = new Date();
@@ -74,13 +78,10 @@ function resolveWebhookUrl(scriptUrlOverride) {
                      scriptUrlOverride || '';
 
     if (!webhookUrl) {
-        try {
-            const configPath = path.join(process.cwd(), 'config.json');
-            if (fs.existsSync(configPath)) {
-                const cfg = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
-                webhookUrl = cfg.google_script_supervisor_url || cfg.google_script_url || cfg.sheets_webhook_url || '';
-            }
-        } catch (_) {}
+        const cfg = readLocalConfig();
+        if (cfg) {
+            webhookUrl = cfg.google_script_supervisor_url || cfg.google_script_url || cfg.sheets_webhook_url || '';
+        }
     }
 
     if (!webhookUrl) {
@@ -142,7 +143,21 @@ function resolveEffectiveRole(req, body) {
     return role;
 }
 
-module.exports = async (req, res) => {
+function isForceRefreshRequested(req, body) {
+    if (body && body.force === true) return true;
+    const rawQueryForce = req.query && req.query.force;
+    if (rawQueryForce === '1' || rawQueryForce === 'true' || rawQueryForce === true) return true;
+    if (req.url && req.url.includes('?')) {
+        try {
+            const parsedUrl = new URL(req.url, 'http://localhost');
+            const qForce = String(parsedUrl.searchParams.get('force') || '').trim().toLowerCase();
+            if (qForce === '1' || qForce === 'true') return true;
+        } catch (_) {}
+    }
+    return false;
+}
+
+const handler = async (req, res) => {
     res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,POST');
@@ -172,6 +187,18 @@ module.exports = async (req, res) => {
 
     if (isGetAction) {
         const webhookUrl = resolveWebhookUrl(body.scriptUrl);
+        const forceRefresh = isForceRefreshRequested(req, body);
+
+        if (!forceRefresh && webhookUrl) {
+            const cached = sedLayersCache.get(webhookUrl);
+            if (cached && (Date.now() - cached.fetchedAt) < SED_LAYERS_CACHE_TTL_MS) {
+                const payload = JSON.stringify({ success: true, layers: cached.layers });
+                if (typeof res.status === 'function') return res.status(200).send(payload);
+                res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+                return res.end(payload);
+            }
+        }
+
         let layers = null;
 
         if (webhookUrl && webhookUrl.startsWith('http')) {
@@ -186,6 +213,7 @@ module.exports = async (req, res) => {
                     const data = await gasResp.json();
                     if (data && data.success && Array.isArray(data.layers)) {
                         layers = normalizeLayersArray(data.layers);
+                        sedLayersCache.set(webhookUrl, { layers, fetchedAt: Date.now() });
                     }
                 }
             } catch (_) {}
@@ -248,6 +276,7 @@ module.exports = async (req, res) => {
         }
 
         writeLocalBackupLayers(normalizedLayers);
+        sedLayersCache.clear();
 
         const payload = JSON.stringify({
             success: true,
@@ -265,3 +294,7 @@ module.exports = async (req, res) => {
         return res.end(payload);
     }
 };
+
+handler._clearSedLayersCache = () => sedLayersCache.clear();
+
+module.exports = handler;

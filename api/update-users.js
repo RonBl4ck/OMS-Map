@@ -1,6 +1,9 @@
 // api/update-users.js
 // Endpoint Serverless para actualizar usuarios y contraseñas en Google Sheets (Apps Script Webhook)
 
+const { invalidateUsersCache } = require('./_lib/users-cache');
+const { _clearLocalConfigCache } = require('./_lib/local-config');
+
 module.exports = async (req, res) => {
     res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Access-Control-Allow-Origin', '*');
@@ -106,9 +109,12 @@ module.exports = async (req, res) => {
                     const cfg = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
                     cfg.users = cleanUsers;
                     fs.writeFileSync(configPath, JSON.stringify(cfg, null, 2), 'utf-8');
+                    _clearLocalConfigCache();
                 }
             } catch (_) {}
         }
+
+        invalidateUsersCache();
 
         const payload = JSON.stringify({
             success: true,

@@ -54,6 +54,7 @@ function withEnv(overrides, fn) {
 
 test('closures scope: contratista ALFACO recibe SOLO filas ALFACO de CIERRE_OMS y SEGUIMIENTO_CONTRATISTA_CERRADOS (CAM y DELCROSA excluidos)', async () => {
     const handler = require('../api/update-contractor-status.js');
+    handler._clearContractorStatusCache();
     const alfacoToken = createAuthToken({ user: 'sup_alfaco', role: 'contractor', contractor: 'alfaco' });
     const originalFetch = global.fetch;
     const fetchedUrls = [];
@@ -133,6 +134,7 @@ test('closures scope: contratista ALFACO recibe SOLO filas ALFACO de CIERRE_OMS 
 
 test('closures scope: admin recibe todas las filas sin filtrar por empresa', async () => {
     const handler = require('../api/update-contractor-status.js');
+    handler._clearContractorStatusCache();
     const adminToken = createAuthToken({ user: 'admin_pluz', role: 'admin', contractor: '*' });
     const originalFetch = global.fetch;
 
@@ -213,6 +215,7 @@ test('closures scope: contratista NO habilitado recibe 403 y sin token recibe 40
 
 test('closures scope: parser CSV RFC-4180 maneja BOM, comas, comillas escapadas, saltos de línea en Descargo y fechas mixtas', async () => {
     const handler = require('../api/update-contractor-status.js');
+    handler._clearContractorStatusCache();
     const alfacoToken = createAuthToken({ user: 'sup_alfaco', role: 'contractor', contractor: 'ALFACO' });
     const originalFetch = global.fetch;
 
@@ -272,6 +275,7 @@ test('closures scope: parser CSV RFC-4180 maneja BOM, comas, comillas escapadas,
 
 test('closures scope: resiliencia cuando una hoja falla (error red, non-OK o HTML) retorna 200 con [] para la hoja fallida y filas válidas para la otra', async () => {
     const handler = require('../api/update-contractor-status.js');
+    handler._clearContractorStatusCache();
     const alfacoToken = createAuthToken({ user: 'sup_alfaco', role: 'contractor', contractor: 'ALFACO' });
     const originalFetch = global.fetch;
 
@@ -307,6 +311,7 @@ test('closures scope: resiliencia cuando una hoja falla (error red, non-OK o HTM
             assert.equal(bodyNet.contractorClosedRows[0].Ticket, '2660001');
 
             // Escenario B: CIERRE_OMS responde HTML (p. ej. login Google) y CERRADOS responde HTTP 500
+            handler._clearContractorStatusCache();
             global.fetch = async (url) => {
                 if (url.includes('sheet=CIERRE_OMS')) {
                     return { ok: true, status: 200, async text() { return '<!DOCTYPE html><html><body>Sign in</body></html>'; } };

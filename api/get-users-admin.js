@@ -1,6 +1,9 @@
 // api/get-users-admin.js
 // Endpoint Serverless para obtener usuarios (modo público sanitizado o modo admin con PIN maestro)
 
+const { getCachedUsers } = require('./_lib/users-cache');
+const { readLocalConfig } = require('./_lib/local-config');
+
 const DEFAULT_PUBLIC_PROFILES = [
     { user: 'ALFACO', contractor: 'ALFACO', role: 'contractor' },
     { user: 'COBRA', contractor: 'COBRA', role: 'contractor' },
@@ -51,6 +54,7 @@ module.exports = async (req, res) => {
         const isPublic = req.method === 'GET' || Boolean(body && body.public === true);
 
         if (!isPublic) {
+            res.setHeader('Cache-Control', 'private, no-cache, no-store, must-revalidate');
             const headerPin = req.headers && (req.headers['x-config-pin'] || req.headers['x-pin']);
             const { pin } = body || {};
             const inputPin = String(headerPin || pin || '').trim();
@@ -69,33 +73,19 @@ module.exports = async (req, res) => {
         let users = [];
 
         if (usersSheetUrl) {
-            try {
-                const fetchUrl = usersSheetUrl + (usersSheetUrl.includes('?') ? '&' : '?') + '_t=' + Date.now();
-                const response = await fetch(fetchUrl);
-                if (response.ok) {
-                    const csvText = await response.text();
-                    users = parseUsersCsv(csvText);
-                }
-            } catch (err) {
-                console.error("Error consultando Google Sheet de Usuarios:", err);
-            }
+            const cached = await getCachedUsers({ sheetUrl: usersSheetUrl, parseUsersCsv });
+            users = cached.users;
         }
 
         if (!users || users.length === 0) {
-            const fs = require('fs');
-            const path = require('path');
-            try {
-                const configPath = path.join(process.cwd(), 'config.json');
-                if (fs.existsSync(configPath)) {
-                    const cfg = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
-                    if (Array.isArray(cfg.users) && cfg.users.length > 0) {
-                        users = cfg.users;
-                    }
-                }
-            } catch(e) {}
+            const cfg = readLocalConfig();
+            if (cfg && Array.isArray(cfg.users) && cfg.users.length > 0) {
+                users = cfg.users;
+            }
         }
 
         if (isPublic) {
+            res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=3600');
             const profiles = (!users || users.length === 0)
                 ? DEFAULT_PUBLIC_PROFILES
                 : users
