@@ -309,6 +309,7 @@ test('5. 60-auth.js y 50-navigation.js: OCA solo accede a Mapa y Plazos, ocultan
     vm.runInContext(authJs, ctx);
     ctx.updateUserBadge();
 
+    assert.equal(elements.get('tabTdOms').style.display, 'none');
     assert.equal(elements.get('tabTecnicos').style.display, 'none');
     assert.equal(elements.get('tabSeguimientoDia').style.display, 'none');
     assert.equal(elements.get('tabLlamadas').style.display, 'none');
@@ -326,9 +327,15 @@ test('5. 60-auth.js y 50-navigation.js: OCA solo accede a Mapa y Plazos, ocultan
     // Verificar guards en 50-navigation.js
     let tracked = false;
     let productivity = false;
+    let dashboardRefreshed = false;
     ctx.loadTecnicos = () => { tracked = true; };
     ctx.renderSeguimientoDia = () => { productivity = true; };
+    ctx.refreshDashboard = () => { dashboardRefreshed = true; };
     vm.runInContext(navJs, ctx);
+
+    vm.runInContext('showDashboardView();', ctx);
+    assert.equal(dashboardRefreshed, false, 'OCA no debe poder abrir Métricas & Control / Plazos');
+    assert.equal(ctx.document.body.dataset.primaryView, 'map');
 
     ctx.window.showSeguimientoDiaView();
     assert.equal(productivity, false, 'OCA no debe poder abrir Balance Diario');

@@ -475,6 +475,8 @@ function updateUserBadge() {
     const isOca = userRole === 'oca';
     const canViewEstadoPluz = isAdmin || isOca;
     const isSuperAdmin = isAdmin && contractor.trim() === '*';
+    const tabTdOms = document.getElementById('tabTdOms');
+    if (tabTdOms) tabTdOms.style.display = isOca ? 'none' : '';
     const tabLlamadas = document.getElementById('tabLlamadas');
     if (tabLlamadas) tabLlamadas.style.display = isAdmin ? '' : 'none';
     const tabHistorialPluz = document.getElementById('tabHistorialPluz');

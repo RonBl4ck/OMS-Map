@@ -88,7 +88,12 @@
             setTimeout(() => leafletMap?.invalidateSize?.(), 0);
         }
 
+        function isOcaRole() {
+            return String(sessionStorage.getItem('oms_user_role') || '').trim().toLowerCase() === 'oca';
+        }
+
         function showDashboardView() {
+            if (isOcaRole()) return;
             selectPrimaryView('indicators');
             if (typeof requestAnimationFrame === 'function') {
                 requestAnimationFrame(() => {
@@ -98,10 +103,6 @@
                 refreshDashboard();
             }
         }
-        function isOcaRole() {
-            return String(sessionStorage.getItem('oms_user_role') || '').trim().toLowerCase() === 'oca';
-        }
-
         function showSeguimientoDiaView() {
             if (isOcaRole()) return;
             selectPrimaryView('productivity');
