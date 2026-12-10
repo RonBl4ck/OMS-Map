@@ -172,6 +172,37 @@
             return isAdmin && contractor === '*';
         }
 
+        function isCurrentUserOca() {
+            if (typeof sessionStorage === 'undefined') return false;
+            return String(sessionStorage.getItem('oms_user_role') || '').trim().toLowerCase() === 'oca';
+        }
+
+        function isStatusInExecution(status) {
+            if (status === null || status === undefined) return false;
+            const normalized = String(status)
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .replace(/\s+/g, ' ')
+                .trim()
+                .toUpperCase();
+            return normalized === 'EN EJECUCION';
+        }
+
+        function isRecordInExecution(recordOrEstado, estadoPluzOverride) {
+            if (recordOrEstado && typeof recordOrEstado === 'object') {
+                const estadoOms = recordOrEstado.estado !== undefined
+                    ? recordOrEstado.estado
+                    : getProp(recordOrEstado, 'Estados', 'Estado', 'WO_STATUS_NAME', 'estado');
+                const estadoPluz = estadoPluzOverride !== undefined
+                    ? estadoPluzOverride
+                    : (recordOrEstado.estado_pluz !== undefined
+                        ? recordOrEstado.estado_pluz
+                        : getTicketPluzStatus(recordOrEstado.ticket || getProp(recordOrEstado, 'Ticket', 'Ticket de Avería', 'ticket')));
+                return isStatusInExecution(estadoOms) || isStatusInExecution(estadoPluz);
+            }
+            return isStatusInExecution(recordOrEstado) || isStatusInExecution(estadoPluzOverride);
+        }
+
         function getSupervisorDataForTicket(ticket) {
             if (!ticket) return null;
             const key = String(ticket).trim().toLowerCase();
@@ -366,6 +397,9 @@
         if (typeof window !== 'undefined') {
             window.isCurrentUserAdmin = isCurrentUserAdmin;
             window.isCurrentUserSuperAdmin = isCurrentUserSuperAdmin;
+            window.isCurrentUserOca = isCurrentUserOca;
+            window.isStatusInExecution = isStatusInExecution;
+            window.isRecordInExecution = isRecordInExecution;
             window.recordMatchesAssignedContractor = recordMatchesAssignedContractor;
             window.cleanSupVal = cleanSupVal;
             window.getSupervisorDataForTicket = getSupervisorDataForTicket;

@@ -65,6 +65,8 @@
             const chkSumModal = document.getElementById("chkReincSuminModal");
             const onlyReincSum = chkSumModal ? chkSumModal.checked : false;
             const isAdmin = typeof isCurrentUserAdmin === 'function' ? isCurrentUserAdmin() : (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('oms_user_role') === 'admin');
+            const isOca = typeof isCurrentUserOca === 'function' ? isCurrentUserOca() : (typeof sessionStorage !== 'undefined' && String(sessionStorage.getItem('oms_user_role') || '').trim().toLowerCase() === 'oca');
+            const canViewEstadoPluz = isAdmin || isOca;
             const chkCritModal = document.getElementById("chkCriticaModal");
             const onlyCritModal = isAdmin && chkCritModal ? chkCritModal.checked : false;
             const chkImpModal = document.getElementById("chkImpSuminModal");
@@ -87,7 +89,7 @@
                 const matchDia = matchesMultiSelection(r.dia, selDias) && (!tdFilterDia || r.dia === tdFilterDia);
 
                 const itemEstPluz = r.estado_pluz || (typeof getTicketPluzStatus === 'function' ? getTicketPluzStatus(r.ticket) : 'SIN REGISTRO');
-                const matchEstPluz = !isAdmin || !hasEstPluzCtrl || matchesMultiSelection(itemEstPluz, selEstPluz);
+                const matchEstPluz = !canViewEstadoPluz || !hasEstPluzCtrl || matchesMultiSelection(itemEstPluz, selEstPluz);
                 const matchCapaSed = !isAdmin || !hasCapaSedCtrl || (typeof recordMatchesSedLayers === 'function' ? recordMatchesSedLayers(r, selCapasSed) : true);
 
                 let matchQuanticoCritico = true;
@@ -759,10 +761,12 @@
             const filterInput = document.getElementById("inputFilterTable");
             const query = filterInput ? filterInput.value.trim().toLowerCase() : "";
             const isPluz = typeof isCurrentUserAdmin === 'function' && isCurrentUserAdmin();
+            const isOca = typeof isCurrentUserOca === 'function' ? isCurrentUserOca() : (typeof sessionStorage !== 'undefined' && String(sessionStorage.getItem('oms_user_role') || '').trim().toLowerCase() === 'oca');
+            const showPluzOpCol = isPluz || isOca;
             const contrSvc = (typeof window !== 'undefined' && window.ContractorSupervisionService)
                 ? window.ContractorSupervisionService
                 : (typeof ContractorSupervisionService !== 'undefined' ? ContractorSupervisionService : null);
-            const isContractorSup = Boolean(contrSvc && typeof contrSvc.canEditContractorSupervision === 'function' && contrSvc.canEditContractorSupervision());
+            const isContractorSup = !isOca && Boolean(contrSvc && typeof contrSvc.canEditContractorSupervision === 'function' && contrSvc.canEditContractorSupervision());
 
             const thSupOp = document.getElementById("thSupervisorOperativoCol");
             const thSupCrit = document.getElementById("thSupervisorCriticoCol");
@@ -770,7 +774,7 @@
             const lblFilterQC = document.getElementById("lblFilterQuanticoCritico");
             const lblFilterOverdue = document.getElementById("lblFilterOverdue");
 
-            if (thSupOp) thSupOp.hidden = !isPluz;
+            if (thSupOp) thSupOp.hidden = !showPluzOpCol;
             if (thSupCrit) thSupCrit.hidden = !isPluz;
             if (thContractorSup) thContractorSup.hidden = !isContractorSup;
             if (lblFilterQC) lblFilterQC.style.display = isPluz ? "inline-flex" : "none";
@@ -794,9 +798,11 @@
                         String(r.odm || '').toLowerCase().includes(query) ||
                         String(r.hora_inicio || r.fecha_inicio || '').toLowerCase().includes(query);
                     if (baseMatch) return true;
-                    if (isPluz) {
-                        if (String(r.tecnico_fsm || '').toLowerCase().includes(query)) return true;
-                        if (typeof getSupervisorDataForTicket === 'function') {
+                    if (showPluzOpCol) {
+                        if (isPluz && String(r.tecnico_fsm || '').toLowerCase().includes(query)) return true;
+                        const itemEstPluz = r.estado_pluz || (typeof getTicketPluzStatus === 'function' ? getTicketPluzStatus(r.ticket) : 'SIN REGISTRO');
+                        if (String(itemEstPluz || '').toLowerCase().includes(query)) return true;
+                        if (isPluz && typeof getSupervisorDataForTicket === 'function') {
                             const sup = getSupervisorDataForTicket(r.ticket);
                             if (sup && sup.latest) {
                                 return String(sup.latest.estadoOperativo || sup.latest.estado || '').toLowerCase().includes(query) ||
@@ -867,7 +873,7 @@
 
             if (filtered.length === 0) {
                 const emptyMsg = query ? "No hay casos pendientes que coincidan con la búsqueda." : "No hay casos pendientes.";
-                const colSpanCount = isPluz ? 13 : (isContractorSup ? 12 : 11);
+                const colSpanCount = isPluz ? 13 : ((isOca || isContractorSup) ? 12 : 11);
                 tableBody.innerHTML = `<tr><td colspan="${colSpanCount}" class="td-empty-cell">${emptyMsg}</td></tr>`;
                 return;
             }
@@ -991,6 +997,22 @@
                             </td>
                         `;
                     }
+                } else if (isOca) {
+                    const opEstado = r.estado_pluz || (typeof getTicketPluzStatus === 'function' ? getTicketPluzStatus(r.ticket) : 'SIN REGISTRO');
+                    const hasEstadoPluz = opEstado && opEstado !== 'SIN REGISTRO';
+                    const opBadgeClass = hasEstadoPluz && typeof getSupervisorBadgeClass === 'function' ? getSupervisorBadgeClass(opEstado) : 'sup-status-generic';
+                    const supData = (typeof getSupervisorDataForTicket === 'function') ? getSupervisorDataForTicket(r.ticket) : null;
+                    const opJc = (supData && supData.latest && supData.latest.jefeCuadrilla) ? supData.latest.jefeCuadrilla : '';
+                    supOperativoTdHtml = `
+                        <td data-label="Estado (PLUZ)" class="td-cell-sup">
+                            ${hasEstadoPluz ? `
+                                <div class="sup-cell-top">
+                                    <span class="sup-status-badge ${opBadgeClass}">${escapeHtml(opEstado)}</span>
+                                </div>
+                                ${opJc ? `<div class="sup-cell-jc">JC: ${escapeHtml(opJc)}</div>` : ''}
+                            ` : `<span class="sup-cell-muted">SIN REGISTRO</span>`}
+                        </td>
+                    `;
                 } else if (isContractorSup && window.ContractorSupervisionService && typeof window.ContractorSupervisionService.renderContractorTableCellHtml === 'function') {
                     contractorSupTdHtml = window.ContractorSupervisionService.renderContractorTableCellHtml(r);
                     if (fsmMismatchNoteHtml && contractorSupTdHtml) {
@@ -2060,9 +2082,11 @@
                         String(r.odm || '').toLowerCase().includes(query) ||
                         String(r.hora_inicio || r.fecha_inicio || '').toLowerCase().includes(query);
                     if (baseMatch) return true;
-                    if (isPluz) {
-                        if (String(r.tecnico_fsm || '').toLowerCase().includes(query)) return true;
-                        if (typeof getSupervisorDataForTicket === 'function') {
+                    if (showPluzOpCol) {
+                        if (isPluz && String(r.tecnico_fsm || '').toLowerCase().includes(query)) return true;
+                        const itemEstPluz = r.estado_pluz || (typeof getTicketPluzStatus === 'function' ? getTicketPluzStatus(r.ticket) : 'SIN REGISTRO');
+                        if (String(itemEstPluz || '').toLowerCase().includes(query)) return true;
+                        if (isPluz && typeof getSupervisorDataForTicket === 'function') {
                             const sup = getSupervisorDataForTicket(r.ticket);
                             if (sup && sup.latest) {
                                 return String(sup.latest.estadoOperativo || sup.latest.estado || '').toLowerCase().includes(query) ||

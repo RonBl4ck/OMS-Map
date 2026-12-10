@@ -98,7 +98,12 @@
                 refreshDashboard();
             }
         }
+        function isOcaRole() {
+            return String(sessionStorage.getItem('oms_user_role') || '').trim().toLowerCase() === 'oca';
+        }
+
         function showSeguimientoDiaView() {
+            if (isOcaRole()) return;
             selectPrimaryView('productivity');
             if (typeof renderSeguimientoDia === 'function') {
                 renderSeguimientoDia();
@@ -123,6 +128,7 @@
             }
         }
         function showTecnicosView() {
+            if (isOcaRole()) return;
             selectPrimaryView('tracking');
             loadTecnicos();
         }
@@ -151,6 +157,7 @@
             }
         }
         function showContratistaView() {
+            if (isOcaRole()) return;
             const isEnabled = (typeof window !== 'undefined' && window.CONTRACTOR_SUPERVISION_ACTIVE === true) ||
                 (typeof ContractorSupervisionService !== 'undefined' &&
                  typeof ContractorSupervisionService.isFeatureEnabledForCurrentUser === 'function' &&

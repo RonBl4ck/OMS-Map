@@ -135,7 +135,7 @@ module.exports = async (req, res) => {
 
         if (match) {
             const resolvedUser = match.user;
-            const resolvedRole = String(match.role || (resolvedUser.toUpperCase() === 'PLUZ' ? 'admin' : 'contractor')).trim().toLowerCase() === 'admin' ? 'admin' : 'contractor';
+            const resolvedRole = normalizeUserRole(match.role, resolvedUser);
             const normalizedContractor = String(match.contractor || '')
                 .trim()
                 .toUpperCase()
@@ -143,7 +143,7 @@ module.exports = async (req, res) => {
                 .map(s => s.trim())
                 .filter(Boolean)
                 .join(',');
-            const resolvedContractor = normalizedContractor || (resolvedRole === 'admin' ? '*' : resolvedUser);
+            const resolvedContractor = normalizedContractor || ((resolvedRole === 'admin' || resolvedRole === 'oca') ? '*' : resolvedUser);
             const token = createAuthToken({ user: resolvedUser, role: resolvedRole, contractor: resolvedContractor });
             const configObj = buildUserConfigResult({
                 role: resolvedRole,
@@ -182,6 +182,14 @@ module.exports = async (req, res) => {
     }
 };
 
+function normalizeUserRole(rawRole, user) {
+    const clean = String(rawRole || '').trim().toLowerCase();
+    if (clean === 'admin') return 'admin';
+    if (clean === 'oca') return 'oca';
+    if (clean === 'contractor') return 'contractor';
+    return String(user || '').trim().toUpperCase() === 'PLUZ' ? 'admin' : 'contractor';
+}
+
 function parseUsersCsv(csvText) {
     if (!csvText) return [];
     const lines = csvText.split(/\r?\n/).filter(line => line.trim().length > 0);
@@ -208,7 +216,7 @@ function parseUsersCsv(csvText) {
                     user: u,
                     password: p,
                     contractor: contrIdx !== -1 ? (cols[contrIdx] || u).trim() : (u.toUpperCase() === 'PLUZ' ? '*' : u),
-                    role: roleIdx !== -1 ? (cols[roleIdx] || (u.toUpperCase() === 'PLUZ' ? 'admin' : 'contractor')).trim().toLowerCase() : (u.toUpperCase() === 'PLUZ' ? 'admin' : 'contractor'),
+                    role: normalizeUserRole(roleIdx !== -1 ? cols[roleIdx] : '', u),
                     estado: estadoIdx !== -1 ? (cols[estadoIdx] || 'activo').trim() : 'activo'
                 });
             }

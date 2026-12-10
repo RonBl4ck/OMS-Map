@@ -14,6 +14,14 @@ const DEFAULT_PUBLIC_PROFILES = [
     { user: 'PLUZ', contractor: '*', role: 'admin' }
 ];
 
+function normalizeUserRole(rawRole, user) {
+    const clean = String(rawRole || '').trim().toLowerCase();
+    if (clean === 'admin') return 'admin';
+    if (clean === 'oca') return 'oca';
+    if (clean === 'contractor') return 'contractor';
+    return String(user || '').trim().toUpperCase() === 'PLUZ' ? 'admin' : 'contractor';
+}
+
 function normalizeContractorList(rawContractor, role, user) {
     const cleaned = String(rawContractor || '')
         .trim()
@@ -23,7 +31,7 @@ function normalizeContractorList(rawContractor, role, user) {
         .filter(Boolean)
         .join(',');
     if (cleaned) return cleaned;
-    return role === 'admin' ? '*' : String(user || '').trim().toUpperCase();
+    return (role === 'admin' || role === 'oca') ? '*' : String(user || '').trim().toUpperCase();
 }
 
 module.exports = async (req, res) => {
@@ -92,7 +100,7 @@ module.exports = async (req, res) => {
                     .filter(u => String(u.estado || 'activo').trim().toLowerCase() !== 'inactivo')
                     .map(u => {
                         const user = String(u.user || '').trim().toUpperCase();
-                        const role = String(u.role || (user === 'PLUZ' ? 'admin' : 'contractor')).trim().toLowerCase() === 'admin' ? 'admin' : 'contractor';
+                        const role = normalizeUserRole(u.role, user);
                         const contractor = normalizeContractorList(u.contractor, role, user);
                         return { user, contractor, role };
                     })
@@ -147,8 +155,7 @@ function parseUsersCsv(csvText) {
             const u = (cols[userIdx] || '').trim();
             const p = (cols[passIdx] || '').trim();
             if (u && p) {
-                const role = roleIdx !== -1 ? (cols[roleIdx] || (u.toUpperCase() === 'PLUZ' ? 'admin' : 'contractor')).trim().toLowerCase() : (u.toUpperCase() === 'PLUZ' ? 'admin' : 'contractor');
-                const normRole = role === 'admin' ? 'admin' : 'contractor';
+                const normRole = normalizeUserRole(roleIdx !== -1 ? cols[roleIdx] : '', u);
                 const rawContractor = contrIdx !== -1 ? (cols[contrIdx] || '').trim() : '';
                 result.push({
                     user: u,

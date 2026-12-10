@@ -470,15 +470,20 @@ if (typeof window !== 'undefined') {
 function updateUserBadge() {
     const userId = (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem("oms_user_id") : null) || "Invitado";
     const contractor = (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem("oms_assigned_contractor") : null) || "*";
-    const isAdmin = (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('oms_user_role') : null) === 'admin';
+    const userRole = String((typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('oms_user_role') : '') || '').trim().toLowerCase();
+    const isAdmin = userRole === 'admin';
+    const isOca = userRole === 'oca';
+    const canViewEstadoPluz = isAdmin || isOca;
     const isSuperAdmin = isAdmin && contractor.trim() === '*';
     const tabLlamadas = document.getElementById('tabLlamadas');
     if (tabLlamadas) tabLlamadas.style.display = isAdmin ? '' : 'none';
     const tabHistorialPluz = document.getElementById('tabHistorialPluz');
     if (tabHistorialPluz) tabHistorialPluz.style.display = isAdmin ? '' : 'none';
+    const tabTecnicos = document.getElementById('tabTecnicos');
+    if (tabTecnicos) tabTecnicos.style.display = isOca ? 'none' : '';
     const tabContratista = document.getElementById('tabContratista');
     if (tabContratista) {
-        const showContrTab = Boolean(typeof window !== 'undefined' && window.CONTRACTOR_SUPERVISION_ACTIVE);
+        const showContrTab = !isOca && Boolean(typeof window !== 'undefined' && window.CONTRACTOR_SUPERVISION_ACTIVE);
         tabContratista.hidden = !showContrTab;
         tabContratista.style.display = showContrTab ? '' : 'none';
     }
@@ -491,7 +496,20 @@ function updateUserBadge() {
         }
     }
     const tabSeguimientoDia = document.getElementById('tabSeguimientoDia');
-    if (tabSeguimientoDia) tabSeguimientoDia.style.display = '';
+    if (tabSeguimientoDia) {
+        tabSeguimientoDia.style.display = '';
+        if (isOca) tabSeguimientoDia.style.display = 'none';
+    }
+    const linkOperaLog = document.getElementById('linkOperaLog');
+    if (linkOperaLog) linkOperaLog.style.display = isOca ? 'none' : '';
+    ['btn-download-base', 'btn-download-ejecutados', 'btn-mobile-download-base', 'btn-mobile-download-ejecutados'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.style.display = isOca ? 'none' : '';
+    });
+    if (typeof document !== 'undefined' && typeof document.querySelector === 'function') {
+        const navActionsRow = document.querySelector('.nav-kpi-item--actions');
+        if (navActionsRow) navActionsRow.style.display = isOca ? 'none' : '';
+    }
     const btnSubnavCallsFromSeg = document.getElementById('btnSubnavCallsFromSeg');
     if (btnSubnavCallsFromSeg) btnSubnavCallsFromSeg.style.display = isAdmin ? '' : 'none';
     const tabCreacionOrdenes = document.getElementById('tabCreacionOrdenes');
@@ -523,14 +541,14 @@ function updateUserBadge() {
     const lblFilterQC = document.getElementById("lblFilterQuanticoCritico");
     if (lblFilterQC) lblFilterQC.style.display = isAdmin ? 'inline-flex' : 'none';
     const mapMultiEstadoPluz = document.getElementById("mapMultiEstadoPluz");
-    if (mapMultiEstadoPluz) mapMultiEstadoPluz.style.display = isAdmin ? '' : 'none';
+    if (mapMultiEstadoPluz) mapMultiEstadoPluz.style.display = canViewEstadoPluz ? '' : 'none';
     const mapMultiTecnicoPluz = document.getElementById("mapMultiTecnicoPluz");
     if (mapMultiTecnicoPluz) mapMultiTecnicoPluz.style.display = isAdmin ? '' : 'none';
     if (typeof window !== 'undefined' && typeof window.updateMapFiltrosDropdownLabel === 'function') {
         window.updateMapFiltrosDropdownLabel();
     }
     const tdFilterGroupEstadoPluz = document.getElementById("tdFilterGroupEstadoPluz");
-    if (tdFilterGroupEstadoPluz) tdFilterGroupEstadoPluz.style.display = isAdmin ? '' : 'none';
+    if (tdFilterGroupEstadoPluz) tdFilterGroupEstadoPluz.style.display = canViewEstadoPluz ? '' : 'none';
     const reportBtns = document.getElementById("contractorReportBtnsContainer");
     if (reportBtns) reportBtns.style.display = isAdmin ? 'inline-flex' : 'none';
     const navUserName = document.getElementById("navUserName");
@@ -731,8 +749,10 @@ async function loadData(options = {}) {
         }
     }
     if (typeof setAppDataLoadState === 'function') setAppDataLoadState('loading');
-    const userRole = (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('oms_user_role') : null) || 'contractor';
+    const userRole = String((typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('oms_user_role') : null) || 'contractor').trim().toLowerCase();
     const isAdmin = userRole === 'admin';
+    const isOca = userRole === 'oca';
+    const canViewEstadoPluz = isAdmin || isOca;
     try {
         // 1. Revisar si config-data está en caché (TTL 60 min), evitando invocar Serverless si es reciente
         const assignedContractorUpper = String((typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('oms_assigned_contractor') : '') || '').trim().toUpperCase();
@@ -740,7 +760,7 @@ async function loadData(options = {}) {
         if (cfg && (cfg.contractor_supervision_active === undefined || (cfg.contractor_supervision_active && cfg.sheets_url_contractor_supervisor === undefined))) {
             cfg = null;
         }
-        if (!isAdmin && cfg && assignedContractorUpper && assignedContractorUpper !== '*') {
+        if (!isAdmin && !isOca && cfg && assignedContractorUpper && assignedContractorUpper !== '*') {
             const enabledInCfg = Array.isArray(cfg.contractor_supervision_enabled)
                 ? cfg.contractor_supervision_enabled.map(c => String(c || '').trim().toUpperCase())
                 : [];
@@ -781,12 +801,12 @@ async function loadData(options = {}) {
 
         if (cfg) {
             if (cfg.sheets_url) GOOGLE_SHEET_CSV_URL = cfg.sheets_url;
-            if (cfg.sheets_url_ejecutados) GOOGLE_SHEET_EJECUTADOS_URL = cfg.sheets_url_ejecutados;
+            GOOGLE_SHEET_EJECUTADOS_URL = (!isOca && cfg.sheets_url_ejecutados) ? cfg.sheets_url_ejecutados : "";
             GOOGLE_SHEET_LLAMADAS_URL = (isAdmin && cfg.sheets_url_llamadas) ? cfg.sheets_url_llamadas : "";
-            if (cfg.sheets_url_tecnicos) GOOGLE_SHEET_TECNICOS_URL = cfg.sheets_url_tecnicos;
+            GOOGLE_SHEET_TECNICOS_URL = (!isOca && cfg.sheets_url_tecnicos) ? cfg.sheets_url_tecnicos : "";
             GOOGLE_SHEET_SED_CRITICAS_URL = (isAdmin && cfg.sheets_url_sed_criticas) ? cfg.sheets_url_sed_criticas : "";
             GOOGLE_SHEET_SUMINISTROS_IMPORTANTES_URL = (isAdmin && cfg.sheets_url_suministros_importantes) ? cfg.sheets_url_suministros_importantes : "";
-            GOOGLE_SHEET_SUPERVISOR_URL = (isAdmin && cfg.sheets_url_supervisor) ? cfg.sheets_url_supervisor : "";
+            GOOGLE_SHEET_SUPERVISOR_URL = (canViewEstadoPluz && cfg.sheets_url_supervisor) ? cfg.sheets_url_supervisor : "";
             CONTRACTOR_SUPERVISION_ACTIVE = Boolean(cfg.contractor_supervision_active);
             CONTRACTOR_SUPERVISION_ENABLED = Array.isArray(cfg.contractor_supervision_enabled) ? cfg.contractor_supervision_enabled : [];
             GOOGLE_SHEET_CONTRACTOR_SUPERVISOR_URL = (CONTRACTOR_SUPERVISION_ACTIVE && cfg.sheets_url_contractor_supervisor) ? String(cfg.sheets_url_contractor_supervisor).trim() : "";
@@ -805,8 +825,9 @@ async function loadData(options = {}) {
             if (typeof document !== 'undefined') {
                 const tabContratista = document.getElementById('tabContratista');
                 if (tabContratista) {
-                    tabContratista.hidden = !CONTRACTOR_SUPERVISION_ACTIVE;
-                    tabContratista.style.display = CONTRACTOR_SUPERVISION_ACTIVE ? '' : 'none';
+                    const showContr = !isOca && CONTRACTOR_SUPERVISION_ACTIVE;
+                    tabContratista.hidden = !showContr;
+                    tabContratista.style.display = showContr ? '' : 'none';
                 }
             }
             if (typeof window !== 'undefined') {
@@ -915,7 +936,7 @@ async function loadData(options = {}) {
         })();
 
         const supervisorPromise = (async () => {
-            if (isAdmin && GOOGLE_SHEET_SUPERVISOR_URL) {
+            if (canViewEstadoPluz && GOOGLE_SHEET_SUPERVISOR_URL) {
                 let supCsv = getSessionCache('oms_supervisor_csv', OMS_CACHE_TTL_MS);
                 if (!supCsv) {
                     let supUrl = GOOGLE_SHEET_SUPERVISOR_URL;
@@ -1179,7 +1200,7 @@ async function loadData(options = {}) {
         await Promise.allSettled([sedLayersPromise, suministrosImportantesPromise, contractorSupervisorPromise]);
 
         // 3. Carga de Ejecutados (para alimentar el historial de 7 días y análisis, segmentado por contratista)
-        if (GOOGLE_SHEET_EJECUTADOS_URL) {
+        if (!isOca && GOOGLE_SHEET_EJECUTADOS_URL) {
             let execUrl = GOOGLE_SHEET_EJECUTADOS_URL;
             if (execUrl.includes('docs.google.com')) {
                 execUrl += (execUrl.includes('?') ? '&' : '?') + '_nocache=' + Date.now();

@@ -256,9 +256,11 @@
             const isPluz = !isNew && userStr === 'PLUZ';
             if (isPluz) tr.classList.add("admin-row-pluz");
 
-            const roleVal = isPluz ? 'admin' : ((u.role || 'contractor').toLowerCase() === 'admin' ? 'admin' : 'contractor');
-            const contractorRaw = String(u.contractor !== undefined ? u.contractor : (isPluz ? '*' : userStr)).trim();
-            const isAllSelected = contractorRaw === '*' && roleVal === 'admin';
+            const rawRole = String(u.role || (userStr === 'PLUZ' ? 'admin' : 'contractor')).trim().toLowerCase();
+            const roleVal = isPluz ? 'admin' : (rawRole === 'admin' ? 'admin' : (rawRole === 'oca' ? 'oca' : 'contractor'));
+            const canSeeAllContractors = roleVal === 'admin' || roleVal === 'oca';
+            const contractorRaw = String(u.contractor !== undefined ? u.contractor : ((isPluz || roleVal === 'oca') ? '*' : userStr)).trim();
+            const isAllSelected = contractorRaw === '*' && canSeeAllContractors;
             const selectedSet = new Set(
                 isAllSelected
                     ? []
@@ -290,13 +292,14 @@
                 </td>
                 <td>
                     <select class="cfg-u-role ops-select ops-input--compact" ${isPluz ? 'disabled' : ''}>
-                        <option value="contractor" ${roleVal !== 'admin' ? 'selected' : ''}>👷 Contratista</option>
+                        <option value="contractor" ${roleVal === 'contractor' ? 'selected' : ''}>👷 Contratista</option>
                         <option value="admin" ${roleVal === 'admin' ? 'selected' : ''}>🛡️ Administrador</option>
+                        <option value="oca" ${roleVal === 'oca' ? 'selected' : ''}>🔍 OCA (Solo Ejecución)</option>
                     </select>
                 </td>
                 <td>
                     <div class="cfg-u-contractors-box admin-contractors-box">
-                        <label class="cfg-u-all-wrap admin-contractor-chip admin-contractor-chip--all${allDisabledCls}" style="display: ${roleVal === 'admin' ? 'inline-flex' : 'none'};">
+                        <label class="cfg-u-all-wrap admin-contractor-chip admin-contractor-chip--all${allDisabledCls}" style="display: ${canSeeAllContractors ? 'inline-flex' : 'none'};">
                             <input type="checkbox" class="cfg-u-all-contractors" ${isAllSelected ? 'checked' : ''} ${isPluz ? 'disabled' : ''}>
                             <span>🌐 Todas (*)</span>
                         </label>
@@ -333,7 +336,8 @@
             const delBtn = tr.querySelector(".cfg-u-delete");
 
             function syncContractorHidden() {
-                if (allChk && allChk.checked && roleSelect && roleSelect.value === 'admin') {
+                const canAll = roleSelect && (roleSelect.value === 'admin' || roleSelect.value === 'oca');
+                if (allChk && allChk.checked && canAll) {
                     hiddenInput.value = '*';
                     return;
                 }
@@ -361,12 +365,14 @@
 
             if (roleSelect) {
                 roleSelect.addEventListener('change', () => {
-                    const isAdminRole = roleSelect.value === 'admin';
+                    const canAllRole = roleSelect.value === 'admin' || roleSelect.value === 'oca';
                     if (allWrap) {
-                        allWrap.style.display = isAdminRole ? 'inline-flex' : 'none';
+                        allWrap.style.display = canAllRole ? 'inline-flex' : 'none';
                     }
-                    if (!isAdminRole && allChk) {
+                    if (!canAllRole && allChk) {
                         allChk.checked = false;
+                    } else if (roleSelect.value === 'oca' && allChk && !chks.some(c => c.checked)) {
+                        allChk.checked = true;
                     }
                     syncContractorHidden();
                 });
@@ -408,7 +414,7 @@
                     showConfigAlert(`⚠️ El usuario "${u}" debe tener una contraseña.`, "error");
                     return;
                 }
-                if (!c || (r !== 'admin' && c === '*')) {
+                if (!c || (r !== 'admin' && r !== 'oca' && c === '*')) {
                     showConfigAlert(`⚠️ El usuario "${u}" debe tener al menos una contrata asignada.`, "error");
                     return;
                 }

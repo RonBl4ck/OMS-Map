@@ -85,11 +85,12 @@ function buildEnvSignature(cfgRef) {
 function buildUserConfigResult({ role = '', contractor = '', cartoApiKeyOverride } = {}) {
     const normRole = String(role || '').trim().toLowerCase();
     const isAdmin = normRole === 'admin';
+    const isOca = normRole === 'oca';
     const contractorUpper = String(contractor || '').trim().toUpperCase();
     const cfg = readLocalConfig();
 
     const sig = buildEnvSignature(cfg);
-    const cacheKey = `${normRole}|${isAdmin ? '*' : contractorUpper}|${cartoApiKeyOverride !== undefined ? String(cartoApiKeyOverride) : '~'}|${sig}`;
+    const cacheKey = `${normRole}|${(isAdmin || isOca) ? (contractorUpper || '*') : contractorUpper}|${cartoApiKeyOverride !== undefined ? String(cartoApiKeyOverride) : '~'}|${sig}`;
     const now = Date.now();
     const cached = configMemoCache.get(cacheKey);
     if (cached && (now - cached.ts) < CONFIG_MEMO_TTL_MS && !cfg) {
@@ -174,12 +175,12 @@ function buildUserConfigResult({ role = '', contractor = '', cartoApiKeyOverride
 
     const obj = {
         sheets_url: sheetsUrl,
-        sheets_url_ejecutados: sheetsUrlEjecutados,
+        sheets_url_ejecutados: isOca ? '' : sheetsUrlEjecutados,
         sheets_url_llamadas: isAdmin ? sheetsUrlLlamadas : '',
-        sheets_url_tecnicos: sheetsUrlTecnicos,
+        sheets_url_tecnicos: isOca ? '' : sheetsUrlTecnicos,
         sheets_url_sed_criticas: isAdmin ? sheetsUrlSedCriticas : '',
         sheets_url_suministros_importantes: isAdmin ? sheetsUrlSuministrosImportantes : '',
-        sheets_url_supervisor: isAdmin ? sheetsUrlSupervisor : '',
+        sheets_url_supervisor: (isAdmin || isOca) ? sheetsUrlSupervisor : '',
         sheets_url_contractor_supervisor: contractorSupervisionActive ? sheetsUrlContractorSupervisor : '',
         contractor_supervision_enabled: isAdmin ? enabledList : (contractorSupervisionActive ? matchedEnabledContractors : []),
         contractor_supervision_active: contractorSupervisionActive,

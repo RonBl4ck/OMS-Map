@@ -51,16 +51,20 @@ module.exports = async (req, res) => {
         const cleanUsers = users.map(u => {
             const user = String(u.user || '').trim().toUpperCase();
             const password = String(u.password || '').trim();
-            const role = String(u.role || (user === 'PLUZ' ? 'admin' : 'contractor')).trim().toLowerCase() === 'admin' ? 'admin' : 'contractor';
+            const rawRole = String(u.role || (user === 'PLUZ' ? 'admin' : 'contractor')).trim().toLowerCase();
+            const role = user === 'PLUZ'
+                ? 'admin'
+                : (rawRole === 'admin' ? 'admin' : (rawRole === 'oca' ? 'oca' : 'contractor'));
+            const defaultContractor = (role === 'admin' || role === 'oca') ? '*' : user;
             const contractor = user === 'PLUZ'
                 ? '*'
-                : (String(u.contractor || (role === 'admin' ? '*' : user))
+                : (String(u.contractor || defaultContractor)
                     .trim()
                     .toUpperCase()
                     .split(/[;,]+/)
                     .map(s => s.trim())
                     .filter(Boolean)
-                    .join(',') || (role === 'admin' ? '*' : user));
+                    .join(',') || defaultContractor);
             const estado = String(u.estado || 'activo').trim().toLowerCase() === 'inactivo' ? 'inactivo' : 'activo';
             return { user, password, contractor, role, estado };
         }).filter(u => u.user && u.password);

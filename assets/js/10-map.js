@@ -269,6 +269,22 @@
             const assignedContractor = sessionStorage.getItem("oms_assigned_contractor");
             data = filterRecordsForAssignedContractor(fullDataset, assignedContractor);
 
+            const isOcaUser = (typeof isCurrentUserOca === 'function')
+                ? isCurrentUserOca()
+                : (typeof sessionStorage !== 'undefined' && String(sessionStorage.getItem('oms_user_role') || '').trim().toLowerCase() === 'oca');
+            if (isOcaUser) {
+                data = data.filter(item => {
+                    const estVal = getProp(item, 'Estados', 'Estado', 'WO_STATUS_NAME', 'estado');
+                    const ticketVal = getProp(item, 'Ticket', 'Ticket de Avería', 'ticket');
+                    const estadoPluzVal = (typeof getTicketPluzStatus === 'function') ? getTicketPluzStatus(ticketVal) : 'SIN REGISTRO';
+                    if (typeof isRecordInExecution === 'function') {
+                        return isRecordInExecution({ estado: estVal, estado_pluz: estadoPluzVal });
+                    }
+                    const norm = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toUpperCase();
+                    return norm(estVal) === 'EN EJECUCION' || norm(estadoPluzVal) === 'EN EJECUCION';
+                });
+            }
+
             rawData = data;
             mapLocations = [];
             tdOmsRecords = [];
@@ -1419,8 +1435,10 @@
                 const matchEst = matchesMultiSelection(item.estado, selEsts);
                 const matchEmp = matchesMultiSelection(item.empresa, selEmps);
                 const matchFal = matchesMultiSelection(item.falla, selFallas);
+                const isOca = typeof isCurrentUserOca === 'function' ? isCurrentUserOca() : (typeof sessionStorage !== 'undefined' && String(sessionStorage.getItem('oms_user_role') || '').trim().toLowerCase() === 'oca');
+                const canViewEstadoPluz = isAdmin || isOca;
                 const itemEstPluz = item.estado_pluz || (typeof getTicketPluzStatus === 'function' ? getTicketPluzStatus(item.ticket) : 'SIN REGISTRO');
-                const matchEstPluz = !isAdmin || !mapCtrlEstadoPluz || matchesMultiSelection(itemEstPluz, selEstPluz);
+                const matchEstPluz = !canViewEstadoPluz || !mapCtrlEstadoPluz || matchesMultiSelection(itemEstPluz, selEstPluz);
                 const itemTecPluz = item.tecnico_pluz || (typeof getTicketPluzTechnician === 'function' ? getTicketPluzTechnician(item.ticket) : 'SIN TÉCNICO');
                 const matchTecPluz = !isAdmin || !mapCtrlTecnicoPluz || matchesMultiSelection(itemTecPluz, selTecPluz);
                 const itemEstContr = getTicketContractorStatusForMap(item.ticket);

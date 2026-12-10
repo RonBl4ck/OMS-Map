@@ -151,6 +151,16 @@
         return true;
     }
 
+    function isCurrentUserOcaSafe() {
+        if (typeof isCurrentUserOca === 'function') {
+            return Boolean(isCurrentUserOca());
+        }
+        if (typeof sessionStorage !== 'undefined') {
+            return String(sessionStorage.getItem('oms_user_role') || '').trim().toLowerCase() === 'oca';
+        }
+        return false;
+    }
+
     function getContractorService() {
         if (typeof ContractorSupervisionService !== 'undefined' && ContractorSupervisionService) {
             return ContractorSupervisionService;
@@ -437,7 +447,8 @@
         const escapeHtml = getEscapeHtml();
 
         const isAdmin = isCurrentUserAdminSafe();
-        const canContractorEdit = !isAdmin && canEditContractorSafe();
+        const isOca = !isAdmin && isCurrentUserOcaSafe();
+        const canContractorEdit = !isAdmin && !isOca && canEditContractorSafe();
 
         const stateClass = (typeof getOmsStatusClass === 'function') 
             ? getOmsStatusClass(loc.estado) 
@@ -571,6 +582,23 @@
                     </div>
                 `;
             }
+        } else if (isOca) {
+            const supCtx = resolveSupervisorContext(loc.ticket);
+            const opEst = supCtx.hasData ? supCtx.opEst : (loc.estado_pluz && loc.estado_pluz !== 'SIN REGISTRO' ? loc.estado_pluz : '');
+            if (opEst && opEst !== 'SIN REGISTRO') {
+                const bClass = (typeof getSupervisorBadgeClass === 'function') ? getSupervisorBadgeClass(opEst) : 'sup-status-generic';
+                supCardHtml = `
+                    <div class="oms-popup__card oms-popup__card--sup">
+                        <div class="oms-popup__card-head">
+                            <span class="oms-popup__card-title oms-popup__card-title--sup">🛡️ Estado PLUZ</span>
+                            <div class="oms-popup__sup-badges">
+                                <span class="sup-status-badge ${bClass}">${escapeHtml(opEst)}</span>
+                            </div>
+                        </div>
+                        ${supCtx.jefeCuadrilla ? `<div class="oms-popup__sup-line"><b>👷 JC:</b> ${escapeHtml(supCtx.jefeCuadrilla)}</div>` : ''}
+                    </div>
+                `;
+            }
         }
 
         let contractorCardHtml = '';
@@ -697,7 +725,8 @@
             : '⚡';
 
         const isAdmin = isCurrentUserAdminSafe();
-        const canContractorEdit = !isAdmin && canEditContractorSafe();
+        const isOca = !isAdmin && isCurrentUserOcaSafe();
+        const canContractorEdit = !isAdmin && !isOca && canEditContractorSafe();
 
         const isSuministroReinc = Boolean(loc.suministro_reincidente || (loc.suministro_count >= 2));
         const isSuministroImp = isAdmin && Boolean(loc.es_suministro_importante || (typeof isSuministroImportante === 'function' && isSuministroImportante(loc.suministro)));
