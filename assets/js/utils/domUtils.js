@@ -174,6 +174,30 @@
         return [...new Set(available)].sort((a, b) => a.localeCompare(b, 'es', { numeric: true }));
     }
 
+    function syncMultiselectAria(btn, menu, isOpen) {
+        if (!btn) return;
+        const expanded = Boolean(isOpen);
+        btn.setAttribute("aria-expanded", String(expanded));
+        if (expanded && menu && menu.id) {
+            btn.setAttribute("aria-controls", menu.id);
+        } else if (typeof btn.removeAttribute === "function") {
+            btn.removeAttribute("aria-controls");
+        }
+    }
+
+    function closeSiblingMultiselectMenus(exceptMenu) {
+        if (typeof document === "undefined" || typeof document.querySelectorAll !== "function") return;
+        document.querySelectorAll(".multiselect-dropdown-menu.show").forEach(m => {
+            if (m === exceptMenu) return;
+            m.classList.remove("show");
+            const container = m.parentElement || (typeof m.closest === "function" ? m.closest(".custom-multiselect") : null);
+            const trigger = container && typeof container.querySelector === "function"
+                ? container.querySelector(".multiselect-btn")
+                : document.querySelector(`[aria-controls="${m.id}"]`);
+            syncMultiselectAria(trigger, m, false);
+        });
+    }
+
     // === COMPONENTE MULTI-SELECT CHECKBOX ===
     function initMultiSelect(containerId, titlePrefix, valuesList, onChangeCallback, labelFormatter = value => value, config = {}) {
         if (typeof document === 'undefined') return null;
@@ -214,7 +238,6 @@
         const btn = document.createElement("button");
         btn.className = "multiselect-btn";
         btn.type = "button";
-        btn.setAttribute("aria-haspopup", "true");
         btn.setAttribute("aria-expanded", "false");
 
         const menu = document.createElement("div");
@@ -222,7 +245,6 @@
         menu.id = `${containerId}Menu`;
         menu.setAttribute("role", "group");
         menu.setAttribute("aria-label", `Opciones de ${titlePrefix}`);
-        btn.setAttribute("aria-controls", menu.id);
 
         menu.addEventListener("click", (e) => {
             e.stopPropagation();
@@ -440,12 +462,10 @@
 
         btn.addEventListener("click", (e) => {
             e.stopPropagation();
-            document.querySelectorAll(".multiselect-dropdown-menu.show").forEach(m => {
-                if (m !== menu) m.classList.remove("show");
-            });
+            closeSiblingMultiselectMenus(menu);
             menu.classList.toggle("show");
             const isOpen = menu.classList.contains("show");
-            btn.setAttribute("aria-expanded", String(isOpen));
+            syncMultiselectAria(btn, menu, isOpen);
             if (searchInput) {
                 if (isOpen) {
                     setTimeout(() => searchInput.focus(), 0);
@@ -458,7 +478,7 @@
         menu.addEventListener("keydown", event => {
             if (event.key !== "Escape") return;
             menu.classList.remove("show");
-            btn.setAttribute("aria-expanded", "false");
+            syncMultiselectAria(btn, menu, false);
             if (searchInput) clearSearch();
             btn.focus();
         });
@@ -556,6 +576,8 @@
         getFaultIconHtml,
         matchesMultiSelection,
         getFacetedFilterValues,
+        syncMultiselectAria,
+        closeSiblingMultiselectMenus,
         initMultiSelect,
         showAppNotification
     };

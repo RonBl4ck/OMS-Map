@@ -391,7 +391,9 @@
             const label = header.dataset.label;
             const isActive = key === currentClosedSortCol;
             const arrow = isActive ? (currentClosedSortDir === 'asc' ? '▲' : '▼') : '↕';
-            header.innerHTML = `${escapeHtml(label)} <span class="closed-sort-icon${isActive ? ' is-active' : ''}" aria-hidden="true">${arrow}</span>`;
+            header.setAttribute('aria-sort', isActive ? (currentClosedSortDir === 'asc' ? 'ascending' : 'descending') : 'none');
+            const target = header.querySelector('.closed-sort-btn') || header;
+            target.innerHTML = `${escapeHtml(label)} <span class="closed-sort-icon${isActive ? ' is-active' : ''}" aria-hidden="true">${arrow}</span>`;
         });
     }
 

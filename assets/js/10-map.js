@@ -95,7 +95,7 @@
                 "🛰️ Satélite (Esri)": satelliteLayer
             };
 
-            baseLayersControl = L.control.layers(baseMaps, null, { position: 'topright', collapsed: true }).addTo(leafletMap);
+            baseLayersControl = L.control.layers(baseMaps, null, { position: 'bottomright', collapsed: true }).addTo(leafletMap);
         }
 
         let sedPerimetersGroup = null;
@@ -502,7 +502,7 @@
                 }
             );
             if (typeof initSedLayerMultiSelect === 'function') {
-                mapCtrlCapaSed = syncSedLayerControl(mapCtrlCapaSed, "mapMultiCapaSed", "Capa SED", applyMapFilters);
+                mapCtrlCapaSed = syncSedLayerControl(mapCtrlCapaSed, "mapMultiCapaSed", "DAM", applyMapFilters);
             }
 
             // Filtros en el Modal TD OMS
@@ -513,7 +513,7 @@
             tdCtrlEstado = syncMultiSelectControl(tdCtrlEstado, "tdMultiEstado", "Estado", tdOmsRecords.map(r => r.estado), applyDashboardFilters);
             tdCtrlEstadoPluz = syncMultiSelectControl(tdCtrlEstadoPluz, "tdMultiEstadoPluz", "Estado (PLUZ)", tdOmsRecords.map(r => r.estado_pluz), applyDashboardFilters);
             if (typeof initSedLayerMultiSelect === 'function') {
-                tdCtrlCapaSed = syncSedLayerControl(tdCtrlCapaSed, "tdMultiCapaSed", "Capa SED", applyDashboardFilters);
+                tdCtrlCapaSed = syncSedLayerControl(tdCtrlCapaSed, "tdMultiCapaSed", "DAM", applyDashboardFilters);
             }
 
             if (typeof window !== 'undefined') {
@@ -644,7 +644,7 @@
                     : `
                     <div class="oms-popup">
                         <div class="oms-popup__header">
-                            <h4 class="oms-popup__title">${loc.emoji} Ticket: ${escapeHtml(loc.ticket)}</h4>
+                            <h2 class="oms-popup__title">${loc.emoji} Ticket: ${escapeHtml(loc.ticket)}</h2>
                             <span class="status-badge ${stateClass}">${escapeHtml(loc.estado)}</span>
                         </div>
                         <div class="popup-sla-banner ${loc.sla.statusClass}">
@@ -789,9 +789,9 @@
             }
 
             if (typeof window !== 'undefined') {
-                window.visibleMapLocations = mapLocations;
+                window.visibleMapLocations = visibleLocations;
                 if (window.MapManager && typeof window.MapManager.updateCurrentDistrictHud === 'function') {
-                    window.MapManager.updateCurrentDistrictHud(mapLocations);
+                    window.MapManager.updateCurrentDistrictHud(visibleLocations);
                 }
             }
         }
@@ -1251,7 +1251,7 @@
             if (hasPoint) {
                 const searchIcon = L.divIcon({
                     className: 'custom-address-pin',
-                    html: '<div style="font-size:28px; text-shadow:0 2px 6px rgba(0,0,0,0.5);">📍</div>',
+                    html: '<div class="address-search-pin-icon">📍</div>',
                     iconSize: [32, 32],
                     iconAnchor: [16, 32]
                 });
@@ -1357,7 +1357,7 @@
             } catch (err) {
                 addressSearchTicketKeys = null;
                 addressPendingCandidates = [];
-                resBox.innerHTML = `<span style="color:#f87171; font-weight:700;">⚠️ ${escapeHtml(err.message)}</span>`;
+                resBox.innerHTML = `<span class="address-result-notice address-result-notice--error">⚠️ ${escapeHtml(err.message)}</span>`;
             }
         }
 
@@ -1498,9 +1498,9 @@
             }
 
             if (typeof window !== 'undefined') {
-                window.visibleMapLocations = mapLocations;
+                window.visibleMapLocations = visibleLocations;
                 if (window.MapManager && typeof window.MapManager.updateCurrentDistrictHud === 'function') {
-                    window.MapManager.updateCurrentDistrictHud(mapLocations);
+                    window.MapManager.updateCurrentDistrictHud(visibleLocations);
                 }
             }
         }
@@ -1637,13 +1637,6 @@
                 return window.SedCloudsManager.toggleSedPerimeters();
             }
             showSedPerimeters = !showSedPerimeters;
-            const btn = document.getElementById("btnToggleSedLayer");
-            if (btn) {
-                btn.classList.toggle("active", showSedPerimeters);
-                btn.setAttribute('aria-pressed', String(showSedPerimeters));
-                const label = btn.querySelector('.btn-layer-label');
-                if (label) label.textContent = showSedPerimeters ? 'Perímetros activos' : 'Perímetros SED';
-            }
             document.body.classList.toggle('sed-perimeters-active', showSedPerimeters);
             filterMapMarkers();
         }
@@ -1773,15 +1766,27 @@
         const btnMapFiltrosEl = document.getElementById("btnMapFiltros");
         const mapMultiFiltrosMenuEl = document.getElementById("mapMultiFiltrosMenu");
         if (btnMapFiltrosEl && mapMultiFiltrosMenuEl) {
+            const syncMapFiltrosAria = (isOpen) => {
+                btnMapFiltrosEl.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+                if (isOpen) {
+                    btnMapFiltrosEl.setAttribute('aria-controls', 'mapMultiFiltrosMenu');
+                } else if (typeof btnMapFiltrosEl.removeAttribute === 'function') {
+                    btnMapFiltrosEl.removeAttribute('aria-controls');
+                }
+            };
             btnMapFiltrosEl.addEventListener("click", (e) => {
                 e.stopPropagation();
-                document.querySelectorAll('.multiselect-dropdown-menu.show').forEach(openMenu => {
-                    if (openMenu !== mapMultiFiltrosMenuEl && openMenu.classList) {
-                        openMenu.classList.remove('show');
-                    }
-                });
+                if (typeof closeSiblingMultiselectMenus === 'function') {
+                    closeSiblingMultiselectMenus(mapMultiFiltrosMenuEl);
+                } else {
+                    document.querySelectorAll('.multiselect-dropdown-menu.show').forEach(openMenu => {
+                        if (openMenu !== mapMultiFiltrosMenuEl && openMenu.classList) {
+                            openMenu.classList.remove('show');
+                        }
+                    });
+                }
                 const isOpen = mapMultiFiltrosMenuEl.classList.toggle('show');
-                btnMapFiltrosEl.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+                syncMapFiltrosAria(isOpen);
             });
             mapMultiFiltrosMenuEl.addEventListener("click", (e) => {
                 e.stopPropagation();
@@ -1789,7 +1794,7 @@
             mapMultiFiltrosMenuEl.addEventListener("keydown", (e) => {
                 if (e.key === 'Escape') {
                     mapMultiFiltrosMenuEl.classList.remove('show');
-                    btnMapFiltrosEl.setAttribute('aria-expanded', 'false');
+                    syncMapFiltrosAria(false);
                     if (typeof btnMapFiltrosEl.focus === 'function') btnMapFiltrosEl.focus();
                 }
             });

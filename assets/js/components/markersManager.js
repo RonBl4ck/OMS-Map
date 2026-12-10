@@ -346,6 +346,23 @@
             }
         }
 
+        const resBoxEl = document.getElementById('addressResultBox');
+        if (markersToAdd.length === 0 && locs.length > 0 && searchType !== 'address') {
+            const emptyMsg = query
+                ? `No se encontraron incidencias en el mapa para "${query}".`
+                : 'No hay incidencias visibles con los filtros actuales.';
+            const mapMgrNotice = (typeof window !== 'undefined' && window.MapManager)
+                ? window.MapManager
+                : (root && root.MapManager ? root.MapManager : null);
+            if (mapMgrNotice && typeof mapMgrNotice.showMapNotice === 'function') {
+                mapMgrNotice.showMapNotice(emptyMsg, 'info');
+                if (resBoxEl) resBoxEl.dataset.emptyFilterNotice = 'true';
+            }
+        } else if (resBoxEl && resBoxEl.dataset && resBoxEl.dataset.emptyFilterNotice === 'true') {
+            resBoxEl.style.display = 'none';
+            delete resBoxEl.dataset.emptyFilterNotice;
+        }
+
         if (bounds.length > 0 && (!query || searchType !== "ticket")) {
             if (visibleBounds.length > 0 && (!window._mapInitialBoundsFitted || options.forceFitBounds === true)) {
                 if (map && typeof map.fitBounds === 'function') {

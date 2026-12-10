@@ -304,9 +304,9 @@
 
         if (!estadoOperativo && !estadoCritico && !jefeCuadrilla && !finEstimado) {
             if (feedback) {
-                feedback.style.color = "#dc2626";
+                feedback.className = "sup-save-feedback sup-save-feedback--error";
                 feedback.textContent = "⚠️ Debes ingresar al menos un estado operativo, JC o nivel de criticidad.";
-                feedback.style.display = "block";
+                feedback.hidden = false;
             }
             return;
         }
@@ -316,9 +316,9 @@
             btnSave.textContent = "⏳ Guardando...";
         }
         if (feedback) {
-            feedback.style.color = "#0284c7";
+            feedback.className = "sup-save-feedback sup-save-feedback--info";
             feedback.textContent = "Guardando actualización...";
-            feedback.style.display = "block";
+            feedback.hidden = false;
         }
 
         const now = new Date();
@@ -401,20 +401,20 @@
                 const esc = (typeof escapeHtml === 'function') ? escapeHtml : (s => s);
                 heroEl.innerHTML = `
                     <div class="sup-hero-card ${borderClass}">
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-wrap: wrap; gap: 4px;">
-                            <div style="display: flex; align-items: center; gap: 6px;">
-                                <span style="font-size: 11px; font-weight: 800; color: #0f172a; text-transform: uppercase; letter-spacing: 0.3px;">📌 Última Novedad:</span>
+                        <div class="sup-timeline-card-head">
+                            <div class="sup-timeline-badges">
+                                <span class="sup-hero-title">📌 Última Novedad:</span>
                                 <span class="sup-status-badge ${opBadgeClass}">⚙️ ${esc(opEst)}</span>
                                 ${critEst ? `<span class="sup-status-badge ${critBadgeClass}">${esc(critEst)}</span>` : ''}
                             </div>
-                            <span style="font-size: 10px; color: #64748b; font-weight: 600;">🕒 ${esc(supLatest.fecha || '')} • por <b>${esc(supLatest.usuario || 'PLUZ')}</b></span>
+                            <span class="sup-timeline-time">🕒 ${esc(supLatest.fecha || '')} • por <b>${esc(supLatest.usuario || 'PLUZ')}</b></span>
                         </div>
-                        ${jcVal ? `<div style="font-size: 11px; color: #0f172a; margin-bottom: 4px; font-weight: 700;">JC: <span style="font-weight: 600; color: #1e293b;">${esc(jcVal)}</span></div>` : ''}
-                        ${opDet ? `<div style="font-size: 11px; color: #334155; line-height: 1.35; margin-bottom: 3px;"><b>Operativo:</b> ${esc(opDet)}</div>` : ''}
-                        ${critDet && !/^n\/?a$/i.test(critDet) ? `<div style="font-size: 11px; color: #9d174d; line-height: 1.35;"><b>Criticidad:</b> ${esc(critDet)}</div>` : ''}
+                        ${jcVal ? `<div class="sup-timeline-jc">JC: <span class="sup-timeline-jc-val">${esc(jcVal)}</span></div>` : ''}
+                        ${opDet ? `<div class="sup-timeline-det"><b>Operativo:</b> ${esc(opDet)}</div>` : ''}
+                        ${critDet && !/^n\/?a$/i.test(critDet) ? `<div class="sup-timeline-det sup-timeline-det--crit"><b>Criticidad:</b> ${esc(critDet)}</div>` : ''}
                     </div>
                 `;
-                heroEl.style.display = "block";
+                heroEl.hidden = false;
             }
         }
 
@@ -442,9 +442,9 @@
 
             if (resp.ok && data.success) {
                 if (feedback) {
-                    feedback.style.color = "#16a34a";
+                    feedback.className = "sup-save-feedback sup-save-feedback--success";
                     feedback.textContent = "✅ " + (data.message || "Guardado exitosamente.");
-                    feedback.style.display = "block";
+                    feedback.hidden = false;
                 }
                 if (typeof showAppNotification === 'function') {
                     showAppNotification(`Novedad registrada para ticket #${activeTicket}`, 'success');
@@ -454,17 +454,17 @@
                 }, 1100);
             } else {
                 if (feedback) {
-                    feedback.style.color = "#dc2626";
+                    feedback.className = "sup-save-feedback sup-save-feedback--error";
                     feedback.textContent = "⚠️ " + (data.message || "Error al sincronizar con Sheets.");
-                    feedback.style.display = "block";
+                    feedback.hidden = false;
                 }
             }
         } catch (err) {
             console.error("Error guardando novedad de supervisión:", err);
             if (feedback) {
-                feedback.style.color = "#f59e0b";
+                feedback.className = "sup-save-feedback sup-save-feedback--warn";
                 feedback.textContent = "Guardado localmente (sin conexión a Sheets).";
-                feedback.style.display = "block";
+                feedback.hidden = false;
             }
         } finally {
             if (btnSave) {
@@ -499,10 +499,8 @@
 
         if (items.length === 0) {
             if (alertEl) {
-                alertEl.style.display = 'block';
-                alertEl.style.background = '#fef2f2';
-                alertEl.style.color = '#991b1b';
-                alertEl.style.border = '1px solid #fecaca';
+                alertEl.className = 'ops-alert ops-alert--error';
+                alertEl.hidden = false;
                 alertEl.textContent = '⚠️ Ingresa o pega al menos un número de ticket válido con o sin JC.';
             }
             return;
@@ -566,13 +564,11 @@
         else if (typeof renderMapMarkers === 'function') renderMapMarkers();
 
         if (btnSubmit) btnSubmit.disabled = true;
-        if (spinner) spinner.style.display = 'inline-block';
+        if (spinner) spinner.hidden = false;
         if (textEl) textEl.textContent = 'Sincronizando con Google Sheets...';
         if (alertEl) {
-            alertEl.style.display = 'block';
-            alertEl.style.background = '#eff6ff';
-            alertEl.style.color = '#1e40af';
-            alertEl.style.border = '1px solid #bfdbfe';
+            alertEl.className = 'ops-alert ops-alert--info';
+            alertEl.hidden = false;
             alertEl.textContent = `⏳ Sincronizando ${entries.length} tickets con Google Sheets...`;
         }
 
@@ -595,9 +591,8 @@
 
             if (resp.ok && data.success) {
                 if (alertEl) {
-                    alertEl.style.background = '#ecfdf5';
-                    alertEl.style.color = '#065f46';
-                    alertEl.style.border = '1px solid #a7f3d0';
+                    alertEl.className = 'ops-alert ops-alert--success';
+                    alertEl.hidden = false;
                     alertEl.textContent = `✅ ${data.message || `${entries.length} tickets guardados exitosamente.`}`;
                 }
                 if (typeof showAppNotification === 'function') {
@@ -608,23 +603,21 @@
                 }, 1200);
             } else {
                 if (alertEl) {
-                    alertEl.style.background = '#fef2f2';
-                    alertEl.style.color = '#991b1b';
-                    alertEl.style.border = '1px solid #fecaca';
+                    alertEl.className = 'ops-alert ops-alert--error';
+                    alertEl.hidden = false;
                     alertEl.textContent = `⚠️ Guardado en memoria. Sincronización: ${data.message || 'Error desconocido'}`;
                 }
             }
         } catch (err) {
             console.error('Error sincronizando lote:', err);
             if (alertEl) {
-                alertEl.style.background = '#fef2f2';
-                alertEl.style.color = '#991b1b';
-                alertEl.style.border = '1px solid #fecaca';
+                alertEl.className = 'ops-alert ops-alert--error';
+                alertEl.hidden = false;
                 alertEl.textContent = `⚠️ Guardado en memoria. Error de red: ${err.message}`;
             }
         } finally {
             if (btnSubmit) btnSubmit.disabled = false;
-            if (spinner) spinner.style.display = 'none';
+            if (spinner) spinner.hidden = true;
             if (textEl) textEl.textContent = '🚀 Registrar en Supervisión PLUZ';
         }
     }

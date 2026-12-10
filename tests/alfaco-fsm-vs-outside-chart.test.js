@@ -160,7 +160,10 @@ test('2. Rendered HTML includes FSM vs. Fuera de Campo SVG chart card, date sele
     assert.equal(/\bsla\b/i.test(chartsHtml), false, 'Charts HTML must never contain the word SLA');
     assert.ok(chartsHtml.includes('contr-charts-row--closures'));
     assert.ok(chartsHtml.includes('Cierres del Día: FSM vs. Fuera de Campo'));
-    assert.ok(chartsHtml.includes('data-action="select-closure-date"'));
+    assert.ok(chartsHtml.includes('contr-closed-outside-date-badge'));
+    assert.ok(chartsHtml.includes('Fecha: 05/12/2026'));
+    const indexHtml = fs.readFileSync(path.resolve(__dirname, '..', 'index.html'), 'utf8');
+    assert.ok(indexHtml.includes('id="selectContratistaFecha"'));
     assert.ok(chartsHtml.includes('contr-closure-hourly-svg'));
     assert.ok(chartsHtml.includes('#3c5a9f'));
     assert.ok(chartsHtml.includes('#6cab5e'));

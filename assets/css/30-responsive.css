@@ -34,19 +34,26 @@
 
             .navbar-center {
                 width: 100%;
+                min-width: 0;
             }
 
             .map-tabs-nav {
-                width: 100%;
-                justify-content: space-between;
+                flex: 1 1 auto;
+                min-width: 0;
+                justify-content: flex-start;
+                overflow-x: auto;
+                scrollbar-width: none;
+                -webkit-overflow-scrolling: touch;
             }
 
             .map-tabs-nav button.tab-btn {
-                flex: 1;
+                flex: 0 0 auto;
+                min-width: max-content;
                 text-align: center;
                 min-height: 44px;
-                padding: 8px 6px;
+                padding: 8px 10px;
                 font-size: 11px;
+                white-space: nowrap;
             }
 
             .kpi-badges-row {
@@ -148,17 +155,17 @@
                 min-height: 44px;
             }
 
-            .custom-multiselect {
+            .search-container-map .custom-multiselect {
                 flex: 1 1 100%;
                 width: 100%;
             }
 
-            .multiselect-btn {
+            .search-container-map .custom-multiselect .multiselect-btn {
                 width: 100%;
                 min-height: 44px;
             }
 
-            .multiselect-dropdown-menu {
+            .search-container-map .multiselect-dropdown-menu {
                 width: 100%;
                 max-height: 200px;
             }
@@ -235,10 +242,10 @@
                 justify-content: center;
             }
 
-            /* 3. Leyenda en Esquina Inferior (sin solapamiento con bottom-sheet ni safe-area) */
+            /* 3. Leyenda en Esquina Inferior (sin solapamiento con HUD de distrito, bottom-sheet ni safe-area) */
             .map-legend-bottom-right {
                 position: fixed;
-                bottom: calc(74px + env(safe-area-inset-bottom));
+                bottom: calc(108px + env(safe-area-inset-bottom));
                 left: 10px;
                 right: auto;
                 z-index: 998;
@@ -262,24 +269,50 @@
 
             /* 4. Vistas analíticas, Sub-tabs y Tablas Desplazables */
             .td-oms-full-view {
-                padding: 12px 10px calc(24px + env(safe-area-inset-bottom));
+                padding: var(--space-3) var(--space-3) calc(24px + env(safe-area-inset-bottom));
             }
 
             .view-header-bar {
                 flex-direction: column;
-                gap: 10px;
+                gap: var(--space-3);
                 text-align: left;
-                padding: 12px 14px;
+                padding: var(--space-3) var(--space-4);
+            }
+
+            .module-header-info,
+            .tech-header-actions,
+            .hp-header-actions {
+                width: 100%;
+                max-width: 100%;
+                min-width: 0;
             }
 
             .module-segmented-nav {
+                display: flex;
                 width: 100%;
+                max-width: 100%;
+                min-width: 0;
+                box-sizing: border-box;
+                overflow-x: auto;
+                scrollbar-width: none;
                 -webkit-overflow-scrolling: touch;
+                scroll-snap-type: x proximity;
+            }
+
+            .module-segmented-nav::-webkit-scrollbar {
+                display: none;
             }
 
             .segmented-nav-btn {
+                flex: 0 0 auto;
+                white-space: nowrap;
                 min-height: 44px;
                 padding: 8px 12px;
+                scroll-snap-align: start;
+            }
+
+            .btn-export-table {
+                min-height: 44px;
             }
 
             .segdia-table-scroll,
@@ -304,13 +337,28 @@
             .filters-toolbar {
                 flex-direction: column;
                 align-items: stretch;
-                padding: 12px;
-                gap: 10px;
+                padding: var(--space-3);
+                gap: var(--space-3);
             }
 
             .filter-group {
                 width: 100%;
                 min-width: 100%;
+            }
+
+            #tdOmsModalOverlay .custom-multiselect .multiselect-btn,
+            #seguimientoDiaOverlay .custom-multiselect .multiselect-btn,
+            #llamadasModalOverlay .custom-multiselect .multiselect-btn,
+            #tecnicosModalOverlay .custom-multiselect .multiselect-btn {
+                min-height: 44px;
+                height: auto;
+            }
+
+            #tdOmsModalOverlay .filters-toolbar .td-filter-chip,
+            #tdFilterGroupCapaSed button,
+            #tdOmsModalOverlay .filters-toolbar .btn-action-sm,
+            #tdOmsModalOverlay .filters-toolbar .btn-reset-filters {
+                min-height: 44px;
             }
 
             .chart-card {
@@ -324,6 +372,17 @@
 
             #inputFilterTable {
                 width: 100% !important;
+                min-height: 44px;
+            }
+
+            #tdOmsTable .btn-ticket-pin,
+            #tdOmsTable .btn-sup-action {
+                min-width: 44px;
+                min-height: 44px;
+            }
+
+            #tdOmsTable .btn-sup-new,
+            #tdOmsTable .btn-ticket-reinc {
                 min-height: 44px;
             }
 
@@ -394,6 +453,148 @@
                 padding: 0 !important;
                 top: 4px !important;
                 right: 4px !important;
+            }
+
+            .oms-popup__btn,
+            .popup-copy-btn,
+            .oms-popup__link-btn {
+                min-height: 44px;
+                display: inline-flex;
+                align-items: center;
+            }
+
+            #sedLayersModalOverlay .sed-layers-clear-btn {
+                min-height: 44px;
+                padding: var(--space-2) var(--space-3);
+                display: inline-flex;
+                align-items: center;
+            }
+
+            #criticalSedDrawer {
+                width: 100%;
+                max-width: 100vw;
+            }
+
+            /* 6. Apartado 4 — Contratista (aislado a #contratistaOverlay, barra y modales #contractor*) */
+            #contratistaOverlay .kpi-num {
+                font-size: var(--text-display);
+            }
+
+            #contratistaOverlay .contratista-header-actions {
+                width: 100%;
+            }
+
+            #contratistaOverlay .contratista-header-actions .ops-btn,
+            #contratistaOverlay .contratista-filter-field,
+            #contratistaOverlay .contratista-filter-field--search,
+            #contratistaOverlay .contratista-filter-meta {
+                width: 100%;
+                min-width: 0;
+            }
+
+            #contratistaOverlay .contratista-filter-meta {
+                justify-content: space-between;
+                flex-wrap: wrap;
+                padding-bottom: 0;
+            }
+
+            #contratistaOverlay .contratista-header-actions .ops-btn,
+            #contratistaOverlay #btnToggleContratistaCharts,
+            #contratistaOverlay #btnToggleContratistaWorkload,
+            #contratistaOverlay #btnClearContratistaFilters,
+            #contratistaOverlay #btnOpenBulkContractorTab,
+            #contratistaOverlay .ops-input--compact,
+            #contratistaOverlay .ops-btn,
+            #contratistaOverlay .ops-btn-sm,
+            #contratistaOverlay .contr-channel-pill,
+            #contratistaOverlay .contr-chart-ch-btn,
+            #contratistaOverlay .contr-chart-toggle-more,
+            #contratistaOverlay .contr-active-filter-chip,
+            #contratistaOverlay .contr-chart-filter-chip-clear,
+            #contratistaOverlay .contr-workload-label,
+            #contratistaOverlay .contr-legend-row,
+            #contratistaOverlay .contr-plazo-label,
+            #contratistaOverlay .contr-closed-outside-toggle,
+            #contratistaOverlay .contr-closure-date-select {
+                min-height: 44px;
+            }
+
+            #contratistaOverlay .contr-chart-filter-chip-clear,
+            #contratistaOverlay .contr-chart-ch-btn {
+                min-width: 44px;
+            }
+
+            #contratistaTable .td-sort-btn {
+                min-width: 44px;
+                min-height: 44px;
+            }
+
+            #contratistaTable .contr-action-btn,
+            #contratistaTable .contr-ticket-map-btn,
+            #contratistaTable .contr-route-input {
+                min-height: 44px;
+            }
+
+            #contratistaTable .contr-delete-btn,
+            #contratistaTable .sup-jc-copy-btn-xs,
+            #contratistaTable .contr-route-arrow {
+                min-width: 44px;
+                min-height: 44px;
+            }
+
+            #contractorMapBulkBar .ops-btn-sm {
+                min-width: 44px;
+                min-height: 44px;
+            }
+
+            #contractorSupModalOverlay .ops-input--compact,
+            #contractorSupModalOverlay .ops-btn,
+            #contractorSupModalOverlay .ops-btn-sm,
+            #contractorSupModalOverlay .sup-chip-btn,
+            #contractorSupModalOverlay .sup-jc-refresh-btn,
+            #contractorSupModalOverlay .sup-jc-option,
+            #contractorMapBulkModalOverlay .ops-input--compact,
+            #contractorMapBulkModalOverlay .ops-btn,
+            #contractorMapBulkModalOverlay .ops-btn-sm,
+            #contractorMapBulkModalOverlay .sup-chip-btn,
+            #contractorMapBulkModalOverlay .sup-jc-refresh-btn,
+            #contractorMapBulkModalOverlay .sup-jc-option,
+            #contractorMapBulkModalOverlay .contractor-bulk-route-toggle,
+            #contractorBulkConflictOverlay .ops-btn,
+            #contractorExcelBulkModalOverlay .ops-btn,
+            #contractorExcelBulkModalOverlay .sup-chip-btn,
+            #contractorExcelBulkModalOverlay .contractor-excel-route-toggle {
+                min-height: 44px;
+            }
+
+            #contractorMapBulkModalOverlay .contractor-bulk-chip__move,
+            #contractorMapBulkModalOverlay .contractor-bulk-chip__remove {
+                min-width: 44px;
+                min-height: 44px;
+            }
+
+            #contractorMapBulkModalOverlay .contractor-bulk-route-toggle input[type="checkbox"],
+            #contractorExcelBulkModalOverlay .contractor-excel-route-toggle input[type="checkbox"] {
+                width: 20px;
+                height: 20px;
+                flex: 0 0 auto;
+            }
+
+            #contractorSupModalOverlay .sup-grid-2 {
+                grid-template-columns: 1fr;
+            }
+
+            #contractorSupModalOverlay .contractor-sup-footer-actions,
+            #contractorMapBulkModalOverlay .contractor-sup-footer-actions {
+                width: 100%;
+                margin-left: 0;
+                justify-content: flex-end;
+                flex-wrap: wrap;
+            }
+
+            #contractorSupModalOverlay .contractor-sup-footer-actions .ops-btn,
+            #contractorMapBulkModalOverlay .contractor-sup-footer-actions .ops-btn {
+                flex: 1 1 auto;
             }
         }
 

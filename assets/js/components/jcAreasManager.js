@@ -176,8 +176,8 @@
             : '';
 
         const safeJc = escapeHtmlSafe(jcName);
-        const badgeBg = escapeHtmlSafe(color && color.fill ? color.fill : '#10b981');
-        const badgeBorder = escapeHtmlSafe(color && color.stroke ? color.stroke : '#059669');
+        const badgeBg = escapeHtmlSafe(color && color.fill ? color.fill : '#3c5a9f');
+        const badgeBorder = escapeHtmlSafe(color && color.stroke ? color.stroke : '#2e4885');
 
         return `
             <div class="jc-area-popup">

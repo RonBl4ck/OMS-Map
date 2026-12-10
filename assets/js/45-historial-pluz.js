@@ -396,10 +396,10 @@
 
             return `
                 <div class="hp-bit-card" id="hpBitCard_${safeSed}">
-                    <div class="hp-bit-card-header" id="hpBitHeader_${safeSed}" tabindex="0" onclick="toggleHistorialBitacoraCard('${safeSed}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleHistorialBitacoraCard('${safeSed}');}" role="button" aria-expanded="${isExpanded}">
+                    <div class="hp-bit-card-header" id="hpBitHeader_${safeSed}" onclick="if(!event.target.closest('button')) toggleHistorialBitacoraCard('${safeSed}')">
                         <div class="hp-card-title-row">
                             <div class="hp-card-title-group">
-                                <span class="hp-bit-sed-title">⚡ SED ${safeSed}</span>
+                                <button type="button" class="hp-card-toggle-btn hp-bit-sed-title" id="hpBitToggle_${safeSed}" onclick="event.stopPropagation(); toggleHistorialBitacoraCard('${safeSed}')" aria-expanded="${isExpanded}">⚡ SED ${safeSed}</button>
                                 <span class="hp-bit-count-pill">${g.count} ${g.count === 1 ? 'registro' : 'registros'}</span>
                                 ${aliVal ? `<span class="hp-bit-ali-pill">🔌 Ali: ${escapeHtml(aliVal)}</span>` : ''}
                                 ${latestLlave ? `<span class="hp-bit-llave-badge">🔑 ${escapeHtml(latestLlave)}</span>` : ''}
@@ -633,11 +633,11 @@
             return `
                 <div class="hp-ticket-card ${cardModifierClass}" id="hpCard_${cleanTicket}">
                     <!-- Cabecera de la tarjeta del ticket (clic para expandir/contraer con retroalimentación física) -->
-                    <div class="hp-card-header" id="hpHeader_${cleanTicket}" tabindex="0" onclick="toggleHistorialPluzCard('${cleanTicket}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleHistorialPluzCard('${cleanTicket}');}" role="button" aria-expanded="${isExpanded}">
+                    <div class="hp-card-header" id="hpHeader_${cleanTicket}" onclick="if(!event.target.closest('button')) toggleHistorialPluzCard('${cleanTicket}')">
                         <div class="hp-card-title-row">
-                            <span class="hp-ticket-id">
+                            <button type="button" class="hp-card-toggle-btn hp-ticket-id" id="hpToggle_${cleanTicket}" onclick="event.stopPropagation(); toggleHistorialPluzCard('${cleanTicket}')" aria-expanded="${isExpanded}">
                                 🎫 #${cleanTicket}
-                            </span>
+                            </button>
                             <div class="hp-card-badges-row">
                                 <span class="sup-status-badge ${opBadgeClass}">⚙️ ${escapeHtml(opEst)}</span>
                                 ${critEst ? `<span class="sup-status-badge ${critBadgeClass}">${escapeHtml(critEst)}</span>` : ''}
@@ -738,11 +738,11 @@
         } else {
             expandedTickets.delete(clean);
         }
-        const headerEl = document.getElementById(`hpHeader_${clean}`);
+        const toggleEl = document.getElementById(`hpToggle_${clean}`);
         const collapseEl = document.getElementById(`hpCollapse_${clean}`);
         const chevronEl = document.getElementById(`hpChevron_${clean}`);
-        if (headerEl) {
-            headerEl.setAttribute('aria-expanded', String(willExpand));
+        if (toggleEl) {
+            toggleEl.setAttribute('aria-expanded', String(willExpand));
         }
         if (collapseEl) {
             collapseEl.classList.toggle('expanded', willExpand);
@@ -765,11 +765,11 @@
         } else {
             expandedBitacoraSeds.delete(clean);
         }
-        const headerEl = document.getElementById(`hpBitHeader_${clean}`);
+        const toggleEl = document.getElementById(`hpBitToggle_${clean}`);
         const collapseEl = document.getElementById(`hpBitCollapse_${clean}`);
         const chevronEl = document.getElementById(`hpBitChevron_${clean}`);
-        if (headerEl) {
-            headerEl.setAttribute('aria-expanded', String(willExpand));
+        if (toggleEl) {
+            toggleEl.setAttribute('aria-expanded', String(willExpand));
         }
         if (collapseEl) {
             collapseEl.classList.toggle('expanded', willExpand);
@@ -808,8 +808,8 @@
                 }
             });
             updateExpandAllButtonUi();
-            document.querySelectorAll('.hp-card-header, .hp-bit-card-header').forEach(header => {
-                header.setAttribute('aria-expanded', String(isAllBitacoraExpanded));
+            document.querySelectorAll('.hp-card-toggle-btn').forEach(btn => {
+                btn.setAttribute('aria-expanded', String(isAllBitacoraExpanded));
             });
             document.querySelectorAll('.hp-card-collapse-wrapper').forEach(wrapper => {
                 wrapper.classList.toggle('expanded', isAllBitacoraExpanded);
@@ -833,8 +833,8 @@
             }
         });
         updateExpandAllButtonUi();
-        document.querySelectorAll('.hp-card-header, .hp-bit-card-header').forEach(header => {
-            header.setAttribute('aria-expanded', String(isAllExpanded));
+        document.querySelectorAll('.hp-card-toggle-btn').forEach(btn => {
+            btn.setAttribute('aria-expanded', String(isAllExpanded));
         });
         document.querySelectorAll('.hp-card-collapse-wrapper').forEach(wrapper => {
             wrapper.classList.toggle('expanded', isAllExpanded);

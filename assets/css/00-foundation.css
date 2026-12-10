@@ -1,16 +1,3 @@
-:root {
-  --pluz-blue: #3c5a9f;
-  --pluz-blue-hover: #2e4885;
-  --pluz-yellow: #fbc140;
-  --pluz-green: #6cab5e;
-  --pluz-dark: #111c38;
-  --dark-panel: rgba(17, 28, 56, 0.96);
-  --card-bg: #ffffff;
-  --text-dark: #17213a;
-  --text-muted: #64748b;
-  --font-sans: Inter, system-ui, -apple-system, sans-serif;
-}
-
 * {
   box-sizing: border-box;
   margin: 0;

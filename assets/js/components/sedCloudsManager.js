@@ -224,14 +224,7 @@
      */
     function toggleSedPerimeters() {
         showSedPerimeters = !showSedPerimeters;
-        if (typeof document !== 'undefined') {
-            const btn = document.getElementById("btnToggleSedLayer");
-            if (btn) {
-                btn.classList.toggle("active", showSedPerimeters);
-                btn.setAttribute('aria-pressed', String(showSedPerimeters));
-                const label = btn.querySelector('.btn-layer-label');
-                if (label) label.textContent = showSedPerimeters ? 'Perímetros activos' : 'Perímetros SED';
-            }
+        if (typeof document !== 'undefined' && document.body) {
             document.body.classList.toggle('sed-perimeters-active', showSedPerimeters);
         }
         if (typeof filterMapMarkers === 'function') {

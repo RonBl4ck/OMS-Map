@@ -96,25 +96,25 @@
         if (!card) return;
         const svc = getOperaLogSvc();
         if (!svc) {
-            card.style.display = 'none';
+            card.hidden = true;
             card.innerHTML = '';
             return;
         }
         const match = svc.findMatchByJcName(jcName, currentSupervisorEmpresa);
         if (!match) {
-            card.style.display = 'none';
+            card.hidden = true;
             card.innerHTML = '';
             return;
         }
         const esc = (typeof escapeHtml === 'function') ? escapeHtml : (s => String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' })[c]));
         const inner = buildJcContactMarkup(match, esc);
         if (!inner) {
-            card.style.display = 'none';
+            card.hidden = true;
             card.innerHTML = '';
             return;
         }
         card.innerHTML = `<span class="sup-jc-contact-name">👷 ${esc(match.nombres)}</span><div class="sup-jc-contact-meta">${inner}</div>`;
-        card.style.display = 'flex';
+        card.hidden = false;
     }
 
     function updateHeroJcOperaLogMeta() {
@@ -247,7 +247,7 @@
 
         if (history.length === 0) {
             container.innerHTML = `
-                <div style="text-align: center; padding: 25px 12px; color: #94a3b8; font-size: 11px; background: #fff; border-radius: 6px; border: 1px dashed #cbd5e1;">
+                <div class="sup-timeline-empty">
                     🛡️ Aún no hay registros de supervisión para el ticket #${esc(ticket)}.<br>
                     Selecciona un estado y escribe una novedad arriba para comenzar la bitácora.
                 </div>
@@ -288,14 +288,14 @@
                     const fInfo = getSupervisorFinEstimadoInfo(ticketRec);
                     if (fInfo && fInfo.isOverdue) {
                         finEstHtml = `
-                            <div style="font-size: 10.5px; color: #92400e; margin-bottom: 3px; font-weight: 700; background: #fef3c7; padding: 2px 7px; border-radius: 4px; border: 1px solid #fde68a; display: inline-flex; align-items: center; gap: 4px;">
+                            <div class="sup-timeline-eta sup-timeline-eta--overdue">
                                 <span>⚠️</span>
                                 <span>Fin Estimado VENCIDO: <b>${esc(fInfo.fullLabel)}</b> (${esc(fInfo.timeLabel)})</span>
                             </div>
                         `;
                     } else if (fInfo) {
                         finEstHtml = `
-                            <div style="font-size: 10.5px; color: #0369a1; margin-bottom: 3px; font-weight: 600;">
+                            <div class="sup-timeline-eta sup-timeline-eta--ok">
                                 ⏱️ Fin Estimado: <b>${esc(fInfo.fullLabel)}</b>
                             </div>
                         `;
@@ -303,7 +303,7 @@
                 }
                 if (!finEstHtml) {
                     finEstHtml = `
-                        <div style="font-size: 10.5px; color: #b45309; margin-bottom: 3px; font-weight: 600;">
+                        <div class="sup-timeline-eta sup-timeline-eta--warn">
                             ⏱️ Fin Estimado: <span>${esc(fmtShort(entry.finEstimado) || entry.finEstimado)}</span>
                         </div>
                     `;
@@ -312,31 +312,31 @@
 
             return `
                 <div class="sup-timeline-card ${cardModifier} ${isLatest ? 'is-latest-entry' : ''}">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-wrap: wrap; gap: 4px;">
-                        <div style="display: flex; align-items: center; gap: 4px; flex-wrap: wrap;">
+                    <div class="sup-timeline-card-head">
+                        <div class="sup-timeline-badges">
                             ${isLatest ? `<span class="sup-timeline-latest-badge">📌 ÚLTIMA</span>` : ''}
                             <span class="sup-status-badge ${opBadgeClass}">⚙️ ${esc(opEst)}</span>
                             ${critEst ? `<span class="sup-status-badge ${critBadgeClass}">⚡ ${esc(critEst)}</span>` : ''}
                         </div>
-                        <span style="font-size: 10px; color: #64748b; font-weight: 600;">🕒 ${esc(entry.fecha || '')}</span>
+                        <span class="sup-timeline-time">🕒 ${esc(entry.fecha || '')}</span>
                     </div>
                     ${jcVal ? `
-                        <div style="font-size: 11px; color: #0f172a; margin-bottom: 3px; font-weight: 700;">
-                            JC: <span style="font-weight: 600; color: #1e293b;">${esc(jcVal)}</span>
+                        <div class="sup-timeline-jc">
+                            JC: <span class="sup-timeline-jc-val">${esc(jcVal)}</span>
                         </div>
                     ` : ''}
                     ${finEstHtml}
                     ${opDet ? `
-                        <div style="font-size: 11px; color: #1e293b; line-height: 1.35; margin-bottom: 4px;">
+                        <div class="sup-timeline-det">
                             <b>Operativo:</b> ${esc(opDet)}
                         </div>
                     ` : ''}
                     ${critDet ? `
-                        <div style="font-size: 11px; color: #9d174d; line-height: 1.35; margin-bottom: 4px;">
+                        <div class="sup-timeline-det sup-timeline-det--crit">
                             <b>Criticidad:</b> ${esc(critDet)}
                         </div>
                     ` : ''}
-                    <div style="font-size: 9.5px; color: #94a3b8; text-align: right;">
+                    <div class="sup-timeline-author">
                         Registrado por: <b>${esc(entry.usuario || 'PLUZ')}</b>
                     </div>
                 </div>
@@ -468,8 +468,9 @@
         if (inLlave) inLlave.value = '';
         if (inDesc) inDesc.value = '';
         if (feedback) {
-            feedback.style.display = 'none';
+            feedback.hidden = true;
             feedback.textContent = '';
+            feedback.className = 'sup-bitacora-feedback';
         }
         chips.forEach(btn => {
             btn.classList.remove('active');
@@ -528,14 +529,18 @@
         if (sAli) sAli.textContent = currentSupervisorAlimentador || 'N/A';
         if (sFal) sFal.textContent = clean(rec.falla) || 'Sin falla especificada';
 
-        if (feedback) feedback.style.display = 'none';
+        if (feedback) {
+            feedback.hidden = true;
+            feedback.textContent = '';
+            feedback.className = 'sup-save-feedback';
+        }
         const fmtDateTimeLocal = (typeof formatForDateTimeLocal === 'function') ? formatForDateTimeLocal : (v => v);
         if (inFinEst) inFinEst.value = (supLatest && supLatest.finEstimado) ? fmtDateTimeLocal(supLatest.finEstimado) : '';
 
         // Hero Card oculto: la última novedad ahora se destaca directamente arriba de la Línea de Tiempo
         const heroEl = document.getElementById("supHeroLatestContainer");
         if (heroEl) {
-            heroEl.style.display = "none";
+            heroEl.hidden = true;
             heroEl.innerHTML = "";
         }
 
@@ -545,7 +550,7 @@
                 ? window.ContractorSupervisionService.renderPluzModalContractorCardHtml(cleanTicket)
                 : '';
             contractorCardEl.innerHTML = cardHtml;
-            contractorCardEl.style.display = cardHtml ? "block" : "none";
+            contractorCardEl.hidden = !cardHtml;
         }
 
         if (inJc) inJc.value = clean(supLatest ? supLatest.jefeCuadrilla : '');
@@ -572,7 +577,7 @@
         // Bitácora Permanente de SED (columna derecha)
         resetSedBitacoraForm();
         const bdConfigEl = document.getElementById('supBitacoraBdConfig');
-        if (bdConfigEl) bdConfigEl.style.display = 'none';
+        if (bdConfigEl) bdConfigEl.hidden = true;
         renderSedBitacoraPanel(currentSupervisorSed);
         const sedSvc = getSedBitacoraSvc();
         if (sedSvc && typeof sedSvc.isSedBitacoraLoaded === 'function' && !sedSvc.isSedBitacoraLoaded() && typeof sedSvc.loadSedBitacoraFromApi === 'function') {
@@ -585,9 +590,26 @@
 
         if (modal) {
             modal.style.display = "flex";
-            setTimeout(() => {
-                if (inDetOp) inDetOp.focus();
-            }, 100);
+            if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.openModal === 'function') {
+                ModalA11y.openModal(modal, {
+                    role: 'dialog',
+                    initialFocus: inDetOp,
+                    focusDelay: 100,
+                    canClose: () => {
+                        const dd = document.getElementById('supJcDropdown');
+                        if (dd && !dd.hidden) {
+                            hideJcDropdown();
+                            return false;
+                        }
+                        return true;
+                    },
+                    onClose: closeSupervisorModal
+                });
+            } else {
+                setTimeout(() => {
+                    if (inDetOp) inDetOp.focus();
+                }, 100);
+            }
         }
     }
 
@@ -598,9 +620,14 @@
         if (typeof document !== 'undefined') {
             hideJcDropdown();
             const bdConfigEl = document.getElementById('supBitacoraBdConfig');
-            if (bdConfigEl) bdConfigEl.style.display = 'none';
+            if (bdConfigEl) bdConfigEl.hidden = true;
             const modal = document.getElementById("supervisorModalOverlay");
-            if (modal) modal.style.display = "none";
+            if (modal) {
+                modal.style.display = "none";
+                if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.closeModal === 'function') {
+                    ModalA11y.closeModal(modal);
+                }
+            }
         }
         currentSupervisorTicket = null;
         currentSupervisorEmpresa = '';
@@ -644,16 +671,24 @@
 
         if (inputTickets) inputTickets.value = '';
         if (previewList) previewList.innerHTML = '';
-        if (previewContainer) previewContainer.style.display = 'none';
+        if (previewContainer) previewContainer.hidden = true;
         if (alertEl) {
-            alertEl.style.display = 'none';
+            alertEl.hidden = true;
             alertEl.textContent = '';
+            alertEl.className = 'ops-alert';
         }
 
         setBulkPluzSelectedEstado('EN EJECUCION');
         updateBulkPluzCounter();
         modal.style.display = 'flex';
-        if (inputTickets) {
+        if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.openModal === 'function') {
+            ModalA11y.openModal(modal, {
+                role: 'dialog',
+                initialFocus: inputTickets,
+                focusDelay: 80,
+                onClose: closeBulkPluzModal
+            });
+        } else if (inputTickets) {
             setTimeout(() => inputTickets.focus(), 80);
         }
     }
@@ -664,7 +699,12 @@
     function closeBulkPluzModal() {
         if (typeof document === 'undefined') return;
         const modal = document.getElementById('bulkPluzModalOverlay');
-        if (modal) modal.style.display = 'none';
+        if (modal) {
+            modal.style.display = 'none';
+            if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.closeModal === 'function') {
+                ModalA11y.closeModal(modal);
+            }
+        }
     }
 
     /**
@@ -720,10 +760,10 @@
 
         if (previewContainer && previewList) {
             if (total === 0) {
-                previewContainer.style.display = 'none';
+                previewContainer.hidden = true;
                 previewList.innerHTML = '';
             } else {
-                previewContainer.style.display = 'block';
+                previewContainer.hidden = false;
                 if (previewSummary) {
                     previewSummary.textContent = `${total} total | ${assignedJcCount} con JC | ${assignedFinCount} con Hora Límite | ${matched} en OMS`;
                 }
@@ -731,13 +771,13 @@
                 previewList.innerHTML = items.map(it => {
                     const inOms = activeSet.has(it.ticket.toLowerCase());
                     const omsBadge = inOms
-                        ? `<span style="display: inline-block; background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; border-radius: 3px; padding: 0 4px; font-size: 9px; font-weight: 700;">OMS ✓</span>`
-                        : `<span style="display: inline-block; background: #f1f5f9; color: #64748b; border: 1px solid #cbd5e1; border-radius: 3px; padding: 0 4px; font-size: 9px;">no en vista</span>`;
+                        ? `<span class="bulk-preview-oms bulk-preview-oms--in">OMS ✓</span>`
+                        : `<span class="bulk-preview-oms bulk-preview-oms--out">no en vista</span>`;
                     const jcBadge = it.jc
-                        ? `<span style="font-weight: 700; color: #0369a1; background: #e0f2fe; padding: 2px 6px; border-radius: 4px; border: 1px solid #bae6fd; font-size: 10px;">👷 ${it.jc}</span>`
-                        : `<span style="font-style: italic; color: #94a3b8; font-size: 10px;">(Sin JC)</span>`;
+                        ? `<span class="bulk-preview-jc">👷 ${it.jc}</span>`
+                        : `<span class="bulk-preview-muted">(Sin JC)</span>`;
                     
-                    let finBadge = `<span style="font-style: italic; color: #94a3b8; font-size: 10px;">(Sin hora límite)</span>`;
+                    let finBadge = `<span class="bulk-preview-muted">(Sin hora límite)</span>`;
                     if (it.finEstimado) {
                         let displayTime = '';
                         if (it.finEstimado.startsWith(limaToday)) {
@@ -752,16 +792,16 @@
                                 displayTime = it.finEstimado;
                             }
                         }
-                        finBadge = `<span style="color: #b45309; background: #fef3c7; border: 1px solid #fde68a; padding: 1px 6px; border-radius: 4px; font-weight: 700; font-size: 10px;">⏱️ Fin Est: ${displayTime}</span>`;
+                        finBadge = `<span class="bulk-preview-fin">⏱️ Fin Est: ${displayTime}</span>`;
                     }
 
                     return `
-                        <div style="display: flex; justify-content: space-between; align-items: center; background: #ffffff; padding: 4px 8px; border-radius: 4px; border: 1px solid #e2e8f0; gap: 8px;">
-                            <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
-                                <span style="font-weight: 700; color: #1e293b; font-family: monospace;">#${it.ticket}</span>
+                        <div class="bulk-preview-row">
+                            <div class="bulk-preview-left">
+                                <span class="bulk-preview-ticket">#${it.ticket}</span>
                                 ${omsBadge}
                             </div>
-                            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end;">
+                            <div class="bulk-preview-right">
                                 ${jcBadge}
                                 ${finBadge}
                             </div>
@@ -798,6 +838,9 @@
 
         if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
             window.addEventListener('keydown', (e) => {
+                if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.hasOpenModal === 'function' && ModalA11y.hasOpenModal()) {
+                    return;
+                }
                 const mBulk = document.getElementById('bulkPluzModalOverlay');
                 if (e.key === 'Escape' && mBulk && mBulk.style.display !== 'none') {
                     closeBulkPluzModal();
@@ -1025,8 +1068,8 @@
         const feedback = document.getElementById('supBitacoraFeedback');
         if (!feedback) return;
         feedback.textContent = msg;
-        feedback.style.color = isError ? '#b91c1c' : '#15803d';
-        feedback.style.display = msg ? 'inline-block' : 'none';
+        feedback.className = `sup-bitacora-feedback ${isError ? 'sup-feedback--error' : 'sup-feedback--success'}`;
+        feedback.hidden = !msg;
     }
 
     function initSedBitacoraEvents() {
@@ -1138,8 +1181,7 @@
 
         if (btnToggleBd && bdConfigBox) {
             btnToggleBd.addEventListener('click', () => {
-                const isHidden = bdConfigBox.style.display === 'none' || !bdConfigBox.style.display;
-                bdConfigBox.style.display = isHidden ? 'block' : 'none';
+                bdConfigBox.hidden = !bdConfigBox.hidden;
                 if (isHidden) {
                     const svc = getSedBitacoraSvc();
                     if (inScriptUrl && svc && typeof svc.getCustomBitacoraScriptUrl === 'function') {

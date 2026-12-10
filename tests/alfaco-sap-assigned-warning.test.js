@@ -425,7 +425,7 @@ test('5. Contratos HTML y CSS para #contractorSupSapWarning, .contractor-sap-war
     assert.ok(bannerMatch);
     assert.match(bannerMatch[0], /class="[^"]*contractor-sap-warning-banner/);
     assert.match(bannerMatch[0], /role="alert"/);
-    assert.match(bannerMatch[0], /style="[^"]*display:\s*none/i);
+    assert.match(bannerMatch[0], /\bhidden\b|style="[^"]*display:\s*none/i);
 
     const css = fs.readFileSync(dashboardCssPath, 'utf8');
     assert.match(css, /\.contractor-sap-warning-banner\b/);

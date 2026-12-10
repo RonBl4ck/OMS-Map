@@ -1129,12 +1129,12 @@
                     const widthPct = workload.maxTotal ? ((count / workload.maxTotal) * 100).toFixed(2) : '0';
                     const isSegActive = isRowActive && activeEstado === seg.filterEstado;
                     const tooltip = `${row.label} — ${seg.label}: ${count} de ${row.total}`;
-                    return `<button type="button" class="contr-bar-seg${isSegActive ? ' is-active' : ''}" style="width:${widthPct}%;background:${seg.color};" data-filter-type="tecnico_estado" data-filter-value="${escapeHtmlSafe(row.key)}" data-filter-estado="${seg.filterEstado}" tabindex="0" role="button" aria-label="${escapeHtmlSafe(tooltip)}" data-tooltip="${escapeHtmlSafe(tooltip)}"></button>`;
+                    return `<button type="button" class="contr-bar-seg contr-seg--${seg.key}${isSegActive ? ' is-active' : ''}" style="width:${widthPct}%;" data-filter-type="tecnico_estado" data-filter-value="${escapeHtmlSafe(row.key)}" data-filter-estado="${seg.filterEstado}" aria-pressed="${isSegActive ? 'true' : 'false'}" aria-label="${escapeHtmlSafe(tooltip)}" data-tooltip="${escapeHtmlSafe(tooltip)}"></button>`;
                 }).join('');
 
                 return `
                     <div class="contr-workload-row${isRowActive ? ' is-active' : ''}">
-                        <button type="button" class="contr-workload-label" data-filter-type="tecnico" data-filter-value="${escapeHtmlSafe(row.key)}" tabindex="0" role="button" aria-label="Filtrar por ${escapeHtmlSafe(row.label)} (${row.total})" data-tooltip="${escapeHtmlSafe(techTooltip)}">
+                        <button type="button" class="contr-workload-label" data-filter-type="tecnico" data-filter-value="${escapeHtmlSafe(row.key)}" aria-pressed="${isRowActive ? 'true' : 'false'}" data-tooltip="${escapeHtmlSafe(techTooltip)}">
                             <span class="contr-workload-name">${escapeHtmlSafe(row.label)}</span>
                         </button>
                         <div class="contr-stacked-track" role="group" aria-label="Distribución de ${escapeHtmlSafe(row.label)}">
@@ -1164,7 +1164,7 @@
         }
 
         const miniLegendHtml = segments.map((seg) =>
-            `<span class="contr-mini-legend-item"><span class="contr-legend-dot" style="background:${seg.color};"></span>${seg.label}</span>`
+            `<span class="contr-mini-legend-item"><span class="contr-legend-dot contr-seg--${seg.key}"></span>${seg.label}</span>`
         ).join('');
 
         const chCounts = workload.channelCounts;
@@ -1214,7 +1214,7 @@
                 offset += segLen;
                 const isActive = activeEstado === seg.filterEstado;
                 const tooltip = `${seg.label}: ${seg.count} (${seg.pct}%)`;
-                return `<circle class="contr-donut-seg${isActive ? ' is-active' : ''}" cx="70" cy="70" r="${radius}" fill="none" stroke="${seg.color}" stroke-width="16" stroke-dasharray="${dashArray}" stroke-dashoffset="${dashOffset}" transform="rotate(-90 70 70)" data-filter-type="estado" data-filter-value="${seg.filterEstado}" data-filter-estado="${seg.filterEstado}" tabindex="0" role="button" aria-label="${escapeHtmlSafe(tooltip)}" data-tooltip="${escapeHtmlSafe(tooltip)}" />`;
+                return `<circle class="contr-donut-seg contr-seg--${seg.key}${isActive ? ' is-active' : ''}" cx="70" cy="70" r="${radius}" fill="none" stroke="${seg.color}" stroke-width="16" stroke-dasharray="${dashArray}" stroke-dashoffset="${dashOffset}" transform="rotate(-90 70 70)" data-filter-type="estado" data-filter-value="${seg.filterEstado}" data-filter-estado="${seg.filterEstado}" tabindex="0" role="button" aria-label="${escapeHtmlSafe(tooltip)}" data-tooltip="${escapeHtmlSafe(tooltip)}" />`;
             }).join('')
             : '';
 
@@ -1222,8 +1222,8 @@
             const isActive = activeEstado === seg.filterEstado;
             const tooltip = `Filtrar ${seg.label}: ${seg.count} tickets (${seg.pct}%)`;
             return `
-                <button type="button" class="contr-legend-row${isActive ? ' is-active' : ''}" data-filter-type="estado" data-filter-value="${seg.filterEstado}" data-filter-estado="${seg.filterEstado}" tabindex="0" role="button" aria-label="${escapeHtmlSafe(tooltip)}" data-tooltip="${escapeHtmlSafe(tooltip)}">
-                    <span class="contr-legend-dot" style="background:${seg.color};"></span>
+                <button type="button" class="contr-legend-row${isActive ? ' is-active' : ''}" data-filter-type="estado" data-filter-value="${seg.filterEstado}" data-filter-estado="${seg.filterEstado}" aria-pressed="${isActive ? 'true' : 'false'}" title="${escapeHtmlSafe(tooltip)}" data-tooltip="${escapeHtmlSafe(tooltip)}">
+                    <span class="contr-legend-dot contr-seg--${seg.key}" aria-hidden="true"></span>
                     <span class="contr-legend-label">${escapeHtmlSafe(seg.label)}</span>
                     <span class="contr-legend-count">${seg.count}</span>
                     <span class="contr-legend-pct">${seg.pct}%</span>
@@ -1241,14 +1241,14 @@
                 </header>
                 <div class="contr-chart-body contr-coverage-body">
                     <div class="contr-donut-wrap">
-                        <svg class="contr-donut-svg" viewBox="0 0 140 140" role="img" aria-label="Avance del turno: ${coverage.managedPct}% gestionado (${coverage.managed} de ${coverage.total})">
+                        <svg class="contr-donut-svg" viewBox="0 0 140 140" role="group" aria-label="Avance del turno: ${coverage.managedPct}% gestionado (${coverage.managed} de ${coverage.total})">
                             <circle class="contr-donut-track" cx="70" cy="70" r="${radius}" fill="none" stroke="var(--border-default, #dfe5ef)" stroke-width="16" />
                             ${ringsHtml}
                             <text x="70" y="66" text-anchor="middle" class="contr-donut-pct">${coverage.managedPct}%</text>
                             <text x="70" y="84" text-anchor="middle" class="contr-donut-sub">${coverage.managed} / ${coverage.total}</text>
                         </svg>
                     </div>
-                    <div class="contr-donut-legend" role="list">
+                    <div class="contr-donut-legend" role="group" aria-label="Filtrar por estado en Avance del Turno">
                         ${legendHtml}
                     </div>
                 </div>
@@ -1278,12 +1278,12 @@
                     const widthPct = matrix.maxTotal ? ((count / matrix.maxTotal) * 100).toFixed(2) : '0';
                     const isSegActive = isRowActive && activeEstado === seg.filterEstado;
                     const tooltip = `${row.label} — ${seg.label}: ${count} de ${row.total}`;
-                    return `<button type="button" class="contr-bar-seg${isSegActive ? ' is-active' : ''}" style="width:${widthPct}%;background:${seg.color};" data-filter-type="plazo" data-filter-value="${row.key}" data-filter-estado="${seg.filterEstado}" tabindex="0" role="button" aria-label="${escapeHtmlSafe(tooltip)}" data-tooltip="${escapeHtmlSafe(tooltip)}"></button>`;
+                    return `<button type="button" class="contr-bar-seg contr-seg--${seg.key}${isSegActive ? ' is-active' : ''}" style="width:${widthPct}%;" data-filter-type="plazo" data-filter-value="${row.key}" data-filter-estado="${seg.filterEstado}" aria-pressed="${isSegActive ? 'true' : 'false'}" aria-label="${escapeHtmlSafe(tooltip)}" data-tooltip="${escapeHtmlSafe(tooltip)}"></button>`;
                 }).join('');
 
                 return `
                     <div class="contr-plazo-row contr-plazo-row--${row.key}${isRowActive ? ' is-active' : ''}">
-                        <button type="button" class="contr-plazo-label" data-filter-type="plazo" data-filter-value="${row.key}" tabindex="0" role="button" aria-label="Filtrar ${escapeHtmlSafe(row.label)} (${row.total})" data-tooltip="${escapeHtmlSafe(rowTooltip)}">
+                        <button type="button" class="contr-plazo-label" data-filter-type="plazo" data-filter-value="${row.key}" aria-pressed="${isRowActive ? 'true' : 'false'}" data-tooltip="${escapeHtmlSafe(rowTooltip)}">
                             <span class="contr-plazo-dot contr-plazo-dot--${row.key}"></span>
                             <span class="contr-plazo-name">${escapeHtmlSafe(row.label)}</span>
                         </button>
@@ -1359,7 +1359,7 @@
 
             bodyHtml = `
                 <div class="contr-hourly-wrap">
-                    <svg class="contr-hourly-svg" viewBox="0 0 ${svgWidth} ${svgHeight}" role="img" aria-label="Ritmo de cierres por hora: ${hourly.totalClosures} cierres en total">
+                    <svg class="contr-hourly-svg" viewBox="0 0 ${svgWidth} ${svgHeight}" role="group" aria-label="Ritmo de cierres por hora: ${hourly.totalClosures} cierres en total">
                         <line x1="${padLeft}" y1="${baselineY}" x2="${svgWidth - padRight}" y2="${baselineY}" stroke="var(--border-default, #dfe5ef)" stroke-width="1" />
                         ${barsSvg}
                     </svg>
@@ -1390,22 +1390,7 @@
         const outsidePct = total ? Math.round((outsideTotal / total) * 100) : 0;
         const soloPct = total ? Math.max(0, 100 - fsmPct - outsidePct) : 0;
 
-        const dateOptionsList = (Array.isArray(d.availableDates) && d.availableDates.length > 0)
-            ? (d.targetDate && !d.availableDates.includes(d.targetDate) ? [d.targetDate, ...d.availableDates] : d.availableDates)
-            : (d.targetDate ? [d.targetDate] : []);
-
-        const todayLima = getTodayLimaDateStr();
-        const dateOptionsHtml = dateOptionsList.map((dt, idx) => {
-            const sel = dt === d.targetDate ? ' selected' : '';
-            const peDate = formatYmdToPe(dt);
-            let label = peDate;
-            if (dt === todayLima) {
-                label = `${peDate} · Hoy`;
-            } else if (idx === 0) {
-                label = `${peDate} · Último corte`;
-            }
-            return `<option value="${escapeHtmlSafe(dt)}"${sel}>${escapeHtmlSafe(label)}</option>`;
-        }).join('');
+        const activeDateBadgeText = d.targetDate ? `Fecha: ${formatYmdToPe(d.targetDate)}` : 'Sin fecha';
 
         const propBarHtml = total > 0
             ? `
@@ -1476,7 +1461,7 @@
 
             hourlySvgHtml = `
                 <div class="contr-closure-hourly-wrap">
-                    <svg class="contr-closure-hourly-svg" viewBox="0 0 ${svgWidth} ${svgHeight}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Cierres por hora FSM vs Fuera de Campo: ${total} cierres en ${escapeHtmlSafe(d.targetDate ? formatYmdToPe(d.targetDate) : '')}">
+                    <svg class="contr-closure-hourly-svg" viewBox="0 0 ${svgWidth} ${svgHeight}" preserveAspectRatio="xMidYMid meet" role="group" aria-label="Cierres por hora FSM vs Fuera de Campo: ${total} cierres en ${escapeHtmlSafe(d.targetDate ? formatYmdToPe(d.targetDate) : '')}">
                         <line x1="${padLeft}" y1="${baselineY}" x2="${svgWidth - padRight}" y2="${baselineY}" stroke="var(--border-default, #dfe5ef)" stroke-width="1" />
                         ${barsSvg}
                     </svg>
@@ -1494,12 +1479,7 @@
                         </div>
                     </div>
                     <div class="contr-closure-controls">
-                        <label class="contr-closure-date-label">
-                            <span>Fecha:</span>
-                            <select class="contr-closure-date-select" data-action="select-closure-date" aria-label="Seleccionar fecha de cierres">
-                                ${dateOptionsHtml}
-                            </select>
-                        </label>
+                        <span class="contr-closed-outside-date-badge">${escapeHtmlSafe(activeDateBadgeText)}</span>
                     </div>
                 </header>
                 <div class="contr-chart-body contr-closure-body">
@@ -1916,7 +1896,6 @@
         const applyState = (collapsed) => {
             grid.classList.toggle('is-collapsed', collapsed);
             grid.hidden = collapsed;
-            grid.style.display = collapsed ? 'none' : '';
             btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
             btn.classList.toggle('is-collapsed', collapsed);
             btn.textContent = collapsed ? '📊 Mostrar gráficos' : '📊 Ocultar gráficos';
@@ -1964,6 +1943,8 @@
         renderFsmVsOutsideCardHtml,
         buildContractorChartsHtml,
         renderContractorCharts,
-        initChartsCollapseToggle
+        initChartsCollapseToggle,
+        formatYmdToPe,
+        getTodayLimaDateStr
     };
 }));

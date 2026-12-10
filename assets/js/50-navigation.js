@@ -32,6 +32,17 @@
             { tab: tabCreacionOrdenes, panel: creacionOrdenesOverlay, name: 'orderCreation' }
         ];
 
+        const PRIMARY_VIEW_TITLES = {
+            map: 'OMS Map — Operación en Mapa',
+            indicators: 'OMS Map — Métricas & Control: Plazos & Reportes',
+            productivity: 'OMS Map — Balance Diario & Productividad',
+            tracking: 'OMS Map — Cuadrillas & Campo: Seguimiento de Técnicos',
+            contratista: 'OMS Map — Supervisión Contratista',
+            historialPluz: 'OMS Map — Historial de Supervisión PLUZ',
+            calls: 'OMS Map — Señales & Registro de Llamadas',
+            orderCreation: 'OMS Map — Creación de Órdenes'
+        };
+
         function selectPrimaryView(name) {
             primaryViews.forEach(view => {
                 const selected = view.name === name;
@@ -54,9 +65,18 @@
             document.getElementById('btnSubnavPlazos')?.classList.toggle('active', name === 'indicators');
             document.getElementById('btnSubnavTecnicos')?.classList.toggle('active', name === 'tracking');
 
+            const mainHeading = document.getElementById('shellMainHeading');
+            if (mainHeading && PRIMARY_VIEW_TITLES[name]) {
+                mainHeading.textContent = PRIMARY_VIEW_TITLES[name];
+            }
+
             document.body.dataset.primaryView = name;
             const mapSelected = name === 'map';
-            [document.getElementById('map'), document.getElementById('mapSearchToolbar'), document.querySelector('.map-legend')].forEach(element => {
+            [
+                document.getElementById('map'),
+                document.getElementById('mapSearchToolbar'),
+                document.getElementById('mapEmojiLegend') || document.querySelector('.map-legend')
+            ].forEach(element => {
                 if (!element) return;
                 element.toggleAttribute('inert', !mapSelected);
                 element.setAttribute('aria-hidden', String(!mapSelected));
@@ -250,6 +270,9 @@
 
         document.addEventListener("keydown", (e) => {
             if (e.key === "Escape") {
+                if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.hasOpenModal === 'function' && ModalA11y.hasOpenModal()) {
+                    return;
+                }
                 if (mobileActionsMenu && !mobileActionsMenu.hidden) {
                     closeMobileActions();
                     mobileActionsTrigger?.focus();

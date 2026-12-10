@@ -8,10 +8,15 @@
     const STATE_PRIORITY = ['DERIVADO', 'EN EJECUCION', 'PENDIENTE'];
     const HEADER_BG = '#111c38';
     const PARENT_ROW_BG = '#f1f5f9';
+    const TABLE_HEADER_BG = '#dfe5ef';
+    const EMPTY_ROW_BG = '#f8f9fa';
     const BORDER_COLOR = '#dfe5ef';
     const TEXT_MAIN = '#17213a';
     const TEXT_MUTED = '#475569';
-    const PENDING_ACCENT = '#d97706';
+    const SUBTITLE_COLOR = '#cbd5e1';
+    const PENDING_ACCENT = '#92400e';
+    const PENDING_BG = '#fef3c7';
+    const PENDING_BORDER = '#d97706';
 
     /**
      * Extrae el primer número entero de intervaloStr y retorna true si es >= 24.
@@ -281,7 +286,7 @@
         ctx.textBaseline = 'middle';
         ctx.fillText(isAll ? 'ESTADO DE TICKETS — GENERAL' : 'ESTADO DE TICKETS +24 HRS', titleX, 27);
 
-        ctx.fillStyle = '#cbd5e1';
+        ctx.fillStyle = SUBTITLE_COLOR;
         ctx.font = `500 12px ${fontBase}`;
         ctx.fillText(`Corte: ${formatCutDateTime(new Date())}  |  ${isAll ? 'Total' : 'Total +24h'}: ${safeSummary.total || 0}`, titleX, 50);
 
@@ -291,7 +296,7 @@
         const actualLabelW = actualTableW - states.length * stateColW - totalColW;
 
         // Cabecera de tabla
-        ctx.fillStyle = '#e2e8f0';
+        ctx.fillStyle = TABLE_HEADER_BG;
         ctx.fillRect(padX, y, actualTableW, tableHeaderH);
         ctx.strokeStyle = BORDER_COLOR;
         ctx.lineWidth = 1;
@@ -311,7 +316,7 @@
         y += tableHeaderH;
 
         if (intervals.length === 0) {
-            ctx.fillStyle = '#f8fafc';
+            ctx.fillStyle = EMPTY_ROW_BG;
             ctx.fillRect(padX, y, actualTableW, emptyNoticeH);
             ctx.strokeRect(padX, y, actualTableW, emptyNoticeH);
             ctx.fillStyle = TEXT_MUTED;
@@ -424,9 +429,9 @@
 
         // Bloque inferior: TICKETS PENDIENTES
         y += 18;
-        ctx.fillStyle = '#fff7ed';
+        ctx.fillStyle = PENDING_BG;
         ctx.fillRect(padX, y, actualTableW, pendingBoxH);
-        ctx.strokeStyle = '#fed7aa';
+        ctx.strokeStyle = PENDING_BORDER;
         ctx.lineWidth = 1;
         ctx.strokeRect(padX, y, actualTableW, pendingBoxH);
 

@@ -351,6 +351,7 @@
         const btnBox = document.getElementById('btnContractorBoxSelect');
 
         if (bar) {
+            bar.hidden = !bulkSelectMode;
             bar.style.display = bulkSelectMode ? 'flex' : 'none';
             if (bar.classList) bar.classList.toggle('is-active', bulkSelectMode);
         }
@@ -433,10 +434,10 @@
 
             if (typeof L !== 'undefined' && typeof L.rectangle === 'function') {
                 _boxRect = L.rectangle([_boxStartLatLng, _boxStartLatLng], {
-                    color: '#2563eb',
+                    color: '#3c5a9f',
                     weight: 2,
                     dashArray: '5, 5',
-                    fillColor: '#3b82f6',
+                    fillColor: '#3c5a9f',
                     fillOpacity: 0.16,
                     interactive: false
                 }).addTo(map);
@@ -1108,6 +1109,7 @@
         const btnSkip = document.getElementById('btnConflictSkipAssigned');
         const btnReassign = document.getElementById('btnConflictReassignAll');
         const btnCancel = document.getElementById('btnConflictCancel');
+        const btnClose = document.getElementById('btnCloseContractorBulkConflict');
 
         const safeConflicts = Array.isArray(conflicts) ? conflicts : [];
         const targetLabel = cleanVal(targetTecnico).toUpperCase();
@@ -1133,11 +1135,19 @@
         }
 
         const hideModal = () => {
+            overlay.hidden = true;
             overlay.style.display = 'none';
+            if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.closeModal === 'function') {
+                ModalA11y.closeModal(overlay, { setInertOnClose: true });
+            } else if (typeof overlay.setAttribute === 'function') {
+                overlay.setAttribute('aria-hidden', 'true');
+                overlay.setAttribute('inert', '');
+            }
             overlay.onclick = null;
             if (btnSkip) btnSkip.onclick = null;
             if (btnReassign) btnReassign.onclick = null;
             if (btnCancel) btnCancel.onclick = null;
+            if (btnClose) btnClose.onclick = null;
         };
 
         if (btnSkip) {
@@ -1158,6 +1168,12 @@
                 if (typeof onCancel === 'function') onCancel();
             };
         }
+        if (btnClose) {
+            btnClose.onclick = () => {
+                hideModal();
+                if (typeof onCancel === 'function') onCancel();
+            };
+        }
         overlay.onclick = (e) => {
             if (e.target === overlay) {
                 hideModal();
@@ -1165,7 +1181,18 @@
             }
         };
 
+        overlay.hidden = false;
         overlay.style.display = 'flex';
+        if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.openModal === 'function') {
+            ModalA11y.openModal(overlay, {
+                role: 'dialog',
+                initialFocus: btnCancel || btnReassign,
+                onClose: () => {
+                    hideModal();
+                    if (typeof onCancel === 'function') onCancel();
+                }
+            });
+        }
         return true;
     }
 
@@ -1176,7 +1203,11 @@
         const norm = cleanVal(estadoVal).toUpperCase();
         container.querySelectorAll('[data-val]').forEach((btn) => {
             const val = cleanVal(btn.getAttribute('data-val')).toUpperCase();
-            if (btn.classList) btn.classList.toggle('active', Boolean(norm) && val === norm);
+            const isAct = Boolean(norm) && val === norm;
+            if (btn.classList) btn.classList.toggle('active', isAct);
+            if (typeof btn.setAttribute === 'function') {
+                btn.setAttribute('aria-pressed', String(isAct));
+            }
         });
     }
 
@@ -1204,7 +1235,7 @@
         const dd = document.getElementById('contractorBulkJcDropdown');
         if (dd) {
             dd.hidden = true;
-            dd.style.display = 'none';
+            if (dd.style) dd.style.display = '';
         }
     }
 
@@ -1216,11 +1247,12 @@
         const candidates = (svc && typeof svc.getJcCandidates === 'function') ? svc.getJcCandidates(query || '') : [];
         if (!Array.isArray(candidates) || candidates.length === 0) {
             const isLoading = Boolean(svc && typeof svc.isOperaLogLoading === 'function' && svc.isOperaLogLoading());
+            if (typeof dd.setAttribute === 'function') dd.setAttribute('role', 'status');
             dd.innerHTML = isLoading
                 ? '<div class="sup-jc-empty">⏳ Cargando cuadrillas en turno de OperaLog...</div>'
                 : '<div class="sup-jc-empty">Sin coincidencias en OperaLog. Puedes escribir el JC manualmente.</div>';
             dd.hidden = false;
-            dd.style.display = 'block';
+            if (dd.style) dd.style.display = '';
             return;
         }
 
@@ -1237,7 +1269,8 @@
             return cleanVal(rawPhone);
         };
 
-        dd.innerHTML = `<div class="sup-jc-group-title">${groupLabel} (${candidates.length})</div>` + candidates.map((item) => {
+        if (typeof dd.setAttribute === 'function') dd.setAttribute('role', 'listbox');
+        dd.innerHTML = `<div class="sup-jc-group-title" role="presentation">${groupLabel} (${candidates.length})</div>` + candidates.map((item) => {
             const jc = getTurnJcName(item);
             const frente = cleanVal(item.frente);
             const skill = cleanVal(item.skill);
@@ -1256,7 +1289,7 @@
             `;
         }).join('');
         dd.hidden = false;
-        dd.style.display = 'block';
+        if (dd.style) dd.style.display = '';
     }
 
     function openBulkAssignModal() {
@@ -1287,7 +1320,12 @@
         }
         if (feedback) {
             feedback.textContent = '';
-            feedback.style.display = 'none';
+            feedback.hidden = true;
+            feedback.className = 'sup-save-feedback';
+            if (feedback.style) {
+                feedback.style.color = '';
+                feedback.style.display = '';
+            }
         }
         hideBulkJcDropdown();
 
@@ -1308,7 +1346,15 @@
         }
 
         if (overlay) {
+            overlay.hidden = false;
             overlay.style.display = 'flex';
+            if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.openModal === 'function') {
+                ModalA11y.openModal(overlay, {
+                    role: 'dialog',
+                    initialFocus: inEstado || document.getElementById('btnCloseContractorBulkModal'),
+                    onClose: closeBulkAssignModal
+                });
+            }
         }
         return true;
     }
@@ -1317,7 +1363,16 @@
         hideBulkJcDropdown();
         if (typeof document !== 'undefined') {
             const overlay = document.getElementById('contractorMapBulkModalOverlay');
-            if (overlay) overlay.style.display = 'none';
+            if (overlay) {
+                overlay.hidden = true;
+                overlay.style.display = 'none';
+                if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.closeModal === 'function') {
+                    ModalA11y.closeModal(overlay, { setInertOnClose: true });
+                } else if (typeof overlay.setAttribute === 'function') {
+                    overlay.setAttribute('aria-hidden', 'true');
+                    overlay.setAttribute('inert', '');
+                }
+            }
         }
     }
 
@@ -1498,6 +1553,9 @@
 
         document.addEventListener('keydown', (e) => {
             if (e.key !== 'Escape') return;
+            if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.hasOpenModal === 'function' && ModalA11y.hasOpenModal()) {
+                return;
+            }
             const conflictOverlay = document.getElementById('contractorBulkConflictOverlay');
             if (conflictOverlay && conflictOverlay.style.display && conflictOverlay.style.display !== 'none') {
                 const btnCancel = document.getElementById('btnConflictCancel');
@@ -1617,13 +1675,20 @@
         if (form) {
             form.addEventListener('submit', (e) => {
                 e.preventDefault();
+                const showBulkError = (msg) => {
+                    if (!feedback) return;
+                    feedback.textContent = msg;
+                    feedback.hidden = false;
+                    feedback.className = 'sup-save-feedback sup-save-feedback--error';
+                    if (feedback.style) {
+                        feedback.style.color = '';
+                        feedback.style.display = '';
+                    }
+                };
+
                 const svc = getContractorService();
                 if (!svc || typeof svc.saveContractorBatchLog !== 'function') {
-                    if (feedback) {
-                        feedback.style.color = '#dc2626';
-                        feedback.textContent = '⚠️ Servicio de supervisión contratista no disponible.';
-                        feedback.style.display = 'block';
-                    }
+                    showBulkError('⚠️ Servicio de supervisión contratista no disponible.');
                     return;
                 }
 
@@ -1631,20 +1696,12 @@
                 const tecnicoVal = cleanVal(inTecnico ? inTecnico.value : '').toUpperCase();
 
                 if (selectedTickets.size === 0 || !estadoVal) {
-                    if (feedback) {
-                        feedback.style.color = '#dc2626';
-                        feedback.textContent = '⚠️ Debes tener al menos un ticket seleccionado y un estado válido.';
-                        feedback.style.display = 'block';
-                    }
+                    showBulkError('⚠️ Debes tener al menos un ticket seleccionado y un estado válido.');
                     return;
                 }
 
                 if (isClosureStateBlocked(estadoVal)) {
-                    if (feedback) {
-                        feedback.style.color = '#dc2626';
-                        feedback.textContent = 'Los estados C. CAMPO y EJECUTADO requieren código, hora de restauración y descargo individual; regístralos desde el pop-up o la tabla.';
-                        feedback.style.display = 'block';
-                    }
+                    showBulkError('Los estados C. CAMPO y EJECUTADO requieren código, hora de restauración y descargo individual; regístralos desde el pop-up o la tabla.');
                     return;
                 }
 
@@ -1665,11 +1722,7 @@
                 });
 
                 if (entries.length === 0) {
-                    if (feedback) {
-                        feedback.style.color = '#dc2626';
-                        feedback.textContent = '⚠️ No se encontraron tickets válidos para actualizar.';
-                        feedback.style.display = 'block';
-                    }
+                    showBulkError('⚠️ No se encontraron tickets válidos para actualizar.');
                     return;
                 }
 

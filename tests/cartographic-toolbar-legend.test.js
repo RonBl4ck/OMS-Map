@@ -19,11 +19,11 @@ test('index.html usa clases semánticas en #mapSearchToolbar sin estilos inline 
   assert.match(toolbarHtml, /id="lblImpSuminMap"[^>]*style="display:\s*none;"/, '#lblImpSuminMap debe mantener style="display: none;"');
   assert.match(toolbarHtml, /id="mapMultiEstadoPluz"[^>]*style="display:\s*none;"/, '#mapMultiEstadoPluz debe mantener style="display: none;"');
   assert.match(toolbarHtml, /id="mapMultiTecnicoPluz"[^>]*style="display:\s*none;"/, '#mapMultiTecnicoPluz debe mantener style="display: none;"');
-  assert.match(toolbarHtml, /id="mapMultiCapaSed"[^>]*style="display:\s*none;"/, '#mapMultiCapaSed debe mantener style="display: none;"');
+  assert.match(toolbarHtml, /id="lblDamMap"[^>]*style="display:\s*none;"/, '#lblDamMap debe mantener style="display: none;"');
   assert.match(toolbarHtml, /id="btnMapFiltros"[^>]*>Filtros<\/button>/, '#btnMapFiltros debe decir exactamente Filtros sin emojis');
   const menuMatch = toolbarHtml.match(/id="mapMultiFiltrosMenu"[\s\S]*?<\/div>/);
   assert.ok(menuMatch, 'Debe existir #mapMultiFiltrosMenu');
-  for (const chkId of ['chk7LlamadasMap', 'chkReincSedMap', 'chkReincSuminMap', 'chkImpSuminMap', 'chkCriticaMap']) {
+  for (const chkId of ['chk7LlamadasMap', 'chkReincSedMap', 'chkReincSuminMap', 'chkImpSuminMap', 'chkCriticaMap', 'chkDamMap']) {
     assert.match(menuMatch[0], new RegExp(`id="${chkId}"`), `#mapMultiFiltrosMenu debe contener #${chkId}`);
   }
 });
@@ -70,8 +70,8 @@ test('30-responsive.css y 10-map.css corrigen checkbox móvil, solapamiento leye
   assert.match(mapCss, /\.map-legend-bottom-right[\s\S]*right:\s*58px/, 'Leyenda desktop debe dejar libre el control Zoom derecho');
 });
 
-test('index.html incluye placeholders disabled en los 7 multiselect del mapa para evitar salto de layout (CLS)', () => {
-  for (const id of ['mapMultiDia', 'mapMultiEstado', 'mapMultiEmpresa', 'mapMultiFalla', 'mapMultiEstadoPluz', 'mapMultiTecnicoPluz', 'mapMultiCapaSed']) {
+test('index.html incluye placeholders disabled en los 6 multiselect del mapa para evitar salto de layout (CLS)', () => {
+  for (const id of ['mapMultiDia', 'mapMultiEstado', 'mapMultiEmpresa', 'mapMultiFalla', 'mapMultiEstadoPluz', 'mapMultiTecnicoPluz']) {
     const rx = new RegExp(`id="${id}"[^>]*class="custom-multiselect"[^>]*><button[^>]*class="multiselect-btn multiselect-btn--loading"[^>]*disabled`);
     assert.match(html, rx, `El contenedor #${id} debe incluir un botón placeholder deshabilitado desde el inicio`);
   }

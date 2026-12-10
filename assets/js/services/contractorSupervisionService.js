@@ -1820,7 +1820,8 @@
         }
         const btnCloseOms = document.getElementById('btnCloseOmsContractor');
         if (btnCloseOms) {
-            btnCloseOms.style.display = isClose ? '' : 'none';
+            btnCloseOms.hidden = !isClose;
+            btnCloseOms.style.display = '';
         }
     }
 
@@ -1844,13 +1845,38 @@
         }
     }
 
+    function setSupFeedback(feedbackEl, message, variant) {
+        if (!feedbackEl) return;
+        if (!message) {
+            feedbackEl.textContent = '';
+            feedbackEl.hidden = true;
+            feedbackEl.className = 'sup-save-feedback';
+            if (feedbackEl.style) {
+                feedbackEl.style.color = '';
+                feedbackEl.style.display = '';
+            }
+            return;
+        }
+        feedbackEl.textContent = message;
+        feedbackEl.hidden = false;
+        feedbackEl.className = variant ? `sup-save-feedback sup-save-feedback--${variant}` : 'sup-save-feedback';
+        if (feedbackEl.style) {
+            feedbackEl.style.color = '';
+            feedbackEl.style.display = '';
+        }
+    }
+
     function updateContractorModalChips(selectedState) {
         if (typeof document === 'undefined') return;
         const clean = String(selectedState || '').trim().toUpperCase();
         const chips = document.querySelectorAll('#contractorSupEstadoChips .sup-chip-btn');
         chips.forEach((btn) => {
             const val = String(btn.getAttribute('data-val') || '').trim().toUpperCase();
-            btn.classList.toggle('active', val === clean && clean !== '');
+            const isAct = val === clean && clean !== '';
+            btn.classList.toggle('active', isAct);
+            if (typeof btn.setAttribute === 'function') {
+                btn.setAttribute('aria-pressed', String(isAct));
+            }
         });
     }
 
@@ -1868,6 +1894,7 @@
 
         syncOperaLogCacheWithStorage();
         if (_operaLogTurnsCache.length === 0 && _operaLogInFlight) {
+            if (typeof dd.setAttribute === 'function') dd.setAttribute('role', 'status');
             dd.innerHTML = `<div class="sup-jc-empty">⏳ Cargando cuadrillas en turno de OperaLog...</div>`;
             dd.hidden = false;
             return;
@@ -1875,6 +1902,7 @@
 
         const candidates = getJcCandidates(query);
         if (candidates.length === 0) {
+            if (typeof dd.setAttribute === 'function') dd.setAttribute('role', 'status');
             dd.innerHTML = `<div class="sup-jc-empty">Sin coincidencias en OperaLog. Puedes escribir el JC manualmente.</div>`;
             dd.hidden = false;
             return;
@@ -1890,7 +1918,8 @@
             return cleanVal(rawPhone);
         };
 
-        dd.innerHTML = `<div class="sup-jc-group-title">${groupLabel} (${candidates.length})</div>` + candidates.map((c) => {
+        if (typeof dd.setAttribute === 'function') dd.setAttribute('role', 'listbox');
+        dd.innerHTML = `<div class="sup-jc-group-title" role="presentation">${groupLabel} (${candidates.length})</div>` + candidates.map((c) => {
             const phoneDisplay = formatPhone(c.celular);
             return `
                 <button type="button" class="sup-jc-option" role="option" data-jc="${escapeHtmlSafe(c.nombres)}">
@@ -2012,10 +2041,7 @@
         }
         if (inDescargo) inDescargo.value = (latest && latest.descargo) ? latest.descargo : '';
 
-        if (feedback) {
-            feedback.style.display = 'none';
-            feedback.textContent = '';
-        }
+        setSupFeedback(feedback, '');
 
         updateContractorModalChips(initialEstado);
         syncClosureFieldsUiState(initialEstado);
@@ -2028,9 +2054,11 @@
             const sapInfo = getSapFsmAssignmentInfo(cleanTicket, omsRecForSap);
             if (sapInfo.isAssigned && !isLocked) {
                 sapWarningEl.textContent = `⚠️ Este ticket ya figura asignado en SAP/FSM (${sapInfo.omsEstado || 'Asignado'}${sapInfo.fsmTecnico ? ' · Técnico: ' + sapInfo.fsmTecnico : ''}). Puedes continuar si deseas registrarlo igualmente.`;
+                sapWarningEl.hidden = false;
                 sapWarningEl.style.display = 'block';
             } else {
                 sapWarningEl.textContent = '';
+                sapWarningEl.hidden = true;
                 sapWarningEl.style.display = 'none';
             }
         }
@@ -2044,15 +2072,21 @@
         document.querySelectorAll('#contractorSupEstadoChips .sup-chip-btn').forEach((chip) => {
             chip.disabled = isLocked;
         });
-        if (btnSave) btnSave.style.display = isLocked ? 'none' : '';
-        if (btnCloseOms && isLocked) btnCloseOms.style.display = 'none';
+        if (btnSave) {
+            btnSave.hidden = isLocked;
+            btnSave.style.display = isLocked ? 'none' : '';
+        }
+        if (btnCloseOms && isLocked) {
+            btnCloseOms.hidden = true;
+            btnCloseOms.style.display = '';
+        }
         if (btnDelete) {
-            btnDelete.style.display = Boolean(latest && !isLocked && canDeleteContractorSupervision()) ? '' : 'none';
+            const showDel = Boolean(latest && !isLocked && canDeleteContractorSupervision());
+            btnDelete.hidden = !showDel;
+            btnDelete.style.display = showDel ? '' : 'none';
         }
         if (feedback && isLocked) {
-            feedback.style.color = '#475569';
-            feedback.textContent = `🔒 Ticket cerrado en estado ${latest.estado} (solo lectura, no se puede editar).`;
-            feedback.style.display = 'block';
+            setSupFeedback(feedback, `🔒 Ticket cerrado en estado ${latest.estado} (solo lectura, no se puede editar).`, 'muted');
         }
 
         // Precargar turnos de OperaLog para el contratista
@@ -2061,8 +2095,24 @@
         }
 
         if (overlay) {
+            overlay.hidden = false;
             overlay.style.display = 'flex';
-            if (!isLocked) {
+            if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.openModal === 'function') {
+                ModalA11y.openModal(overlay, {
+                    role: 'dialog',
+                    initialFocus: !isLocked ? inTecnico : document.getElementById('btnCloseContractorSupModal'),
+                    focusDelay: 80,
+                    canClose: () => {
+                        const dd = document.getElementById('contractorSupJcDropdown');
+                        if (dd && !dd.hidden) {
+                            hideContractorJcDropdown();
+                            return false;
+                        }
+                        return true;
+                    },
+                    onClose: closeContractorSupModal
+                });
+            } else if (!isLocked) {
                 setTimeout(() => {
                     if (inTecnico) inTecnico.focus();
                 }, 80);
@@ -2074,7 +2124,16 @@
         hideContractorJcDropdown();
         if (typeof document !== 'undefined') {
             const overlay = document.getElementById('contractorSupModalOverlay');
-            if (overlay) overlay.style.display = 'none';
+            if (overlay) {
+                overlay.hidden = true;
+                overlay.style.display = 'none';
+                if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.closeModal === 'function') {
+                    ModalA11y.closeModal(overlay, { setInertOnClose: true });
+                } else if (typeof overlay.setAttribute === 'function') {
+                    overlay.setAttribute('aria-hidden', 'true');
+                    overlay.setAttribute('inert', '');
+                }
+            }
         }
         _currentContractorModalTicket = null;
     }
@@ -2104,6 +2163,9 @@
         });
 
         document.addEventListener('keydown', (e) => {
+            if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.hasOpenModal === 'function' && ModalA11y.hasOpenModal()) {
+                return;
+            }
             if (e.key === 'Escape' && overlay.style.display !== 'none') {
                 closeContractorSupModal();
             }
@@ -2181,20 +2243,12 @@
             const descargoVal = cleanVal(document.getElementById('contractorSupInputDescargo')?.value);
 
             if (isTicketClosedForContractor(ticketVal)) {
-                if (feedback) {
-                    feedback.style.color = '#475569';
-                    feedback.textContent = '🔒 Este ticket ya está cerrado (EJECUTADO / C. CAMPO) y no se puede editar.';
-                    feedback.style.display = 'block';
-                }
+                setSupFeedback(feedback, '🔒 Este ticket ya está cerrado (EJECUTADO / C. CAMPO) y no se puede editar.', 'muted');
                 return null;
             }
 
             if (!ticketVal || !estadoVal) {
-                if (feedback) {
-                    feedback.style.color = '#dc2626';
-                    feedback.textContent = '⚠️ Debes seleccionar un estado operativo válido.';
-                    feedback.style.display = 'block';
-                }
+                setSupFeedback(feedback, '⚠️ Debes seleccionar un estado operativo válido.', 'error');
                 return null;
             }
 
@@ -2241,11 +2295,7 @@
 
             const validation = validateContractorClosureFields(payload, { requireAllFields: forCloseOms });
             if (!validation.valid) {
-                if (feedback) {
-                    feedback.style.color = '#dc2626';
-                    feedback.textContent = `⚠️ ${validation.message}`;
-                    feedback.style.display = 'block';
-                }
+                setSupFeedback(feedback, `⚠️ ${validation.message}`, 'error');
                 focusFirstValidationError(validation);
                 return null;
             }
@@ -2278,11 +2328,7 @@
                     btnSave.disabled = true;
                     btnSave.textContent = '⏳ Guardando...';
                 }
-                if (feedback) {
-                    feedback.style.color = '#0284c7';
-                    feedback.textContent = 'Guardando actualización...';
-                    feedback.style.display = 'block';
-                }
+                setSupFeedback(feedback, 'Guardando actualización...', 'info');
 
                 const savePromise = saveContractorLog(payload);
 
@@ -2324,11 +2370,7 @@
                 const origText = btnCloseOms.textContent;
                 btnCloseOms.disabled = true;
                 btnCloseOms.textContent = '⏳ Enviando...';
-                if (feedback) {
-                    feedback.style.color = '#0284c7';
-                    feedback.textContent = 'Enviando a Cerrar OMS...';
-                    feedback.style.display = 'block';
-                }
+                setSupFeedback(feedback, 'Enviando a Cerrar OMS...', 'info');
 
                 const closePromise = closeOmsContractorLog(payload);
 

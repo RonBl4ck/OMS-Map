@@ -639,7 +639,7 @@
             <div class="oms-popup">
                 <div class="oms-popup__top">
                     <div class="oms-popup__header">
-                        <h4 class="oms-popup__title">${loc.emoji || '⚡'} Ticket: <span class="oms-popup__mono">${escapeHtml(loc.ticket)}</span></h4>
+                        <h2 class="oms-popup__title">${loc.emoji || '⚡'} Ticket: <span class="oms-popup__mono">${escapeHtml(loc.ticket)}</span></h2>
                         <span class="status-badge ${stateClass}">${escapeHtml(loc.estado)}</span>
                     </div>
                     <div class="popup-sla-banner ${sla.statusClass}">
@@ -764,9 +764,9 @@
         return `
             <div class="oms-popup oms-popup--sed"${accentAttr}>
                 <div class="oms-popup__header oms-popup__header--sed">
-                    <h4 class="oms-popup__title oms-popup__title--sed">
+                    <h2 class="oms-popup__title oms-popup__title--sed">
                         📐 <span class="oms-popup__mono">Zona aproximada SED: ${escapeHtml(sedData.sed)}</span>
-                    </h4>
+                    </h2>
                 </div>
                 <div class="oms-popup__meta">
                     <div class="oms-popup__row"><b class="oms-popup__label">Tickets activos:</b> <span class="oms-popup__mono">${count}</span></div>

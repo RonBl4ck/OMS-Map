@@ -11,6 +11,7 @@ const JS_MODULES = [
   'assets/js/utils/geoUtils.js',
   'assets/js/utils/organicAreaUtils.js',
   'assets/js/utils/domUtils.js',
+  'assets/js/utils/modalA11y.js',
   'assets/js/templates/mapPopups.js',
   'assets/js/components/mapManager.js',
   'assets/js/components/markersManager.js',

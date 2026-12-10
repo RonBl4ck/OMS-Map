@@ -64,10 +64,10 @@ test('2. renderFsmVsOutsideCardHtml formats Peruvian date options, fixes SVG siz
 
     const html = chartsMod.renderFsmVsOutsideCardHtml(data);
 
-    // Peruvian readable date format with YYYY-MM-DD value
+    // Peruvian readable date format in badge (date selector moved to top filter bar)
     assert.ok(
-        html.includes('<option value="2026-12-04" selected>04/12/2026 · Último corte</option>'),
-        'Option label must render as DD/MM/YYYY · Último corte with value="YYYY-MM-DD"'
+        html.includes('contr-closed-outside-date-badge') && html.includes('Fecha: 04/12/2026'),
+        'Header badge must render Peruvian date DD/MM/YYYY'
     );
 
     // Inline title + badge container

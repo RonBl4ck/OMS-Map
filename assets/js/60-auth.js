@@ -515,21 +515,21 @@ function updateUserBadge() {
     if (lblImpSuminMap) lblImpSuminMap.style.display = isAdmin ? 'inline-flex' : 'none';
     const lblImpSuminModal = document.getElementById("lblImpSuminModal");
     if (lblImpSuminModal) lblImpSuminModal.style.display = isAdmin ? 'inline-flex' : 'none';
+    const lblDamMap = document.getElementById("lblDamMap");
+    if (lblDamMap) lblDamMap.style.display = isAdmin ? 'inline-flex' : 'none';
+    const lblDamModal = document.getElementById("lblDamModal");
+    if (lblDamModal) lblDamModal.style.display = isAdmin ? 'inline-flex' : 'none';
     const lblFilterQC = document.getElementById("lblFilterQuanticoCritico");
     if (lblFilterQC) lblFilterQC.style.display = isAdmin ? 'inline-flex' : 'none';
     const mapMultiEstadoPluz = document.getElementById("mapMultiEstadoPluz");
     if (mapMultiEstadoPluz) mapMultiEstadoPluz.style.display = isAdmin ? '' : 'none';
     const mapMultiTecnicoPluz = document.getElementById("mapMultiTecnicoPluz");
     if (mapMultiTecnicoPluz) mapMultiTecnicoPluz.style.display = isAdmin ? '' : 'none';
-    const mapMultiCapaSed = document.getElementById("mapMultiCapaSed");
-    if (mapMultiCapaSed) mapMultiCapaSed.style.display = isAdmin ? '' : 'none';
     if (typeof window !== 'undefined' && typeof window.updateMapFiltrosDropdownLabel === 'function') {
         window.updateMapFiltrosDropdownLabel();
     }
     const tdFilterGroupEstadoPluz = document.getElementById("tdFilterGroupEstadoPluz");
     if (tdFilterGroupEstadoPluz) tdFilterGroupEstadoPluz.style.display = isAdmin ? '' : 'none';
-    const tdFilterGroupCapaSed = document.getElementById("tdFilterGroupCapaSed");
-    if (tdFilterGroupCapaSed) tdFilterGroupCapaSed.style.display = isAdmin ? '' : 'none';
     const reportBtns = document.getElementById("contractorReportBtnsContainer");
     if (reportBtns) reportBtns.style.display = isAdmin ? 'inline-flex' : 'none';
     const navUserName = document.getElementById("navUserName");
@@ -546,8 +546,22 @@ function updateUserBadge() {
             const pinErrMsg = document.getElementById("configPinErrMsg");
             if (pinErrMsg) pinErrMsg.style.display = "none";
             if (pinInput) pinInput.value = "";
-            if (pinModal) pinModal.style.display = "flex";
-            if (pinInput) pinInput.focus();
+            if (pinModal) {
+                pinModal.style.display = "flex";
+                if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.openModal === 'function') {
+                    ModalA11y.openModal(pinModal, {
+                        role: 'dialog',
+                        trigger: btnOpenConfig,
+                        initialFocus: pinInput,
+                        onClose: () => {
+                            pinModal.style.display = "none";
+                            if (typeof ModalA11y.closeModal === 'function') ModalA11y.closeModal(pinModal);
+                        }
+                    });
+                } else if (pinInput) {
+                    pinInput.focus();
+                }
+            }
         };
     }
 
@@ -1456,7 +1470,12 @@ function checkAuthentication() {
     const errMsg = document.getElementById("authErrMsg");
 
     if (Boolean(sessionStorage.getItem("oms_auth_token"))) {
-        if (authOverlay) authOverlay.style.display = "none";
+        if (authOverlay) {
+            authOverlay.style.display = "none";
+            if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.closeModal === 'function') {
+                ModalA11y.closeModal(authOverlay, { restoreFocus: false });
+            }
+        }
         updateUserBadge();
         if (typeof initMap === 'function') initMap();
         loadData();
@@ -1464,7 +1483,17 @@ function checkAuthentication() {
         return;
     }
 
-    if (authOverlay) authOverlay.style.display = "flex";
+    if (authOverlay) {
+        authOverlay.style.display = "flex";
+        if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.openModal === 'function') {
+            ModalA11y.openModal(authOverlay, {
+                role: 'dialog',
+                closeOnEscape: false,
+                restoreFocus: false,
+                initialFocus: passInput || userInput
+            });
+        }
+    }
     loadPublicLoginProfiles();
 
     async function validateLogin() {
@@ -1488,7 +1517,12 @@ function checkAuthentication() {
             const { response, data } = await handleLogin(selectedUser, passVal);
 
             if (response.ok && data.success) {
-                if (authOverlay) authOverlay.style.display = "none";
+                if (authOverlay) {
+                    authOverlay.style.display = "none";
+                    if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.closeModal === 'function') {
+                        ModalA11y.closeModal(authOverlay, { restoreFocus: false });
+                    }
+                }
                 updateUserBadge();
                 if (typeof initMap === 'function') initMap();
                 loadData();

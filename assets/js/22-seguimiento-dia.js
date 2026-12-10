@@ -21,24 +21,24 @@
         ingresosAlpha: 'rgba(60, 90, 159, 0.88)',
         ingresosLight: '#edf2fa',       // --pluz-blue-subtle
         cierres: '#6cab5e',             // Verde PLUZ (--pluz-green)
-        cierresBorder: '#4e8a42',       // Verde PLUZ borde/profundo
+        cierresBorder: '#2f6b25',       // Verde PLUZ texto accesible (--pluz-green-text)
         cierresAlpha: 'rgba(108, 171, 94, 0.88)',
         cierresLight: '#eef7ec',        // --pluz-green-subtle
-        cierresBosque: '#4e8a42',       // Verde profundo para backlog
+        cierresBosque: '#2f6b25',       // Verde profundo accesible AA (6.46:1 sobre blanco)
         backlog: '#d97706',             // Ámbar operativo (--plazo-warning)
         backlogAlpha: 'rgba(217, 119, 6, 0.88)',
         backlogLight: '#fef3c7',        // --plazo-warning-subtle
         critico: '#e63946',             // Rojo PLUZ (--plazo-overdue)
         criticoAlpha: 'rgba(230, 57, 70, 0.88)',
         criticoLight: '#fdecee',        // --plazo-overdue-subtle
-        waterfallInicial: '#64748b',    // Neutro secundario
+        waterfallInicial: '#546377',    // Neutro muted accesible (--ink-muted)
         waterfallFinal: '#111c38',      // Azul oscuro PLUZ (--pluz-dark)
         cardBg: '#ffffff',
         border: '#dfe5ef',              // --border-default
         gridLine: '#edf0f5',            // Líneas de grilla Chart.js
         textMain: '#17213a',            // --ink-primary
         textSecondary: '#475569',       // --ink-secondary
-        textMuted: '#64748b'            // --ink-muted
+        textMuted: '#546377'            // --ink-muted (AA sobre blanco y sutil)
     };
 
     // Estado interno del componente
@@ -1385,6 +1385,7 @@
                     scales: {
                         x: {
                             beginAtZero: true,
+                            grace: '12%',
                             grid: { color: PALETTE.gridLine },
                             ticks: { color: PALETTE.textMuted, font: { size: 11 }, precision: 0 }
                         },
@@ -1393,7 +1394,26 @@
                             ticks: { color: PALETTE.textMain, font: { size: 11, weight: '600' } }
                         }
                     }
-                }
+                },
+                plugins: [{
+                    id: 'contractorWeeklyBarLabels',
+                    afterDatasetsDraw(chart) {
+                        const { ctx } = chart;
+                        const meta = chart.getDatasetMeta(0);
+                        if (!meta || !meta.data) return;
+                        ctx.save();
+                        ctx.font = '700 11px Inter, system-ui, -apple-system, sans-serif';
+                        ctx.textAlign = 'left';
+                        ctx.textBaseline = 'middle';
+                        meta.data.forEach((bar, idx) => {
+                            const val = dataB[idx];
+                            if (val === undefined || val === null) return;
+                            ctx.fillStyle = val === 0 ? PALETTE.textMuted : PALETTE.textMain;
+                            ctx.fillText(String(val), Math.max(bar.x, chart.chartArea.left) + 6, bar.y);
+                        });
+                        ctx.restore();
+                    }
+                }]
             });
 
         } else {
@@ -1858,7 +1878,7 @@
                                         📋 Historial de Cierres Anteriores — Suministro #${escapeHtml(item.suministro)} (${closuresCount} ${closuresCount === 1 ? 'cierre' : 'cierres'})
                                     </span>
                                 </div>
-                                <div class="segdia-closures-scroll">
+                                <div class="segdia-closures-scroll" tabindex="0" role="region" aria-label="Historial de cierres anteriores del suministro ${escapeHtml(item.suministro)}">
                                     <table class="segdia-table-nested">
                                         <thead>
                                             <tr>
@@ -1943,7 +1963,7 @@
                                         🏢 Historial de Fallas de Red (7D) — Subestación SED #${escapeHtml(item.sed)} (${closuresCount} ${closuresCount === 1 ? 'evento' : 'eventos'})
                                     </span>
                                 </div>
-                                <div class="segdia-closures-scroll">
+                                <div class="segdia-closures-scroll" tabindex="0" role="region" aria-label="Historial de fallas de red de la SED ${escapeHtml(item.sed)}">
                                     <table class="segdia-table-nested">
                                         <thead>
                                             <tr>
@@ -2109,15 +2129,15 @@
                                 </button>
                             </div>
                             <div id="closedStatus" class="segdia-closed-status">Cargando cierres…</div>
-                            <div class="tech-table-scroll segdia-closed-table-wrap">
+                            <div class="tech-table-scroll segdia-closed-table-wrap" tabindex="0" role="region" aria-label="Tabla de seguimiento de tickets cerrados">
                                 <table class="tech-table closed-table">
                                     <thead>
                                         <tr class="segdia-closed-thead-row">
-                                            <th class="segdia-col-cierre" data-closed-sort="fin" data-label="Cierre / Dur." onclick="sortCerradosTable('fin')" title="Ordenar por hora de cierre">Cierre / Dur. <span>▼</span></th>
-                                            <th class="segdia-col-ticket" data-closed-sort="ticket" data-label="Ticket / Estado" onclick="sortCerradosTable('ticket')" title="Ordenar por Ticket">Ticket / Estado <span>↕</span></th>
-                                            <th class="segdia-col-tech" data-closed-sort="tecnico" data-label="Quién cerró" onclick="sortCerradosTable('tecnico')" title="Ordenar por Técnico">Quién cerró <span>↕</span></th>
-                                            <th class="segdia-col-sed" data-closed-sort="sed" data-label="SED / Zona" onclick="sortCerradosTable('sed')" title="Ordenar por SED">SED / Zona <span>↕</span></th>
-                                            <th class="segdia-col-fault" data-closed-sort="tipo" data-label="Falla" onclick="sortCerradosTable('tipo')" title="Ordenar por tipo de falla">Falla <span>↕</span></th>
+                                            <th class="segdia-col-cierre" data-closed-sort="fin" data-label="Cierre / Dur." aria-sort="descending"><button type="button" class="closed-sort-btn" onclick="sortCerradosTable('fin')" title="Ordenar por hora de cierre">Cierre / Dur. <span class="closed-sort-icon is-active" aria-hidden="true">▼</span></button></th>
+                                            <th class="segdia-col-ticket" data-closed-sort="ticket" data-label="Ticket / Estado" aria-sort="none"><button type="button" class="closed-sort-btn" onclick="sortCerradosTable('ticket')" title="Ordenar por Ticket">Ticket / Estado <span class="closed-sort-icon" aria-hidden="true">↕</span></button></th>
+                                            <th class="segdia-col-tech" data-closed-sort="tecnico" data-label="Quién cerró" aria-sort="none"><button type="button" class="closed-sort-btn" onclick="sortCerradosTable('tecnico')" title="Ordenar por Técnico">Quién cerró <span class="closed-sort-icon" aria-hidden="true">↕</span></button></th>
+                                            <th class="segdia-col-sed" data-closed-sort="sed" data-label="SED / Zona" aria-sort="none"><button type="button" class="closed-sort-btn" onclick="sortCerradosTable('sed')" title="Ordenar por SED">SED / Zona <span class="closed-sort-icon" aria-hidden="true">↕</span></button></th>
+                                            <th class="segdia-col-fault" data-closed-sort="tipo" data-label="Falla" aria-sort="none"><button type="button" class="closed-sort-btn" onclick="sortCerradosTable('tipo')" title="Ordenar por tipo de falla">Falla <span class="closed-sort-icon" aria-hidden="true">↕</span></button></th>
                                             <th class="segdia-col-note">Nota declarada</th>
                                         </tr>
                                     </thead>
@@ -2578,7 +2598,7 @@
                             </div>
                             <div class="segdia-chart-wrapper">
                                 ${hasChartData
-                                    ? '<canvas id="chartSeguimientoA"></canvas>'
+                                    ? `<canvas id="chartSeguimientoA" role="img" aria-label="${escapeHtml(cardTitleA)}"></canvas>`
                                     : '<div class="segdia-chart-empty">Sin movimientos registrados para el filtro seleccionado.</div>'}
                             </div>
                         </div>
@@ -2592,7 +2612,7 @@
                             </div>
                             <div class="segdia-chart-wrapper">
                                 ${hasChartData
-                                    ? '<canvas id="chartSeguimientoB"></canvas>'
+                                    ? `<canvas id="chartSeguimientoB" role="img" aria-label="${escapeHtml(cardTitleB)}"></canvas>`
                                     : '<div class="segdia-chart-empty">Sin movimientos registrados para el filtro seleccionado.</div>'}
                             </div>
                         </div>
@@ -2612,7 +2632,7 @@
             recBody.innerHTML = `
                 <div class="segdia-recurrence-toolbar">
                     <div class="segdia-recurrence-search-wrap">
-                        <input type="text" id="inputSearchRecurrent" class="segdia-input segdia-recurrence-search" placeholder="${isSuministrosTab ? 'Buscar suministro, código SED o distrito…' : 'Buscar por código SED, distrito o alimentador…'}" value="${escapeHtml(state.searchQuery7D)}">
+                        <input type="text" id="inputSearchRecurrent" class="segdia-input segdia-recurrence-search" placeholder="${isSuministrosTab ? 'Buscar suministro, código SED o distrito…' : 'Buscar por código SED, distrito o alimentador…'}" aria-label="${isSuministrosTab ? 'Buscar suministro, código SED o distrito' : 'Buscar por código SED, distrito o alimentador'}" value="${escapeHtml(state.searchQuery7D)}">
                         <span class="segdia-recurrence-counter">
                             Mostrando <b>${displayedItems.length}</b> de <b>${filteredItems.length}</b>
                         </span>
@@ -2623,7 +2643,7 @@
                     </div>
                 </div>
 
-                <div class="segdia-table-container">
+                <div class="segdia-table-container" tabindex="0" role="region" aria-label="Tabla de recurrencia a 7 días">
                     ${displayedItems.length > 0 ? `
                         <table class="segdia-table">
                             <thead>

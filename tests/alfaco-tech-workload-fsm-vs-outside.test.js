@@ -291,7 +291,7 @@ test('5. buildTechWorkloadChartData channelFilter and renderContratistaView chan
 
         const chartsHtml = elements.get('contratistaChartsGrid').innerHTML;
         assert.ok(chartsHtml.includes('data-action="set-workload-channel"'));
-        assert.ok(chartsHtml.includes('#10b981'));
+        assert.ok(chartsHtml.includes('contr-seg--cerradosOmsHoy') || chartsHtml.includes('#10b981'));
     } finally {
         global.document = prevDoc;
         global.window = prevWin;

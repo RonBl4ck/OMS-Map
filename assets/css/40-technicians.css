@@ -13,7 +13,7 @@
 
 .tech-btn-export {
   background: var(--pluz-green);
-  color: #ffffff;
+  color: var(--pluz-dark);
   border: 1px solid var(--pluz-green);
   transition: background-color var(--duration-fast) var(--ease-out),
     border-color var(--duration-fast) var(--ease-out),
@@ -113,7 +113,50 @@
 .tech-table th[data-tech-sort] {
   cursor: pointer;
   user-select: none;
+  padding: 0;
   transition: background-color var(--duration-fast) var(--ease-out);
+}
+
+.tech-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
+  min-height: 36px;
+  padding: 8px 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: inherit;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tech-sort-btn:focus-visible {
+  outline: 2px solid var(--pluz-yellow);
+  outline-offset: -2px;
+}
+
+.tech-name-trigger {
+  background: transparent;
+  border: 0;
+  padding: 2px 0;
+  font: inherit;
+  font-weight: 700;
+  color: var(--pluz-blue);
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.tech-name-trigger:focus-visible {
+  outline: 2px solid var(--pluz-blue);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
 }
 
 .tech-sort-indicator {
@@ -128,7 +171,7 @@
 }
 
 .tech-alert {
-  color: #991b1b;
+  color: var(--plazo-overdue-text);
   background: var(--plazo-overdue-subtle);
   border: 1px solid rgba(230, 57, 70, 0.35);
   border-radius: var(--radius-full);
@@ -138,7 +181,7 @@
 }
 
 .tech-ok {
-  color: #1f5118;
+  color: var(--pluz-green-text);
   background: var(--pluz-green-subtle);
   border: 1px solid rgba(108, 171, 94, 0.4);
   border-radius: var(--radius-full);
@@ -223,7 +266,7 @@
 
 .tech-total-banner-num {
   font-family: var(--font-display);
-  font-size: 30px;
+  font-size: var(--text-display);
   font-weight: 800;
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
@@ -277,7 +320,7 @@
 
 .tech-outcome-val {
   font-family: var(--font-display);
-  font-size: 22px;
+  font-size: var(--text-display);
   font-weight: 800;
   color: var(--ink-primary);
   margin-top: 2px;
@@ -434,7 +477,7 @@
 
 .tech-mini-kpi-num {
   font-family: var(--font-display);
-  font-size: 22px;
+  font-size: var(--text-display);
   font-weight: 800;
   color: var(--ink-primary);
   line-height: 1.15;
@@ -582,13 +625,13 @@
 
 .tech-timeline-gap.gap-warning {
   background: var(--plazo-warning-subtle);
-  color: #92400e;
+  color: var(--plazo-warning-text);
   border-color: rgba(217, 119, 6, 0.4);
 }
 
 .tech-timeline-gap.gap-alert {
   background: var(--plazo-overdue-subtle);
-  color: #991b1b;
+  color: var(--plazo-overdue-text);
   border-color: rgba(230, 57, 70, 0.45);
 }
 
@@ -705,7 +748,7 @@
 
 .tech-btn-export-sm {
   background: var(--pluz-green);
-  color: #ffffff;
+  color: var(--pluz-dark);
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -810,7 +853,7 @@
 }
 
 .tech-state-text--closed {
-  color: #1f5118;
+  color: var(--pluz-green-text);
   font-weight: 700;
 }
 
@@ -864,7 +907,7 @@
   margin-left: 6px;
   border-radius: var(--radius-full);
   background: var(--pluz-green);
-  color: #ffffff;
+  color: var(--pluz-dark);
   font-size: var(--text-label);
   font-weight: 800;
   line-height: 1;
@@ -913,13 +956,13 @@
 .closed-recent-chip.has-new {
   border-color: var(--pluz-green);
   background: var(--pluz-green-subtle);
-  color: #1f5118;
+  color: var(--pluz-green-text);
 }
 
 .closed-recent-chip.active {
   border-color: var(--pluz-green);
   background: var(--pluz-green);
-  color: #ffffff;
+  color: var(--pluz-dark);
 }
 
 .closed-recent-chip-count {
@@ -937,8 +980,8 @@
 }
 
 .closed-recent-chip.active .closed-recent-chip-count {
-  background: rgba(255, 255, 255, 0.25);
-  color: #ffffff;
+  background: rgba(17, 28, 56, 0.14);
+  color: var(--pluz-dark);
 }
 
 .closed-row-recent {
@@ -959,7 +1002,7 @@
   padding: 1px 6px;
   border-radius: var(--radius-xs);
   background: var(--pluz-green);
-  color: #ffffff;
+  color: var(--pluz-dark);
   font-size: var(--text-label);
   font-weight: 800;
   letter-spacing: 0.3px;
@@ -1004,7 +1047,7 @@
 
 .closed-state-pill--cerrado {
   background: var(--pluz-green-subtle);
-  color: #1f5118;
+  color: var(--pluz-green-text);
   border: 1px solid rgba(108, 171, 94, 0.4);
 }
 
@@ -1133,7 +1176,7 @@
 .closed-toast-title {
   font-size: var(--text-body);
   font-weight: 800;
-  color: #1f5118;
+  color: var(--pluz-green-text);
   line-height: 1.25;
 }
 
@@ -1159,7 +1202,7 @@
 
 .closed-toast-btn-action {
   background: var(--pluz-green);
-  color: #ffffff;
+  color: var(--pluz-dark);
   border: 1px solid var(--pluz-green);
   padding: 7px 12px;
   border-radius: var(--radius-sm);
@@ -1200,8 +1243,9 @@
   .tech-btn-export:hover,
   .tech-btn-export-sm:hover,
   .closed-toast-btn-action:hover {
-    background: #58954b;
-    border-color: #58954b;
+    background: var(--pluz-green-hover);
+    border-color: var(--pluz-green-hover);
+    color: var(--pluz-dark);
   }
 
   .tech-table th[data-tech-sort]:hover {
@@ -1232,7 +1276,9 @@
   }
 
   .closed-recent-chip.active:hover {
-    color: #ffffff;
+    background: var(--pluz-green-hover);
+    border-color: var(--pluz-green-hover);
+    color: var(--pluz-dark);
   }
 
   .closed-toast-btn-close:hover {
@@ -1246,6 +1292,21 @@
   .tech-charts-grid {
     grid-template-columns: 1fr;
   }
+}
+
+/* Desktop target minimums (>=34px) for Tecnicos & Tech Detail */
+#tecnicosModalOverlay .segmented-nav-btn,
+#tecnicosModalOverlay .tech-btn-export,
+#tecnicosModalOverlay .btn-action-sm,
+#techDetailModalOverlay .btn-close-modal {
+  min-height: 34px;
+}
+
+#techDetailModalOverlay .btn-close-modal {
+  min-width: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 @media (max-width: 640px) {
@@ -1272,6 +1333,28 @@
   .tech-detail-search-input {
     width: 100%;
     min-height: 44px;
+    box-sizing: border-box;
+  }
+
+  #tecnicosModalOverlay .tech-control,
+  #tecnicosModalOverlay .segmented-nav-btn,
+  #tecnicosModalOverlay .tech-btn-export,
+  #tecnicosModalOverlay .btn-action-sm,
+  #techDetailModalOverlay #inputFilterTechDetail,
+  #techDetailModalOverlay .btn-ticket-pin,
+  #techDetailModalOverlay .btn-close-modal {
+    min-height: 44px;
+  }
+
+  #techDetailModalOverlay .btn-ticket-pin,
+  #techDetailModalOverlay .btn-close-modal {
+    min-width: 44px;
+  }
+
+  #tecnicosModalOverlay .tech-name-trigger {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
   }
 }
 

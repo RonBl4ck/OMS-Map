@@ -10,10 +10,10 @@
     const COLOR_EJECUCION = '#6cab5e'; // Verde PLUZ / en ejecución
     const COLOR_ASIGNADO = '#3c5a9f';  // Azul PLUZ / asignado
     const COLOR_PENDIENTE = '#e63946'; // Rojo semántico PLUZ / pendiente
-    const COLOR_FONDO_GRID = '#f8fafc';
-    const COLOR_LINEA = '#e2e8f0';
-    const COLOR_TEXTO_MAIN = '#0f172a';
-    const COLOR_TEXTO_MUTED = '#64748b';
+    const COLOR_FONDO_GRID = '#f8f9fa';
+    const COLOR_LINEA = '#dfe5ef';
+    const COLOR_TEXTO_MAIN = '#17213a';
+    const COLOR_TEXTO_MUTED = '#546377';
 
     /**
      * Determina el saludo según la hora del día.
@@ -208,7 +208,7 @@
                 mas24h++;
             }
 
-            // Tickets en riesgo: prioridad de riesgo o en rango de advertencia SLA (75% a 99%)
+            // Tickets en riesgo: prioridad de riesgo o en rango de advertencia de plazo (75% a 99%)
             const isRisk = prioridad.includes('RIESGO') || prioridad.includes('VIDA') || prioridad.includes('PELIGRO') || (pct >= 75 && pct < 100);
             if (isRisk) {
                 enRiesgo++;
@@ -216,13 +216,13 @@
 
             // Fuera de plazo por tipología
             if (falla.includes('SUMINISTRO') || falla.includes('FUSIBLE')) {
-                // Reclamos SLA base 4h
+                // Reclamos plazo base 4h
                 if (dur > 4 || isOverdue) reclamosFueraPlazo++;
             } else if (falla.includes('CNX')) {
-                // CNX SLA base 8h
+                // CNX plazo base 8h
                 if (dur > 8 || (isOverdue && !falla.includes('RED'))) cnxFueraPlazo++;
             } else {
-                // Red / OA SLA base 12h o red general
+                // Red / OA plazo base 12h o red general
                 if (dur > 12 || isOverdue) oaFueraPlazo++;
             }
         });
@@ -275,14 +275,14 @@
         ctx.strokeRect(x, y, width, height);
 
         // Título del gráfico en Azul Corporativo Pluz
-        ctx.fillStyle = '#1d4ed8';
-        ctx.font = 'bold 13.5px system-ui, -apple-system, sans-serif';
+        ctx.fillStyle = COLOR_ASIGNADO;
+        ctx.font = 'bold 13.5px Inter, system-ui, -apple-system, sans-serif';
         ctx.textAlign = 'left';
         ctx.fillText(title, x + 12, y + 22);
 
         // Leyenda (3 estados en esquina superior derecha)
-        const legendX = x + width - 210;
-        ctx.font = 'bold 9.5px system-ui, sans-serif';
+        const legendX = x + width - 230;
+        ctx.font = 'bold 11px Inter, system-ui, sans-serif';
         ctx.textAlign = 'left';
 
         ctx.fillStyle = COLOR_EJECUCION;
@@ -291,14 +291,14 @@
         ctx.fillText('En Ejecución', legendX + 11, y + 19);
 
         ctx.fillStyle = COLOR_ASIGNADO;
-        ctx.fillRect(legendX + 80, y + 12, 8, 8);
+        ctx.fillRect(legendX + 86, y + 12, 8, 8);
         ctx.fillStyle = '#475569';
-        ctx.fillText('Asignado', legendX + 91, y + 19);
+        ctx.fillText('Asignado', legendX + 97, y + 19);
 
         ctx.fillStyle = COLOR_PENDIENTE;
-        ctx.fillRect(legendX + 142, y + 12, 8, 8);
+        ctx.fillRect(legendX + 154, y + 12, 8, 8);
         ctx.fillStyle = '#475569';
-        ctx.fillText('Pendiente', legendX + 153, y + 19);
+        ctx.fillText('Pendiente', legendX + 165, y + 19);
 
         if (!categories || categories.length === 0) {
             ctx.fillStyle = COLOR_TEXTO_MUTED;
@@ -336,8 +336,8 @@
             ctx.lineTo(plotX + plotW, gy);
             ctx.stroke();
 
-            ctx.fillStyle = '#64748b';
-            ctx.font = 'bold 10px system-ui, sans-serif';
+            ctx.fillStyle = COLOR_TEXTO_MUTED;
+            ctx.font = 'bold 11px Inter, system-ui, sans-serif';
             ctx.textAlign = 'right';
             ctx.fillText(String(val), plotX - 4, gy + 3);
         }
@@ -366,7 +366,7 @@
             if (ejecVal > 0) {
                 ctx.fillStyle = COLOR_EJECUCION;
                 ctx.fillRect(xEjec, plotY + plotH - hEjec, barWidth - 1, hEjec);
-                ctx.fillStyle = '#0f172a';
+                ctx.fillStyle = COLOR_TEXTO_MAIN;
                 ctx.font = valueFont;
                 ctx.textAlign = 'center';
                 ctx.fillText(String(ejecVal), xEjec + barWidth / 2, Math.max(plotY + 13, plotY + plotH - hEjec - 4));
@@ -376,7 +376,7 @@
             if (asigVal > 0) {
                 ctx.fillStyle = COLOR_ASIGNADO;
                 ctx.fillRect(xAsig, plotY + plotH - hAsig, barWidth - 1, hAsig);
-                ctx.fillStyle = '#0f172a';
+                ctx.fillStyle = COLOR_TEXTO_MAIN;
                 ctx.font = valueFont;
                 ctx.textAlign = 'center';
                 ctx.fillText(String(asigVal), xAsig + barWidth / 2, Math.max(plotY + 13, plotY + plotH - hAsig - 4));
@@ -386,7 +386,7 @@
             if (pendVal > 0) {
                 ctx.fillStyle = COLOR_PENDIENTE;
                 ctx.fillRect(xPend, plotY + plotH - hPend, barWidth - 1, hPend);
-                ctx.fillStyle = '#0f172a';
+                ctx.fillStyle = COLOR_TEXTO_MAIN;
                 ctx.font = valueFont;
                 ctx.textAlign = 'center';
                 ctx.fillText(String(pendVal), xPend + barWidth / 2, Math.max(plotY + 13, plotY + plotH - hPend - 4));
@@ -394,7 +394,7 @@
 
             // Etiqueta del eje X
             ctx.save();
-            ctx.fillStyle = '#1e293b';
+            ctx.fillStyle = COLOR_TEXTO_MAIN;
             ctx.font = 'bold 11px system-ui, sans-serif';
             ctx.textAlign = 'center';
             let label = String(cat);
@@ -452,27 +452,27 @@
         const badge1X = W - 230;
         const badge2X = W - 110;
 
-        ctx.fillStyle = '#f0fdf4';
-        ctx.strokeStyle = '#bbf7d0';
+        ctx.fillStyle = '#eef7ec';
+        ctx.strokeStyle = COLOR_EJECUCION;
         ctx.lineWidth = 1;
-        ctx.fillRect(badge1X, 16, 110, 32);
-        ctx.strokeRect(badge1X, 16, 110, 32);
-        ctx.fillStyle = '#166534';
-        ctx.font = 'bold 9px system-ui, sans-serif';
+        ctx.fillRect(badge1X, 16, 110, 34);
+        ctx.strokeRect(badge1X, 16, 110, 34);
+        ctx.fillStyle = '#2f6b25';
+        ctx.font = 'bold 11px Inter, system-ui, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('Dentro de Plazo', badge1X + 55, 28);
-        ctx.font = 'bold 13px system-ui, sans-serif';
-        ctx.fillText(String(summaryData.dentroPlazo), badge1X + 55, 43);
+        ctx.fillText('Dentro de Plazo', badge1X + 55, 29);
+        ctx.font = 'bold 13px Inter, system-ui, sans-serif';
+        ctx.fillText(String(summaryData.dentroPlazo), badge1X + 55, 45);
 
-        ctx.fillStyle = '#f8fafc';
+        ctx.fillStyle = COLOR_FONDO_GRID;
         ctx.strokeStyle = '#cbd5e1';
-        ctx.fillRect(badge2X, 16, 90, 32);
-        ctx.strokeRect(badge2X, 16, 90, 32);
-        ctx.fillStyle = '#334155';
-        ctx.font = 'bold 9px system-ui, sans-serif';
-        ctx.fillText('Total', badge2X + 45, 28);
-        ctx.font = 'bold 13px system-ui, sans-serif';
-        ctx.fillText(String(summaryData.total), badge2X + 45, 43);
+        ctx.fillRect(badge2X, 16, 90, 34);
+        ctx.strokeRect(badge2X, 16, 90, 34);
+        ctx.fillStyle = COLOR_TEXTO_MAIN;
+        ctx.font = 'bold 11px Inter, system-ui, sans-serif';
+        ctx.fillText('Total', badge2X + 45, 29);
+        ctx.font = 'bold 13px Inter, system-ui, sans-serif';
+        ctx.fillText(String(summaryData.total), badge2X + 45, 45);
 
         // 2. CUADRÍCULA 2X2 DE GRÁFICOS
         const contractorRecords = (records || []).filter(r => {
@@ -572,21 +572,21 @@
         ctx.textAlign = 'left';
 
         // Línea 1: Estimados Buenas tardes [CONTRATISTA]
-        ctx.fillStyle = '#0f172a';
-        ctx.font = '700 16px system-ui, -apple-system, sans-serif';
+        ctx.fillStyle = COLOR_TEXTO_MAIN;
+        ctx.font = '700 16px Inter, system-ui, -apple-system, sans-serif';
         ctx.fillText(`Estimados   ${summaryData.saludo}`, 20, textStartY);
         ctx.fillText(summaryData.contractor, W / 2 + 50, textStartY);
 
         // Línea 2: Reporte de Pendientes [FECHA HORA]
-        ctx.font = '600 13px system-ui, -apple-system, sans-serif';
-        ctx.fillStyle = '#1e293b';
+        ctx.font = '600 13px Inter, system-ui, -apple-system, sans-serif';
+        ctx.fillStyle = COLOR_TEXTO_MAIN;
         ctx.fillText('Reporte de Pendientes', 20, textStartY + 24);
-        ctx.font = '500 13px system-ui, -apple-system, sans-serif';
+        ctx.font = '500 13px Inter, system-ui, -apple-system, sans-serif';
         ctx.fillText(summaryData.fechaStr, W / 2 + 50, textStartY + 24);
 
         // Línea 3: Reparaciones
-        ctx.font = '500 12px system-ui, -apple-system, sans-serif';
-        ctx.fillStyle = '#1e293b';
+        ctx.font = '500 12px Inter, system-ui, -apple-system, sans-serif';
+        ctx.fillStyle = COLOR_TEXTO_MAIN;
         ctx.fillText(`·  Reparaciones: ${summaryData.reparaciones}`, 36, textStartY + 50);
 
         // Línea 4: Reclamos
@@ -619,8 +619,8 @@
      */
     function drawFallbackLogo(ctx, x, y) {
         ctx.save();
-        ctx.fillStyle = '#0284c7';
-        ctx.font = 'bold 24px system-ui, sans-serif';
+        ctx.fillStyle = COLOR_ASIGNADO;
+        ctx.font = 'bold 24px Outfit, Inter, system-ui, sans-serif';
         ctx.textAlign = 'left';
         ctx.fillText('PLUZ', x, y + 24);
         ctx.fillStyle = '#ea580c';

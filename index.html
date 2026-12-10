@@ -20,14 +20,16 @@
     <!-- PapaParse -->
     <script src="https://unpkg.com/papaparse@5.4.1/papaparse.min.js"></script>
 
-    <link rel="stylesheet" href="assets/css/00-foundation.css?v=c6078c1c">
-    <link rel="stylesheet" href="assets/css/10-map.css?v=7579d89a">
-    <link rel="stylesheet" href="assets/css/20-dashboard.css?v=e6972237">
-    <link rel="stylesheet" href="assets/css/40-technicians.css?v=708a75fd">
-    <link rel="stylesheet" href="assets/css/90-modern.css?v=dd2616c2">
-    <link rel="stylesheet" href="assets/css/30-responsive.css?v=5f3f9b98">
+    <link rel="stylesheet" href="assets/css/00-tokens.css?v=48f476e7">
+    <link rel="stylesheet" href="assets/css/00-foundation.css?v=29194fe5">
+    <link rel="stylesheet" href="assets/css/10-map.css?v=134a78ac">
+    <link rel="stylesheet" href="assets/css/20-dashboard.css?v=c73fd347">
+    <link rel="stylesheet" href="assets/css/40-technicians.css?v=34f5ec1c">
+    <link rel="stylesheet" href="assets/css/90-modern.css?v=c363c1f9">
+    <link rel="stylesheet" href="assets/css/30-responsive.css?v=04dab7d0">
 </head>
 <body>
+    <a href="#mainContent" class="skip-link">Saltar al contenido principal</a>
 
     <!-- MODAL DE AUTENTICACIÓN / CANDADO PLUZ -->
     <div id="authModalOverlay" class="auth-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
@@ -66,6 +68,70 @@
         </div>
     </div>
 
+    <!-- BARRA SUPERIOR CON LOGO PLUZ -->
+    <header class="top-navbar">
+        <div class="brand-title">
+            <img src="PLUZ.png" alt="Pluz Energía" class="brand-logo">
+            <div class="brand-copy">
+                <span class="brand-name">OMS MAP</span>
+                <small class="brand-subtitle">Control Operativo</small>
+            </div>
+        </div>
+        <nav class="navbar-center" aria-label="Navegación principal">
+            <div class="navbar-nav-group">
+                <div class="map-tabs-nav" role="tablist" aria-label="Secciones principales">
+                    <button id="tabMapa" class="tab-btn active" type="button" role="tab" aria-selected="true" aria-controls="map" title="Centro de control cartográfico en tiempo real"><span>🗺️ Operación</span></button>
+                    <button id="tabTdOms" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tdOmsModalOverlay" title="Métricas de plazos, balance diario y llamadas"><span>📊 Métricas & Control</span><span id="metricasClosedBadge" class="nav-closed-badge" hidden></span></button>
+                    <button id="tabTecnicos" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tecnicosModalOverlay" title="Seguimiento de cuadrillas y técnicos en campo"><span>👷 Cuadrillas & Campo</span></button>
+                    <button id="tabContratista" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="contratistaOverlay" title="Seguimiento y descargos registrados por contratista" hidden><span>🏢 Contratista</span></button>
+                </div>
+                <a id="linkOperaLog" class="external-app-btn" href="https://opera-log-pluz.vercel.app/" target="_blank" rel="noopener noreferrer" title="Abrir OperaLog — Capacidad Operativa BT en una nueva pestaña">
+                    <span>📋 OperaLog</span><span class="external-arrow" aria-hidden="true">↗</span>
+                </a>
+            </div>
+        </nav>
+        <div class="kpi-badges-row">
+            <div class="nav-kpi-item nav-kpi-item--user" id="navUserBadge">
+                <div class="nav-user-copy">
+                    <div class="nav-kpi-title">Usuario</div>
+                    <div class="nav-kpi-val nav-kpi-val--user" id="navUserName">👤 --</div>
+                </div>
+                <button id="btnOpenConfig" class="nav-icon-btn nav-icon-btn--config" type="button" title="Configuración y Gestión de Accesos" aria-label="Configuración y Gestión de Accesos">⚙️</button>
+                <button id="btnLogout" class="nav-icon-btn nav-icon-btn--logout" type="button" title="Cerrar Sesión" aria-label="Cerrar Sesión">🚪</button>
+                <div class="mobile-actions">
+                    <button id="btnMobileActions" class="mobile-actions-trigger" type="button" aria-expanded="false" aria-controls="mobileActionsMenu">Acciones</button>
+                    <div id="mobileActionsMenu" class="mobile-actions-menu" role="menu" hidden>
+                        <div id="mobileActionsSummary" class="mobile-actions-summary" aria-live="polite">
+                            <span id="mobileActionsPendCount" class="mobile-actions-summary-count">Pend. BT: —</span>
+                            <span id="mobileActionsUpdateTime" class="mobile-actions-summary-time">🕒 --:--</span>
+                        </div>
+                        <button id="btn-mobile-refresh-oms" type="button" role="menuitem">🔄 Actualizar datos</button>
+                        <button id="btn-mobile-download-base" type="button" role="menuitem" data-requires-primary-data>📥 Descargar pendientes</button>
+                        <button id="btn-mobile-download-ejecutados" type="button" role="menuitem" data-requires-primary-data>📥 Descargar ejecutados</button>
+                    </div>
+                </div>
+            </div>
+            <div class="nav-kpi-item" title="Incidencias pendientes de Baja Tensión">
+                <div class="nav-kpi-title">Pend. BT</div>
+                <div class="nav-kpi-val" id="topNavCount" data-loading-kpi>—</div>
+            </div>
+            <div class="nav-kpi-item nav-kpi-item--time" title="Hora de última actualización de datos">
+                <div>
+                    <div class="nav-kpi-title">Subida</div>
+                    <div class="nav-kpi-val nav-kpi-val--time" id="topNavTime">🕒 --/-- --:--</div>
+                </div>
+                <button id="btnRefreshLiveOms" class="nav-icon-btn nav-icon-btn--refresh" type="button" title="Actualizar datos desde Google Sheets sin recargar la página (F5)" aria-label="Actualizar datos desde Google Sheets">🔄</button>
+            </div>
+            <div class="nav-kpi-item nav-kpi-item--actions">
+                <button class="btn-nav-primary" id="btn-download-base" type="button" data-requires-primary-data title="Descargar Base Pendientes (CSV)" aria-label="Descargar Base Pendientes (CSV)">📥 Pend.</button>
+                <button class="btn-nav-primary btn-nav-primary--success" id="btn-download-ejecutados" type="button" data-requires-primary-data title="Descargar Base Ejecutados (CSV)" aria-label="Descargar Base Ejecutados (CSV)">📥 Ejec.</button>
+            </div>
+        </div>
+    </header>
+
+    <main id="mainContent" class="app-main" tabindex="-1">
+    <h1 id="shellMainHeading" class="sr-only">OMS Map — Operación en Mapa</h1>
+
     <div id="map"></div>
 
     <div id="appDataStatus" class="app-data-status" data-state="idle" role="status" aria-live="polite" aria-atomic="true" aria-busy="false">
@@ -74,73 +140,12 @@
         <button id="btnRetryDataLoad" type="button" hidden>Reintentar</button>
     </div>
 
-    <!-- CONTENEDOR SUPERIOR (BARRA + FILTROS AUTOMÁTICOS) -->
+    <!-- CONTENEDOR SUPERIOR (FILTROS DEL MAPA) -->
     <div class="map-top-controls">
-        <!-- BARRA SUPERIOR CON LOGO PLUZ -->
-        <div class="top-navbar">
-            <div class="brand-title">
-                <img src="PLUZ.png" alt="Pluz Energía" class="brand-logo">
-                <div class="brand-copy">
-                    <span class="brand-name">OMS MAP</span>
-                    <small class="brand-subtitle">Control Operativo</small>
-                </div>
-            </div>
-            <div class="navbar-center">
-                <div class="navbar-nav-group">
-                    <div class="map-tabs-nav" role="tablist" aria-label="Secciones principales">
-                        <button id="tabMapa" class="tab-btn active" type="button" role="tab" aria-selected="true" aria-controls="map" title="Centro de control cartográfico en tiempo real"><span>🗺️ Operación</span></button>
-                        <button id="tabTdOms" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tdOmsModalOverlay" title="Métricas de plazos, balance diario y llamadas"><span>📊 Métricas & Control</span><span id="metricasClosedBadge" class="nav-closed-badge" hidden></span></button>
-                        <button id="tabTecnicos" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tecnicosModalOverlay" title="Seguimiento de cuadrillas y técnicos en campo"><span>👷 Cuadrillas & Campo</span></button>
-                        <button id="tabContratista" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="contratistaOverlay" title="Seguimiento y descargos registrados por contratista" hidden><span>🏢 Contratista</span></button>
-                    </div>
-                    <a id="linkOperaLog" class="external-app-btn" href="https://opera-log-pluz.vercel.app/" target="_blank" rel="noopener noreferrer" title="Abrir OperaLog — Capacidad Operativa BT en una nueva pestaña">
-                        <span>📋 OperaLog</span><span class="external-arrow" aria-hidden="true">↗</span>
-                    </a>
-                </div>
-            </div>
-            <div class="kpi-badges-row">
-                <div class="nav-kpi-item nav-kpi-item--user" id="navUserBadge">
-                    <div class="nav-user-copy">
-                        <div class="nav-kpi-title">Usuario</div>
-                        <div class="nav-kpi-val nav-kpi-val--user" id="navUserName">👤 --</div>
-                    </div>
-                    <button id="btnOpenConfig" class="nav-icon-btn nav-icon-btn--config" type="button" title="Configuración y Gestión de Accesos" aria-label="Configuración y Gestión de Accesos">⚙️</button>
-                    <button id="btnLogout" class="nav-icon-btn nav-icon-btn--logout" type="button" title="Cerrar Sesión" aria-label="Cerrar Sesión">🚪</button>
-                    <div class="mobile-actions">
-                        <button id="btnMobileActions" class="mobile-actions-trigger" type="button" aria-expanded="false" aria-controls="mobileActionsMenu">Acciones</button>
-                        <div id="mobileActionsMenu" class="mobile-actions-menu" role="menu" hidden>
-                            <div id="mobileActionsSummary" class="mobile-actions-summary" aria-live="polite">
-                                <span id="mobileActionsPendCount" class="mobile-actions-summary-count">Pend. BT: —</span>
-                                <span id="mobileActionsUpdateTime" class="mobile-actions-summary-time">🕒 --:--</span>
-                            </div>
-                            <button id="btn-mobile-refresh-oms" type="button" role="menuitem">🔄 Actualizar datos</button>
-                            <button id="btn-mobile-download-base" type="button" role="menuitem" data-requires-primary-data>📥 Descargar pendientes</button>
-                            <button id="btn-mobile-download-ejecutados" type="button" role="menuitem" data-requires-primary-data>📥 Descargar ejecutados</button>
-                        </div>
-                    </div>
-                </div>
-                <div class="nav-kpi-item" title="Incidencias pendientes de Baja Tensión">
-                    <div class="nav-kpi-title">Pend. BT</div>
-                    <div class="nav-kpi-val" id="topNavCount" data-loading-kpi>—</div>
-                </div>
-                <div class="nav-kpi-item nav-kpi-item--time" title="Hora de última actualización de datos">
-                    <div>
-                        <div class="nav-kpi-title">Subida</div>
-                        <div class="nav-kpi-val nav-kpi-val--time" id="topNavTime">🕒 --/-- --:--</div>
-                    </div>
-                    <button id="btnRefreshLiveOms" class="nav-icon-btn nav-icon-btn--refresh" type="button" title="Actualizar datos desde Google Sheets sin recargar la página (F5)" aria-label="Actualizar datos desde Google Sheets">🔄</button>
-                </div>
-                <div class="nav-kpi-item nav-kpi-item--actions">
-                    <button class="btn-nav-primary" id="btn-download-base" type="button" data-requires-primary-data title="Descargar Base Pendientes (CSV)" aria-label="Descargar Base Pendientes (CSV)">📥 Pend.</button>
-                    <button class="btn-nav-primary btn-nav-primary--success" id="btn-download-ejecutados" type="button" data-requires-primary-data title="Descargar Base Ejecutados (CSV)" aria-label="Descargar Base Ejecutados (CSV)">📥 Ejec.</button>
-                </div>
-            </div>
-        </div>
-
         <!-- Buscador y Filtros Multi-Checkbox en el Mapa -->
         <div class="search-container-map" id="mapSearchToolbar">
-            <button id="btnToggleMobileFilterBar" class="mobile-filter-toggle-btn" type="button">
-                <span>🔍 Filtros y Búsqueda</span> <span id="mobileFilterIcon">▲</span>
+            <button id="btnToggleMobileFilterBar" class="mobile-filter-toggle-btn" type="button" aria-expanded="false" aria-controls="mapFilterContentWrapper">
+                <span>🔍 Filtros y Búsqueda</span> <span id="mobileFilterIcon" aria-hidden="true">▲</span>
             </button>
             <div id="mapFilterContentWrapper" class="map-filter-content-wrapper collapsed-mobile">
                 <select id="searchTypeMap" class="map-filter-select" data-requires-primary-data aria-label="Tipo de búsqueda en el mapa">
@@ -149,7 +154,7 @@
                     <option value="alimentador">Alimentador</option>
                     <option value="address">📍 Dirección / Ref.</option>
                 </select>
-                <input type="text" id="inputTicket" data-requires-primary-data placeholder="Buscar por Ticket o ODM...">
+                <input type="text" id="inputTicket" data-requires-primary-data aria-label="Buscar en el mapa" placeholder="Buscar por Ticket o ODM...">
                 <div id="addressSearchOptions" class="address-search-options" aria-label="Opciones de búsqueda por dirección">
                     <button type="button" id="btnAddressSearch" class="address-search-button">🔎 Buscar</button>
                 </div>
@@ -161,9 +166,8 @@
                 <div id="mapMultiEstadoContratista" class="custom-multiselect" style="display: none;"><button type="button" class="multiselect-btn multiselect-btn--loading" disabled aria-busy="true">Estado (Contr.): —</button></div>
                 <div id="mapMultiJcContratista" class="custom-multiselect" style="display: none;"><button type="button" class="multiselect-btn multiselect-btn--loading" disabled aria-busy="true">JC: —</button></div>
                 <div id="mapMultiTecnicoPluz" class="custom-multiselect" style="display: none;"><button type="button" class="multiselect-btn multiselect-btn--loading" disabled aria-busy="true">Técnico: —</button></div>
-                <div id="mapMultiCapaSed" class="custom-multiselect" style="display: none;"><button type="button" class="multiselect-btn multiselect-btn--loading" disabled aria-busy="true">🗂️ Capa SED: —</button></div>
                 <div id="mapMultiFiltros" class="custom-multiselect map-criteria-dropdown">
-                    <button type="button" id="btnMapFiltros" class="multiselect-btn" aria-haspopup="true" aria-expanded="false" aria-controls="mapMultiFiltrosMenu" data-requires-primary-data>Filtros</button>
+                    <button type="button" id="btnMapFiltros" class="multiselect-btn" aria-expanded="false" data-requires-primary-data>Filtros</button>
                     <div id="mapMultiFiltrosMenu" class="multiselect-dropdown-menu map-criteria-menu" role="group" aria-label="Filtros adicionales del mapa">
                         <label class="checkbox-filter-label map-filter-chip map-filter-chip--overdue map-criteria-item" title="Filtrar por incidencias con 7 o más llamadas">
                             <input type="checkbox" id="chk7LlamadasMap" data-requires-primary-data>
@@ -184,6 +188,10 @@
                         <label id="lblCriticaMap" class="checkbox-filter-label map-filter-chip map-filter-chip--warning map-criteria-item" title="Filtrar por SEDs más críticas y reincidentes (Top de Severidad)">
                             <input type="checkbox" id="chkCriticaMap" data-requires-primary-data>
                             <span>🚨 Top Críticas</span>
+                        </label>
+                        <label id="lblDamMap" class="checkbox-filter-label map-filter-chip map-criteria-item" style="display: none;" title="Filtrar por capa DAM (Exclusivo Perfil PLUZ, gestionada desde Google Sheets)">
+                            <input type="checkbox" id="chkDamMap" data-requires-primary-data>
+                            <span id="lblDamMapText">🗂️ DAM</span>
                         </label>
                     </div>
                 </div>
@@ -296,7 +304,7 @@
     </div>
 
     <!-- Barra flotante de selección masiva en Mapa (Contratista) -->
-    <div id="contractorMapBulkBar" class="contractor-map-bulk-bar" role="region" aria-label="Selección masiva en mapa" style="display: none;">
+    <div id="contractorMapBulkBar" class="contractor-map-bulk-bar" role="region" aria-label="Selección masiva en mapa" hidden>
         <span class="contractor-bulk-bar-count">🎯 <strong id="contractorBulkCount">0</strong> seleccionados</span>
         <div class="contractor-bulk-bar-actions">
             <button type="button" id="btnContractorBoxSelect" class="ops-btn ops-btn-secondary ops-btn-sm" title="Arrastra un rectángulo en el mapa para seleccionar varios tickets (o mantén Shift + arrastrar)">⬜ Rectángulo</button>
@@ -310,9 +318,9 @@
     <div id="tdOmsModalOverlay" class="td-oms-full-view">
         <div class="view-header-bar module-header-consolidated">
             <div class="module-header-info">
-                <div class="modal-header-title">
+                <h2 class="modal-header-title">
                     📊 Métricas & Control
-                </div>
+                </h2>
                 <p class="view-header-description">Monitoreo de plazos operativos, distribución por contratista y detalle de incidencias pendientes.</p>
             </div>
             <div class="module-segmented-nav" role="tablist" aria-label="Subsecciones de Métricas y Control">
@@ -380,10 +388,6 @@
                     <label>Estado (PLUZ)</label>
                     <div id="tdMultiEstadoPluz"></div>
                 </div>
-                <div class="filter-group" id="tdFilterGroupCapaSed" style="display: none;">
-                    <label>Capa SED</label>
-                    <div id="tdMultiCapaSed"></div>
-                </div>
             </div>
             <div class="td-filters-footer">
                 <div class="td-filters-chips">
@@ -415,6 +419,10 @@
                         <input type="checkbox" id="checkFilterQuanticoCritico">
                         <span>Quántico / Crítico</span>
                     </label>
+                    <label id="lblDamModal" class="checkbox-filter-label td-filter-chip" style="display: none;" title="Filtrar por capa DAM (Exclusivo Perfil PLUZ, gestionada desde Google Sheets)">
+                        <input type="checkbox" id="chkDamModal">
+                        <span id="lblDamModalText">🗂️ DAM</span>
+                    </label>
                 </div>
                 <div class="td-filters-actions">
                     <button type="button" class="btn-action-sm btn-reset" id="btnResetFilters">Limpiar Filtros</button>
@@ -438,7 +446,7 @@
 
         <div id="tdOmsCharts" class="charts-grid"></div>
 
-        <div id="pluz24hPanel" class="pluz24h-card" style="display: none;">
+        <div id="pluz24hPanel" class="pluz24h-card" hidden>
             <div class="pluz24h-header">
                 <div class="pluz24h-title-group">
                     <button type="button" id="btnTogglePluz24h" class="pluz24h-toggle" aria-expanded="false" aria-controls="pluz24hBody">
@@ -473,9 +481,9 @@
                     </button>
                 </div>
             </div>
-            <div id="pluz24hBody" class="pluz24h-collapse" aria-hidden="true">
+            <div id="pluz24hBody" class="pluz24h-collapse" aria-hidden="true" inert>
                 <div class="pluz24h-collapse-inner">
-                    <div id="pluz24hTableWrap" class="pluz24h-table-wrap"></div>
+                    <div id="pluz24hTableWrap" class="pluz24h-table-wrap" tabindex="0" role="region" aria-label="Matriz Estado PLUZ, tabla desplazable"></div>
                 </div>
             </div>
         </div>
@@ -503,7 +511,7 @@
                         <span>📥</span>
                         <span>Exportar Excel</span>
                     </button>
-                    <input type="text" id="inputFilterTable" class="td-table-search" placeholder="🔍 Filtrar en tabla...">
+                    <input type="text" id="inputFilterTable" class="td-table-search" placeholder="🔍 Filtrar en tabla..." aria-label="Filtrar casos pendientes en la tabla">
                 </div>
             </div>
             <p class="dashboard-table-hint" id="dashboardTableHint">Desliza horizontalmente para consultar todas las columnas.</p>
@@ -511,24 +519,24 @@
                 <table id="tdOmsTable">
                     <thead>
                         <tr>
-                            <th class="td-th-sortable" data-sort="ticket" data-label="Ticket" onclick="sortTdOmsTable('ticket')" title="Ordenar por Ticket">Ticket <span class="td-sort-icon" aria-hidden="true">↕</span></th>
-                            <th class="td-th-sortable" data-sort="odm" data-label="ODM" onclick="sortTdOmsTable('odm')" title="Ordenar por ODM">ODM <span class="td-sort-icon" aria-hidden="true">↕</span></th>
-                            <th class="td-th-sortable" data-sort="hora_inicio" data-label="Hora de Inicio" data-short-label="Inicio" onclick="sortTdOmsTable('hora_inicio')" title="Ordenar por Hora de Inicio">Inicio <span class="td-sort-icon" aria-hidden="true">↕</span></th>
-                            <th class="td-th-sortable" data-sort="sed" data-label="SED" onclick="sortTdOmsTable('sed')" title="Ordenar por SED">SED <span class="td-sort-icon" aria-hidden="true">↕</span></th>
-                            <th class="td-th-sortable" data-sort="falla" data-label="Falla" onclick="sortTdOmsTable('falla')" title="Ordenar por Falla">Falla <span class="td-sort-icon" aria-hidden="true">↕</span></th>
-                            <th class="td-th-sortable td-th-center" data-sort="llamadas" data-label="Llamadas" data-short-label="Llam." onclick="sortTdOmsTable('llamadas')" title="Ordenar por Llamadas">Llam. <span class="td-sort-icon" aria-hidden="true">↕</span></th>
-                            <th class="td-th-sortable" data-sort="estado" data-label="Estado" onclick="sortTdOmsTable('estado')" title="Ordenar por Estado">Estado <span class="td-sort-icon" aria-hidden="true">↕</span></th>
-                            <th class="td-th-sortable" data-sort="empresa" data-label="Empresa" onclick="sortTdOmsTable('empresa')" title="Ordenar por Empresa">Empresa <span class="td-sort-icon" aria-hidden="true">↕</span></th>
-                            <th class="td-th-sortable" data-sort="intervalo" data-label="Intervalo" onclick="sortTdOmsTable('intervalo')" title="Ordenar por Intervalo">Intervalo <span class="td-sort-icon" aria-hidden="true">↕</span></th>
-                            <th class="td-th-sortable" data-sort="alimentador" data-label="Alimentador" data-short-label="Alim." onclick="sortTdOmsTable('alimentador')" title="Ordenar por Alimentador">Alim. <span class="td-sort-icon" aria-hidden="true">↕</span></th>
-                            <th class="td-th-sortable td-th-center" data-sort="afectacion" data-label="Afectación" data-short-label="Afect." onclick="sortTdOmsTable('afectacion')" title="Ordenar por Afectación">Afect. <span class="td-sort-icon" aria-hidden="true">↕</span></th>
-                            <th id="thSupervisorOperativoCol" class="td-th-sortable" data-sort="supervisorOperativo" data-label="Estado (PLUZ)" data-short-label="Est. PLUZ" onclick="sortTdOmsTable('supervisorOperativo')" style="display: none;" title="Ordenar por Estado PLUZ">Est. PLUZ <span class="td-sort-icon" aria-hidden="true">↕</span></th>
-                            <th id="thSupervisorCriticoCol" class="td-th-sortable" data-sort="supervisorCritico" data-label="Criticidad (PLUZ)" data-short-label="Criticidad" onclick="sortTdOmsTable('supervisorCritico')" style="display: none;" title="Ordenar por Criticidad PLUZ">Criticidad <span class="td-sort-icon" aria-hidden="true">↕</span></th>
-                            <th id="thContractorSupCol" class="td-th-sortable" data-sort="contractorSup" data-label="Sup. Contratista" data-short-label="Sup. Contr." onclick="sortTdOmsTable('contractorSup')" style="display: none;" title="Ordenar por Supervisión Contratista">Sup. Contratista <span class="td-sort-icon" aria-hidden="true">↕</span></th>
+                            <th class="td-th-sortable" data-sort="ticket" data-label="Ticket" aria-sort="none"><button type="button" class="td-sort-btn" onclick="sortTdOmsTable('ticket')" title="Ordenar por Ticket">Ticket <span class="td-sort-icon" aria-hidden="true">↕</span></button></th>
+                            <th class="td-th-sortable" data-sort="odm" data-label="ODM" aria-sort="none"><button type="button" class="td-sort-btn" onclick="sortTdOmsTable('odm')" title="Ordenar por ODM">ODM <span class="td-sort-icon" aria-hidden="true">↕</span></button></th>
+                            <th class="td-th-sortable" data-sort="hora_inicio" data-label="Hora de Inicio" data-short-label="Inicio" aria-sort="none"><button type="button" class="td-sort-btn" onclick="sortTdOmsTable('hora_inicio')" title="Ordenar por Hora de Inicio">Inicio <span class="td-sort-icon" aria-hidden="true">↕</span></button></th>
+                            <th class="td-th-sortable" data-sort="sed" data-label="SED" aria-sort="none"><button type="button" class="td-sort-btn" onclick="sortTdOmsTable('sed')" title="Ordenar por SED">SED <span class="td-sort-icon" aria-hidden="true">↕</span></button></th>
+                            <th class="td-th-sortable" data-sort="falla" data-label="Falla" aria-sort="none"><button type="button" class="td-sort-btn" onclick="sortTdOmsTable('falla')" title="Ordenar por Falla">Falla <span class="td-sort-icon" aria-hidden="true">↕</span></button></th>
+                            <th class="td-th-sortable td-th-center" data-sort="llamadas" data-label="Llamadas" data-short-label="Llam." aria-sort="none"><button type="button" class="td-sort-btn td-sort-btn--center" onclick="sortTdOmsTable('llamadas')" title="Ordenar por Llamadas">Llam. <span class="td-sort-icon" aria-hidden="true">↕</span></button></th>
+                            <th class="td-th-sortable" data-sort="estado" data-label="Estado" aria-sort="none"><button type="button" class="td-sort-btn" onclick="sortTdOmsTable('estado')" title="Ordenar por Estado">Estado <span class="td-sort-icon" aria-hidden="true">↕</span></button></th>
+                            <th class="td-th-sortable" data-sort="empresa" data-label="Empresa" aria-sort="none"><button type="button" class="td-sort-btn" onclick="sortTdOmsTable('empresa')" title="Ordenar por Empresa">Empresa <span class="td-sort-icon" aria-hidden="true">↕</span></button></th>
+                            <th class="td-th-sortable" data-sort="intervalo" data-label="Intervalo" aria-sort="none"><button type="button" class="td-sort-btn" onclick="sortTdOmsTable('intervalo')" title="Ordenar por Intervalo">Intervalo <span class="td-sort-icon" aria-hidden="true">↕</span></button></th>
+                            <th class="td-th-sortable" data-sort="alimentador" data-label="Alimentador" data-short-label="Alim." aria-sort="none"><button type="button" class="td-sort-btn" onclick="sortTdOmsTable('alimentador')" title="Ordenar por Alimentador">Alim. <span class="td-sort-icon" aria-hidden="true">↕</span></button></th>
+                            <th class="td-th-sortable td-th-center" data-sort="afectacion" data-label="Afectación" data-short-label="Afect." aria-sort="none"><button type="button" class="td-sort-btn td-sort-btn--center" onclick="sortTdOmsTable('afectacion')" title="Ordenar por Afectación">Afect. <span class="td-sort-icon" aria-hidden="true">↕</span></button></th>
+                            <th id="thSupervisorOperativoCol" class="td-th-sortable" data-sort="supervisorOperativo" data-label="Estado (PLUZ)" data-short-label="Est. PLUZ" aria-sort="none" hidden><button type="button" class="td-sort-btn" onclick="sortTdOmsTable('supervisorOperativo')" title="Ordenar por Estado PLUZ">Est. PLUZ <span class="td-sort-icon" aria-hidden="true">↕</span></button></th>
+                            <th id="thSupervisorCriticoCol" class="td-th-sortable" data-sort="supervisorCritico" data-label="Criticidad (PLUZ)" data-short-label="Criticidad" aria-sort="none" hidden><button type="button" class="td-sort-btn" onclick="sortTdOmsTable('supervisorCritico')" title="Ordenar por Criticidad PLUZ">Criticidad <span class="td-sort-icon" aria-hidden="true">↕</span></button></th>
+                            <th id="thContractorSupCol" class="td-th-sortable" data-sort="contractorSup" data-label="Sup. Contratista" data-short-label="Sup. Contr." aria-sort="none" hidden><button type="button" class="td-sort-btn" onclick="sortTdOmsTable('contractorSup')" title="Ordenar por Supervisión Contratista">Sup. Contr. <span class="td-sort-icon" aria-hidden="true">↕</span></button></th>
                         </tr>
                     </thead>
                     <tbody id="tdOmsTableBody">
-                        <!-- Se llena dinámicamente -->
+                        <tr><td colspan="11" class="td-empty-cell">Cargando casos pendientes…</td></tr>
                     </tbody>
                 </table>
             </div>
@@ -539,9 +547,9 @@
     <div id="seguimientoDiaOverlay" class="td-oms-full-view">
         <div class="view-header-bar module-header-consolidated">
             <div class="module-header-info">
-                <div class="modal-header-title">
+                <h2 class="modal-header-title">
                     📈 Balance Diario & Productividad
-                </div>
+                </h2>
                 <p class="view-header-description">
                     Flujo horario de ingresos vs. cierres, detalle de tickets cerrados (OMS/FSM) y monitor de recurrencia a 7 días.
                 </p>
@@ -571,9 +579,9 @@
     <div id="creacionOrdenesOverlay" class="td-oms-full-view">
         <div class="view-header-bar module-header-consolidated">
             <div class="module-header-info">
-                <div class="modal-header-title">
+                <h2 class="modal-header-title">
                     ⏱️ Creación de Órdenes
-                </div>
+                </h2>
                 <p id="creacionOrdenesStatus" class="view-header-description" aria-live="polite">
                     Control de plazos de creación y gestión de órdenes de mantenimiento.
                 </p>
@@ -603,7 +611,7 @@
     <div id="tecnicosModalOverlay" class="td-oms-full-view">
         <div class="view-header-bar module-header-consolidated">
             <div class="module-header-info">
-                <div class="modal-header-title">👷 Cuadrillas & Campo — Seguimiento de Técnicos</div>
+                <h2 class="modal-header-title">👷 Cuadrillas & Campo — Seguimiento de Técnicos</h2>
                 <p class="view-header-description">Monitoreo del ritmo de liquidación de cuadrillas, tiempos de inactividad, alertas >4h y timeline.</p>
             </div>
             <div class="tech-header-actions">
@@ -635,12 +643,12 @@
                 <button id="btnResetTechFilters" class="btn-action-sm btn-reset" type="button">Limpiar filtros</button>
             </div>
             <div id="techCharts" class="tech-charts-grid" aria-live="polite"></div>
-            <div class="tech-table-scroll"><table class="tech-table"><thead><tr class="tech-table-head-row"><th data-tech-sort="dia" data-label="Fecha" onclick="sortTecnicosTable('dia')" title="Ordenar por Fecha">Fecha <span class="tech-sort-indicator">↕</span></th><th data-tech-sort="tecnico" data-label="Técnico" onclick="sortTecnicosTable('tecnico')" title="Ordenar por Técnico">Técnico <span class="tech-sort-indicator">↕</span></th><th data-tech-sort="skill" data-label="Skill" onclick="sortTecnicosTable('skill')" title="Ordenar por Skill">Skill <span class="tech-sort-indicator">↕</span></th><th data-tech-sort="empresa" data-label="Empresa" onclick="sortTecnicosTable('empresa')" title="Ordenar por Empresa">Empresa <span class="tech-sort-indicator">↕</span></th><th data-tech-sort="zona" data-label="Zona / SET" onclick="sortTecnicosTable('zona')" title="Ordenar por Zona / SET">Zona / SET <span class="tech-sort-indicator">↕</span></th><th data-tech-sort="estado" data-label="Estado" onclick="sortTecnicosTable('estado')" title="Ordenar por Estado">Estado <span class="tech-sort-indicator">↕</span></th><th data-tech-sort="primer" data-label="Primer cierre" onclick="sortTecnicosTable('primer')" title="Ordenar por primer cierre">Primer cierre <span class="tech-sort-indicator">↕</span></th><th data-tech-sort="ultimo" data-label="Último cierre" onclick="sortTecnicosTable('ultimo')" title="Ordenar por último cierre">Último cierre <span class="tech-sort-indicator">↕</span></th><th data-tech-sort="trabajos" data-label="Trabajos" onclick="sortTecnicosTable('trabajos')" title="Ordenar por Trabajos">Trabajos <span class="tech-sort-indicator">↕</span></th><th data-tech-sort="tiempo" data-label="Tiempo desde último" onclick="sortTecnicosTable('tiempo')" title="Ordenar por Tiempo desde último">Tiempo desde último <span class="tech-sort-indicator">↕</span></th><th data-tech-sort="alerta" data-label="Alerta" onclick="sortTecnicosTable('alerta')" title="Ordenar por Alerta">Alerta <span class="tech-sort-indicator">↕</span></th></tr></thead><tbody id="tecnicosTableBody"></tbody></table></div>
+            <div class="tech-table-scroll" tabindex="0" role="region" aria-label="Tabla de rendimiento de técnicos"><table class="tech-table"><thead><tr class="tech-table-head-row"><th data-tech-sort="dia" data-label="Fecha" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('dia')" title="Ordenar por Fecha">Fecha <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th><th data-tech-sort="tecnico" data-label="Técnico" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('tecnico')" title="Ordenar por Técnico">Técnico <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th><th data-tech-sort="skill" data-label="Skill" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('skill')" title="Ordenar por Skill">Skill <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th><th data-tech-sort="empresa" data-label="Empresa" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('empresa')" title="Ordenar por Empresa">Empresa <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th><th data-tech-sort="zona" data-label="Zona / SET" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('zona')" title="Ordenar por Zona / SET">Zona / SET <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th><th data-tech-sort="estado" data-label="Estado" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('estado')" title="Ordenar por Estado">Estado <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th><th data-tech-sort="primer" data-label="Primer cierre" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('primer')" title="Ordenar por primer cierre">Primer cierre <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th><th data-tech-sort="ultimo" data-label="Último cierre" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('ultimo')" title="Ordenar por último cierre">Último cierre <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th><th data-tech-sort="trabajos" data-label="Trabajos" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('trabajos')" title="Ordenar por Trabajos">Trabajos <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th><th data-tech-sort="tiempo" data-label="Tiempo desde último" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('tiempo')" title="Ordenar por Tiempo desde último">Tiempo desde último <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th><th data-tech-sort="alerta" data-label="Alerta" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('alerta')" title="Ordenar por Alerta">Alerta <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th></tr></thead><tbody id="tecnicosTableBody"><tr><td colspan="11" class="tech-empty-cell">Cargando registros de técnicos...</td></tr></tbody></table></div>
         </div>
     </div>
 
     <!-- MODAL DETALLE DE TICKETS Y CRONOLOGÍA POR TÉCNICO -->
-    <div id="techDetailModalOverlay" class="tech-modal-overlay" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="techDetailTitle">
+    <div id="techDetailModalOverlay" class="tech-modal-overlay" aria-hidden="true" inert role="dialog" aria-modal="true" aria-labelledby="techDetailTitle">
         <div class="tech-detail-dialog">
             <div class="tech-detail-header">
                 <div>
@@ -655,7 +663,7 @@
                     </div>
                     <p id="techDetailSub" class="tech-detail-subtitle">Detalle de tickets cerrados, ritmo de atención y cronología de la jornada</p>
                 </div>
-                <button id="btnCloseTechDetail" class="btn-close-modal" title="Cerrar (Esc)" type="button">✕</button>
+                <button id="btnCloseTechDetail" class="btn-close-modal" title="Cerrar (Esc)" aria-label="Cerrar detalle de técnico" type="button">✕</button>
             </div>
             <div class="tech-detail-body">
                 <!-- Mini KPI row -->
@@ -707,7 +715,7 @@
                         </div>
                         <input type="text" id="inputFilterTechDetail" placeholder="🔍 Buscar ticket, ODM, SED, distrito..." class="tech-control tech-detail-search-input" aria-label="Filtrar tickets del técnico">
                     </div>
-                    <div class="tech-detail-table-scroll">
+                    <div class="tech-detail-table-scroll" tabindex="0" role="region" aria-label="Detalle de tickets del técnico">
                         <table class="tech-detail-table">
                             <thead>
                                 <tr class="tech-table-head-row">
@@ -724,7 +732,7 @@
                                     <th class="tech-col-note">Nota específica</th>
                                 </tr>
                             </thead>
-                            <tbody id="techDetailTableBody"></tbody>
+                            <tbody id="techDetailTableBody"><tr><td colspan="11" class="tech-empty-cell">No hay detalle de tickets en este registro.</td></tr></tbody>
                         </table>
                     </div>
                 </div>
@@ -736,9 +744,9 @@
     <div id="historialPluzOverlay" class="td-oms-full-view">
         <div class="view-header-bar module-header-consolidated">
             <div class="module-header-info">
-                <div class="modal-header-title">
+                <h2 class="modal-header-title">
                     🛡️ Historial de Supervisión PLUZ
-                </div>
+                </h2>
                 <p class="view-header-description">
                     Auditoría integral de estados operativos, criticidades (Quánticos / Críticos) y seguimiento cronológico por SED.
                 </p>
@@ -856,15 +864,15 @@
     <div id="contratistaOverlay" class="td-oms-full-view">
         <div class="view-header-bar module-header-consolidated">
             <div class="module-header-info">
-                <div class="modal-header-title">
+                <h2 class="modal-header-title">
                     🏢 Supervisión Contratista — Registros Activos
-                </div>
+                </h2>
                 <p class="view-header-description">
                     Seguimiento operativo, técnico (JC), código de restauración y descargos registrados por contratistas habilitados.
                 </p>
             </div>
             <div class="contratista-header-actions">
-                <button type="button" id="btnOpenBulkContractorTab" class="ops-btn ops-btn-secondary" style="display: none;" title="Carga masiva desde Excel (Ticket y JC)">
+                <button type="button" id="btnOpenBulkContractorTab" class="ops-btn ops-btn-secondary" hidden title="Carga masiva desde Excel (Ticket y JC)">
                     ⚡ Carga Masiva
                 </button>
                 <button type="button" id="btnCopyContratistaWhatsapp" class="ops-btn ops-btn-primary" title="Copiar registros filtrados en formato listo para WhatsApp con enlaces de Google Maps">
@@ -879,7 +887,7 @@
             </div>
         </div>
 
-        <div id="contratistaPendingOmsAlert" class="contr-pending-oms-alert" role="alert" style="display: none;"></div>
+        <div id="contratistaPendingOmsAlert" class="contr-pending-oms-alert" role="alert" hidden></div>
 
         <div class="kpi-cards-grid contratista-kpi-grid">
             <div class="exec-kpi-card kpi-total">
@@ -922,15 +930,21 @@
                         <option value="">Todos los técnicos</option>
                     </select>
                 </div>
-                <div class="contratista-filter-field" id="contratistaEmpresaFilterWrap" style="display: none;">
+                <div class="contratista-filter-field" id="contratistaEmpresaFilterWrap" hidden>
                     <label for="selectContratistaEmpresa" class="ops-label">Empresa</label>
                     <select id="selectContratistaEmpresa" class="ops-input ops-input--compact">
                         <option value="">Todas las empresas</option>
                     </select>
                 </div>
+                <div class="contratista-filter-field" id="contratistaFechaFilterWrap">
+                    <label for="selectContratistaFecha" class="ops-label">Fecha cierres</label>
+                    <select id="selectContratistaFecha" class="ops-input ops-input--compact" aria-label="Seleccionar fecha de cierres">
+                        <option value="">Último corte</option>
+                    </select>
+                </div>
                 <div class="contratista-filter-meta">
                     <span>Mostrando <strong id="contratistaFilteredCount">0</strong> activos</span>
-                    <button type="button" id="btnClearContratistaFilters" class="ops-btn ops-btn-secondary ops-btn-sm contr-clear-filters-btn" style="display: none;" title="Limpiar filtros activos">✕ Limpiar</button>
+                    <button type="button" id="btnClearContratistaFilters" class="ops-btn ops-btn-secondary ops-btn-sm contr-clear-filters-btn" hidden title="Limpiar filtros activos">✕ Limpiar</button>
                 </div>
             </div>
         </section>
@@ -939,7 +953,7 @@
             <div class="contratista-charts-toolbar">
                 <div class="contratista-charts-toolbar-left">
                     <span class="contratista-charts-heading">Analítica del Turno</span>
-                    <div id="contratistaActiveChartFilterBar" class="contratista-active-filter-bar" style="display: none;"></div>
+                    <div id="contratistaActiveChartFilterBar" class="contratista-active-filter-bar" hidden></div>
                 </div>
                 <button type="button" id="btnToggleContratistaCharts" class="ops-btn ops-btn-secondary ops-btn-sm is-collapsed" aria-expanded="false" aria-controls="contratistaChartsGrid">
                     📊 Mostrar gráficos
@@ -962,24 +976,24 @@
         </section>
 
         <div class="table-section-card contratista-table-card">
-
-            <div class="td-table-scroll contratista-table-scroll">
+            <p class="dashboard-table-hint" id="contratistaTableHint">Desliza horizontalmente para consultar todas las columnas.</p>
+            <div class="td-table-scroll contratista-table-scroll" tabindex="0" role="region" aria-label="Registros activos de contratista; tabla desplazable" aria-describedby="contratistaTableHint">
                 <table id="contratistaTable" class="contratista-table">
                     <thead>
                         <tr>
-                            <th class="td-th-sortable" data-contr-sort="ticket" data-label="Ticket" onclick="sortContratistaTable('ticket')" title="Ordenar por Ticket">Ticket <span class="td-sort-icon" aria-hidden="true">↕</span></th>
-                            <th class="td-th-sortable" data-contr-sort="odm" data-label="ODM" onclick="sortContratistaTable('odm')" title="Ordenar por ODM">ODM <span class="td-sort-icon" aria-hidden="true">↕</span></th>
-                            <th class="td-th-sortable" data-contr-sort="empresa" data-label="Empresa" onclick="sortContratistaTable('empresa')" title="Ordenar por Empresa">Empresa <span class="td-sort-icon" aria-hidden="true">↕</span></th>
-                            <th class="td-th-sortable" data-contr-sort="estado" data-label="Estado" onclick="sortContratistaTable('estado')" title="Ordenar por Estado">Estado <span class="td-sort-icon" aria-hidden="true">↕</span></th>
-                            <th class="td-th-sortable" data-contr-sort="tecnico" data-label="Técnico (JC)" onclick="sortContratistaTable('tecnico')" title="Ordenar por Técnico (JC)">Técnico (JC) <span class="td-sort-icon" aria-hidden="true">↕</span></th>
-                            <th class="td-th-sortable" data-contr-sort="ordenRuta" data-label="Ruta" onclick="sortContratistaTable('ordenRuta')" title="Ordenar por Ruta">Ruta <span class="td-sort-icon" aria-hidden="true">↕</span></th>
-                            <th class="td-th-sortable" data-contr-sort="codigo" data-label="Código" onclick="sortContratistaTable('codigo')" title="Ordenar por Código">Código <span class="td-sort-icon" aria-hidden="true">↕</span></th>
-                            <th class="td-th-sortable" data-contr-sort="horaRestauracion" data-label="Hora Restauración" onclick="sortContratistaTable('horaRestauracion')" title="Ordenar por Hora Restauración">Hora Restauración <span class="td-sort-icon" aria-hidden="true">↕</span></th>
-                            <th class="td-th-sortable" data-contr-sort="descargo" data-label="Descargo" onclick="sortContratistaTable('descargo')" title="Ordenar por Descargo">Descargo <span class="td-sort-icon" aria-hidden="true">↕</span></th>
-                            <th class="td-th-sortable" data-contr-sort="sed" data-label="SED" onclick="sortContratistaTable('sed')" title="Ordenar por SED">SED <span class="td-sort-icon" aria-hidden="true">↕</span></th>
-                            <th class="td-th-sortable" data-contr-sort="suministro" data-label="Suministro" onclick="sortContratistaTable('suministro')" title="Ordenar por Suministro">Suministro <span class="td-sort-icon" aria-hidden="true">↕</span></th>
-                            <th class="td-th-sortable" data-contr-sort="intervalo" data-label="Intervalo" onclick="sortContratistaTable('intervalo')" title="Ordenar por Intervalo">Intervalo <span class="td-sort-icon" aria-hidden="true">↕</span></th>
-                            <th class="td-th-sortable" data-contr-sort="fecha" data-label="Actualización" onclick="sortContratistaTable('fecha')" title="Ordenar por Actualización">Actualización <span class="td-sort-icon" aria-hidden="true">↕</span></th>
+                            <th class="td-th-sortable" data-contr-sort="ticket" data-label="Ticket" aria-sort="none"><button type="button" class="td-sort-btn" onclick="sortContratistaTable('ticket')" title="Ordenar por Ticket">Ticket <span class="td-sort-icon" aria-hidden="true">↕</span></button></th>
+                            <th class="td-th-sortable" data-contr-sort="odm" data-label="ODM" aria-sort="none"><button type="button" class="td-sort-btn" onclick="sortContratistaTable('odm')" title="Ordenar por ODM">ODM <span class="td-sort-icon" aria-hidden="true">↕</span></button></th>
+                            <th class="td-th-sortable" data-contr-sort="empresa" data-label="Empresa" aria-sort="none"><button type="button" class="td-sort-btn" onclick="sortContratistaTable('empresa')" title="Ordenar por Empresa">Empresa <span class="td-sort-icon" aria-hidden="true">↕</span></button></th>
+                            <th class="td-th-sortable" data-contr-sort="estado" data-label="Estado" aria-sort="none"><button type="button" class="td-sort-btn" onclick="sortContratistaTable('estado')" title="Ordenar por Estado">Estado <span class="td-sort-icon" aria-hidden="true">↕</span></button></th>
+                            <th class="td-th-sortable" data-contr-sort="tecnico" data-label="Técnico (JC)" aria-sort="none"><button type="button" class="td-sort-btn" onclick="sortContratistaTable('tecnico')" title="Ordenar por Técnico (JC)">Técnico (JC) <span class="td-sort-icon" aria-hidden="true">↕</span></button></th>
+                            <th class="td-th-sortable" data-contr-sort="ordenRuta" data-label="Ruta" aria-sort="none"><button type="button" class="td-sort-btn" onclick="sortContratistaTable('ordenRuta')" title="Ordenar por Ruta">Ruta <span class="td-sort-icon" aria-hidden="true">↕</span></button></th>
+                            <th class="td-th-sortable" data-contr-sort="codigo" data-label="Código" aria-sort="none"><button type="button" class="td-sort-btn" onclick="sortContratistaTable('codigo')" title="Ordenar por Código">Código <span class="td-sort-icon" aria-hidden="true">↕</span></button></th>
+                            <th class="td-th-sortable" data-contr-sort="horaRestauracion" data-label="Hora Restauración" aria-sort="none"><button type="button" class="td-sort-btn" onclick="sortContratistaTable('horaRestauracion')" title="Ordenar por Hora Restauración">Hora Restauración <span class="td-sort-icon" aria-hidden="true">↕</span></button></th>
+                            <th class="td-th-sortable" data-contr-sort="descargo" data-label="Descargo" aria-sort="none"><button type="button" class="td-sort-btn" onclick="sortContratistaTable('descargo')" title="Ordenar por Descargo">Descargo <span class="td-sort-icon" aria-hidden="true">↕</span></button></th>
+                            <th class="td-th-sortable" data-contr-sort="sed" data-label="SED" aria-sort="none"><button type="button" class="td-sort-btn" onclick="sortContratistaTable('sed')" title="Ordenar por SED">SED <span class="td-sort-icon" aria-hidden="true">↕</span></button></th>
+                            <th class="td-th-sortable" data-contr-sort="suministro" data-label="Suministro" aria-sort="none"><button type="button" class="td-sort-btn" onclick="sortContratistaTable('suministro')" title="Ordenar por Suministro">Suministro <span class="td-sort-icon" aria-hidden="true">↕</span></button></th>
+                            <th class="td-th-sortable" data-contr-sort="intervalo" data-label="Intervalo" aria-sort="none"><button type="button" class="td-sort-btn" onclick="sortContratistaTable('intervalo')" title="Ordenar por Intervalo">Intervalo <span class="td-sort-icon" aria-hidden="true">↕</span></button></th>
+                            <th class="td-th-sortable" data-contr-sort="fecha" data-label="Actualización" aria-sort="none"><button type="button" class="td-sort-btn" onclick="sortContratistaTable('fecha')" title="Ordenar por Actualización">Actualización <span class="td-sort-icon" aria-hidden="true">↕</span></button></th>
                             <th class="td-th-center">Acción</th>
                         </tr>
                     </thead>
@@ -992,7 +1006,7 @@
             </div>
         </div>
 
-        <section id="contratistaClosedOutsideSection" class="table-section-card contr-closed-outside-section" aria-label="Historial de Cerrados del Día — Fuera de Campo" style="display: none;">
+        <section id="contratistaClosedOutsideSection" class="table-section-card contr-closed-outside-section" aria-label="Historial de Cerrados del Día — Fuera de Campo" hidden>
             <div class="contr-closed-outside-header">
                 <button type="button" id="btnToggleClosedOutside" class="contr-closed-outside-toggle" aria-expanded="false" aria-controls="contratistaClosedOutsideBody">
                     <span class="contr-closed-outside-chevron" aria-hidden="true">▸</span>
@@ -1000,7 +1014,7 @@
                 </button>
                 <span id="contratistaClosedOutsideDateBadge" class="contr-closed-outside-date-badge"></span>
             </div>
-            <div id="contratistaClosedOutsideBody" class="td-table-scroll contr-closed-outside-body" hidden>
+            <div id="contratistaClosedOutsideBody" class="td-table-scroll contr-closed-outside-body" tabindex="0" role="region" aria-label="Historial de cerrados del día fuera de campo; tabla desplazable" hidden>
                 <table id="contratistaClosedOutsideTable" class="contratista-table contr-closed-outside-table">
                     <thead>
                         <tr>
@@ -1013,7 +1027,11 @@
                             <th>Descargo</th>
                         </tr>
                     </thead>
-                    <tbody id="contratistaClosedOutsideTableBody"></tbody>
+                    <tbody id="contratistaClosedOutsideTableBody">
+                        <tr>
+                            <td colspan="7" class="td-empty-cell">Sin cierres Fuera de Campo registrados.</td>
+                        </tr>
+                    </tbody>
                 </table>
             </div>
         </section>
@@ -1031,7 +1049,7 @@
                         Actualiza la supervisión PLUZ en lote y sincroniza con Google Sheets sin alterar el estado OMS ni borrar detalles previos.
                     </p>
                 </div>
-                <button id="btnCloseBulkPluzModal" class="btn-close-modal" title="Cerrar (Esc)" type="button">✕</button>
+                <button id="btnCloseBulkPluzModal" class="btn-close-modal" title="Cerrar (Esc)" aria-label="Cerrar actualización masiva PLUZ" type="button">✕</button>
             </div>
             
             <div class="tech-detail-body ops-modal-body">
@@ -1060,7 +1078,7 @@
                 </div>
 
                 <!-- Contenedor de Vista Previa de Asignaciones (Ticket ➔ JC ➔ Fin Est.) -->
-                <div id="bulkPluzPreviewContainer" class="bulk-pluz-preview" style="display: none;">
+                <div id="bulkPluzPreviewContainer" class="bulk-pluz-preview" hidden>
                     <div class="bulk-pluz-preview-head">
                         <span>👁️ Vista previa de asignación (Ticket ➔ JC ➔ Fin Est.):</span>
                         <span id="bulkPluzPreviewSummary" class="bulk-pluz-preview-summary"></span>
@@ -1070,14 +1088,14 @@
                     </div>
                 </div>
 
-                <div id="bulkPluzAlert" class="ops-alert" style="display: none;"></div>
+                <div id="bulkPluzAlert" class="ops-alert" hidden></div>
 
                 <div class="ops-modal-footer ops-modal-footer--end">
                     <button type="button" id="btnCancelBulkPluzModal" class="ops-btn ops-btn-secondary">
                         Cancelar
                     </button>
                     <button type="button" id="btnSubmitBulkPluz" class="ops-btn ops-btn-success">
-                        <span id="bulkPluzSubmitSpinner" style="display: none;">⏳</span>
+                        <span id="bulkPluzSubmitSpinner" hidden>⏳</span>
                         <span id="bulkPluzSubmitText">🚀 Registrar en Supervisión PLUZ</span>
                     </button>
                 </div>
@@ -1102,7 +1120,7 @@
                         SED: <b id="supModalSed">--</b> | Alimentador: <b id="supModalAlimentador">--</b> | Falla: <span id="supModalFalla">--</span>
                     </p>
                 </div>
-                <button id="btnCloseSupervisorModal" class="btn-close-modal" title="Cerrar (Esc)" type="button">✕</button>
+                <button id="btnCloseSupervisorModal" class="btn-close-modal" title="Cerrar (Esc)" aria-label="Cerrar supervisión PLUZ" type="button">✕</button>
             </div>
             
             <div class="tech-detail-body sup-drawer-body">
@@ -1110,10 +1128,10 @@
                     <!-- COLUMNA IZQUIERDA: SEGUIMIENTO DEL TICKET + LÍNEA DE TIEMPO -->
                     <div class="sup-col-ticket">
                         <!-- Contenedor Hero preservado por compatibilidad (la última novedad se destaca en la Línea de Tiempo) -->
-                        <div id="supHeroLatestContainer" style="display: none;"></div>
+                        <div id="supHeroLatestContainer" hidden></div>
 
                         <!-- Tarjeta solo lectura del reporte enviado por el Contratista (si existe) -->
-                        <div id="supContractorReportCard" class="sup-contractor-card-slot" style="display: none;"></div>
+                        <div id="supContractorReportCard" class="sup-contractor-card-slot" hidden></div>
 
                         <!-- Formulario compacto para Registrar Nueva Novedad -->
                         <div class="sup-ticket-form-box">
@@ -1151,7 +1169,7 @@
                                         <input type="datetime-local" id="supInputFinEstimado" class="ops-input ops-input--compact sup-input-eta">
                                     </div>
                                 </div>
-                                <div id="supJcContactCard" class="sup-jc-contact-card" style="display: none;"></div>
+                                <div id="supJcContactCard" class="sup-jc-contact-card" hidden></div>
                                 <div class="sup-field-spaced">
                                     <input type="text" id="supInputEstadoOperativo" class="ops-input ops-input--compact" placeholder="Estado libre / Otro..." aria-label="Estado libre u otro">
                                 </div>
@@ -1178,7 +1196,7 @@
 
                             <!-- Botón Guardar -->
                             <div class="sup-form-footer">
-                                <span id="supSaveFeedback" class="sup-save-feedback" style="display: none;"></span>
+                                <span id="supSaveFeedback" class="sup-save-feedback" hidden></span>
                                 <button type="button" id="btnSaveSupervisorLog" class="ops-btn ops-btn-primary sup-save-btn">
                                     💾 Guardar Novedad
                                 </button>
@@ -1193,7 +1211,7 @@
                             <span class="sup-timeline-meta">Más reciente primero</span>
                         </div>
                         
-                        <div id="supTimelineContainer" class="sup-timeline-list">
+                        <div id="supTimelineContainer" class="sup-timeline-list" tabindex="0" role="region" aria-label="Línea de tiempo de novedades del ticket">
                             <!-- Se llena dinámicamente -->
                         </div>
                     </div>
@@ -1212,7 +1230,7 @@
                         </div>
 
                         <!-- Mini Panel Colapsable de Configuración BD -->
-                        <div id="supBitacoraBdConfig" class="sup-bitacora-bd-config" style="display: none;">
+                        <div id="supBitacoraBdConfig" class="sup-bitacora-bd-config" hidden>
                             <div id="supBitacoraBdStatus" class="sup-bitacora-bd-status">Estado: verificando conexión...</div>
                             <label for="inputSedBitacoraScriptUrl" class="sup-bitacora-label sup-bitacora-label--block">
                                 URL Apps Script personalizada (opcional):
@@ -1245,7 +1263,7 @@
                             </div>
 
                             <div class="sup-bitacora-actions">
-                                <span id="supBitacoraFeedback" class="sup-bitacora-feedback" style="display: none;"></span>
+                                <span id="supBitacoraFeedback" class="sup-bitacora-feedback" hidden></span>
                                 <button type="button" id="btnSaveSedBitacora" class="sup-bitacora-save-btn">💾 Guardar en SED</button>
                             </div>
                         </div>
@@ -1266,13 +1284,13 @@
     </div>
 
     <!-- MODAL DE SUPERVISIÓN CONTRATISTA (ALFACO / CONTRATISTAS HABILITADOS) -->
-    <div id="contractorSupModalOverlay" class="tech-modal-overlay supervisor-slide-drawer" role="dialog" aria-modal="true" aria-labelledby="contractorSupModalTitle" style="display: none;">
+    <div id="contractorSupModalOverlay" class="tech-modal-overlay supervisor-slide-drawer" role="dialog" aria-modal="true" aria-labelledby="contractorSupModalTitle" aria-hidden="true" inert hidden>
         <div class="tech-detail-dialog contractor-sup-modal-dialog">
             <div class="tech-detail-header sup-drawer-header">
                 <div>
                     <div class="sup-header-top">
                         <h3 id="contractorSupModalTitle" class="sup-header-title">
-                            👷 Supervisión Contratista — Ticket #<span id="contractorSupModalTicketNum">--</span>
+                            <span class="sup-header-title-text">👷 Supervisión Contratista — Ticket #<span id="contractorSupModalTicketNum">--</span></span>
                         </h3>
                     </div>
                     <div class="contractor-sup-oms-pills">
@@ -1284,24 +1302,24 @@
                         <span class="contractor-sup-pill">Inicio: <b id="contractorSupPillHoraInicio">--</b></span>
                     </div>
                 </div>
-                <button id="btnCloseContractorSupModal" class="btn-close-modal" title="Cerrar (Esc)" type="button">✕</button>
+                <button id="btnCloseContractorSupModal" class="btn-close-modal" title="Cerrar (Esc)" aria-label="Cerrar supervisión contratista" type="button">✕</button>
             </div>
             <div class="tech-detail-body sup-drawer-body">
                 <form id="contractorSupForm" class="sup-ticket-form-box" autocomplete="off">
-                    <div id="contractorSupSapWarning" class="contractor-sap-warning-banner" role="alert" style="display: none;"></div>
+                    <div id="contractorSupSapWarning" class="contractor-sap-warning-banner" role="alert" hidden></div>
                     <div class="sup-form-subcard sup-form-subcard--operativo">
-                        <label class="sup-subcard-label">
+                        <label for="contractorSupInputEstado" class="sup-subcard-label">
                             <span>ESTADO DE SUPERVISIÓN:</span>
                             <span class="sup-subcard-hint">(Obligatorio)</span>
                         </label>
-                        <div class="sup-chips-row" id="contractorSupEstadoChips">
-                            <button type="button" class="sup-chip-btn" data-val="PENDIENTE">⏳ PENDIENTE</button>
-                            <button type="button" class="sup-chip-btn" data-val="EN CAMINO">🚗 EN CAMINO</button>
-                            <button type="button" class="sup-chip-btn" data-val="EN EJECUCION">⚙️ EN EJECUCIÓN</button>
-                            <button type="button" class="sup-chip-btn" data-val="IMPEDIDO">⛔ IMPEDIDO</button>
-                            <button type="button" class="sup-chip-btn" data-val="DERIVADO">↗️ DERIVADO</button>
-                            <button type="button" class="sup-chip-btn" data-val="C. CAMPO">✅ C. CAMPO</button>
-                            <button type="button" class="sup-chip-btn" data-val="EJECUTADO">🏁 EJECUTADO</button>
+                        <div class="sup-chips-row" id="contractorSupEstadoChips" role="group" aria-label="Estados rápidos de supervisión">
+                            <button type="button" class="sup-chip-btn" data-val="PENDIENTE" aria-pressed="false">⏳ PENDIENTE</button>
+                            <button type="button" class="sup-chip-btn" data-val="EN CAMINO" aria-pressed="false">🚗 EN CAMINO</button>
+                            <button type="button" class="sup-chip-btn" data-val="EN EJECUCION" aria-pressed="false">⚙️ EN EJECUCIÓN</button>
+                            <button type="button" class="sup-chip-btn" data-val="IMPEDIDO" aria-pressed="false">⛔ IMPEDIDO</button>
+                            <button type="button" class="sup-chip-btn" data-val="DERIVADO" aria-pressed="false">↗️ DERIVADO</button>
+                            <button type="button" class="sup-chip-btn" data-val="C. CAMPO" aria-pressed="false">✅ C. CAMPO</button>
+                            <button type="button" class="sup-chip-btn" data-val="EJECUTADO" aria-pressed="false">🏁 EJECUTADO</button>
                         </div>
                         <div class="sup-field-spaced">
                             <input type="text" id="contractorSupInputEstado" class="ops-input ops-input--compact" placeholder="Estado operativo..." required>
@@ -1315,7 +1333,7 @@
                                 </label>
                                 <div class="sup-jc-combobox">
                                     <input type="text" id="contractorSupInputTecnico" class="ops-input ops-input--compact" autocomplete="off" placeholder="Buscar o escribir JC...">
-                                    <div id="contractorSupJcDropdown" class="sup-jc-dropdown" role="listbox" hidden></div>
+                                    <div id="contractorSupJcDropdown" class="sup-jc-dropdown" role="listbox" aria-label="Lista de técnicos JC" hidden></div>
                                 </div>
                             </div>
                             <div>
@@ -1336,11 +1354,11 @@
                     </div>
 
                     <div class="sup-form-footer">
-                        <span id="contractorSupFeedback" class="sup-save-feedback" style="display: none;"></span>
+                        <span id="contractorSupFeedback" class="sup-save-feedback" role="status" aria-live="polite" hidden></span>
                         <div class="contractor-sup-footer-actions">
-                            <button type="button" id="btnDeleteContractorSupLog" class="ops-btn ops-btn-danger" style="display: none;" title="Eliminar este seguimiento de la base de contratista">🗑️ Eliminar</button>
+                            <button type="button" id="btnDeleteContractorSupLog" class="ops-btn ops-btn-danger" hidden title="Eliminar este seguimiento de la base de contratista">🗑️ Eliminar</button>
                             <button type="button" id="btnCancelContractorSupModal" class="ops-btn ops-btn-secondary">Cancelar</button>
-                            <button type="button" id="btnCloseOmsContractor" class="ops-btn ops-btn-danger" style="display: none;" title="Guardar cierre y enviar ticket a base CIERRE_OMS">🔒 Cerrar OMS</button>
+                            <button type="button" id="btnCloseOmsContractor" class="ops-btn ops-btn-danger" hidden title="Guardar cierre y enviar ticket a base CIERRE_OMS">🔒 Cerrar OMS</button>
                             <button type="submit" id="btnSaveContractorSupLog" class="ops-btn ops-btn-primary sup-save-btn">💾 Guardar Supervisión</button>
                         </div>
                     </div>
@@ -1350,17 +1368,17 @@
     </div>
 
     <!-- MODAL DE ASIGNACIÓN MASIVA EN MAPA (CONTRATISTA) -->
-    <div id="contractorMapBulkModalOverlay" class="tech-modal-overlay supervisor-slide-drawer" role="dialog" aria-modal="true" aria-labelledby="contractorBulkModalTitle" style="display: none;">
+    <div id="contractorMapBulkModalOverlay" class="tech-modal-overlay supervisor-slide-drawer" role="dialog" aria-modal="true" aria-labelledby="contractorBulkModalTitle" aria-hidden="true" inert hidden>
         <div class="tech-detail-dialog contractor-sup-modal-dialog">
             <div class="tech-detail-header sup-drawer-header">
                 <div>
                     <div class="sup-header-top">
                         <h3 id="contractorBulkModalTitle" class="sup-header-title">
-                            ⚡ Asignación Masiva en Mapa (<span id="contractorBulkModalCount">0</span> tickets)
+                            <span class="sup-header-title-text">⚡ Asignación Masiva en Mapa (<span id="contractorBulkModalCount">0</span> tickets)</span>
                         </h3>
                     </div>
                 </div>
-                <button id="btnCloseContractorBulkModal" class="btn-close-modal" title="Cerrar (Esc)" type="button">✕</button>
+                <button id="btnCloseContractorBulkModal" class="btn-close-modal" title="Cerrar (Esc)" aria-label="Cerrar asignación masiva en mapa" type="button">✕</button>
             </div>
             <div class="tech-detail-body sup-drawer-body">
                 <div class="contractor-bulk-route-bar">
@@ -1373,16 +1391,16 @@
                 <div id="contractorBulkTicketChips" class="contractor-bulk-ticket-chips"></div>
                 <form id="contractorBulkForm" class="sup-ticket-form-box" autocomplete="off">
                     <div class="sup-form-subcard sup-form-subcard--operativo">
-                        <label class="sup-subcard-label">
+                        <label for="contractorBulkInputEstado" class="sup-subcard-label">
                             <span>ESTADO DE SUPERVISIÓN:</span>
                             <span class="sup-subcard-hint">(Obligatorio)</span>
                         </label>
-                        <div class="sup-chips-row" id="contractorBulkEstadoChips">
-                            <button type="button" class="sup-chip-btn active" data-val="PENDIENTE">⏳ PENDIENTE</button>
-                            <button type="button" class="sup-chip-btn" data-val="EN CAMINO">🚗 EN CAMINO</button>
-                            <button type="button" class="sup-chip-btn" data-val="EN EJECUCION">⚙️ EN EJECUCIÓN</button>
-                            <button type="button" class="sup-chip-btn" data-val="IMPEDIDO">⛔ IMPEDIDO</button>
-                            <button type="button" class="sup-chip-btn" data-val="DERIVADO">↗️ DERIVADO</button>
+                        <div class="sup-chips-row" id="contractorBulkEstadoChips" role="group" aria-label="Estados rápidos de asignación masiva">
+                            <button type="button" class="sup-chip-btn active" data-val="PENDIENTE" aria-pressed="true">⏳ PENDIENTE</button>
+                            <button type="button" class="sup-chip-btn" data-val="EN CAMINO" aria-pressed="false">🚗 EN CAMINO</button>
+                            <button type="button" class="sup-chip-btn" data-val="EN EJECUCION" aria-pressed="false">⚙️ EN EJECUCIÓN</button>
+                            <button type="button" class="sup-chip-btn" data-val="IMPEDIDO" aria-pressed="false">⛔ IMPEDIDO</button>
+                            <button type="button" class="sup-chip-btn" data-val="DERIVADO" aria-pressed="false">↗️ DERIVADO</button>
                         </div>
                         <div class="sup-field-spaced">
                             <input type="text" id="contractorBulkInputEstado" class="ops-input ops-input--compact" value="PENDIENTE" placeholder="Estado operativo..." required>
@@ -1394,12 +1412,12 @@
                             </label>
                             <div class="sup-jc-combobox">
                                 <input type="text" id="contractorBulkInputTecnico" class="ops-input ops-input--compact" autocomplete="off" placeholder="Buscar o escribir JC...">
-                                <div id="contractorBulkJcDropdown" class="sup-jc-dropdown" role="listbox" style="display: none;"></div>
+                                <div id="contractorBulkJcDropdown" class="sup-jc-dropdown" role="listbox" aria-label="Lista de técnicos JC" hidden></div>
                             </div>
                         </div>
                     </div>
                     <div class="sup-form-footer">
-                        <span id="contractorBulkFeedback" class="sup-save-feedback" style="display: none;"></span>
+                        <span id="contractorBulkFeedback" class="sup-save-feedback" role="status" aria-live="polite" hidden></span>
                         <div class="contractor-sup-footer-actions">
                             <button type="submit" id="btnSaveContractorBulk" class="ops-btn ops-btn-primary sup-save-btn">💾 Asignar en bloque</button>
                         </div>
@@ -1410,12 +1428,13 @@
     </div>
 
     <!-- POP-UP DE CONFLICTO DE REASIGNACIÓN DE JC (CONTRATISTA) -->
-    <div id="contractorBulkConflictOverlay" class="ops-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="contractorBulkConflictTitle" style="display: none;">
+    <div id="contractorBulkConflictOverlay" class="ops-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="contractorBulkConflictTitle" aria-hidden="true" inert hidden>
         <div class="ops-modal-dialog ops-modal-dialog--md contractor-conflict-dialog">
             <div class="ops-modal-header">
                 <div>
                     <h3 id="contractorBulkConflictTitle" class="ops-modal-title">⚠️ Tickets ya asignados a otro JC</h3>
                 </div>
+                <button id="btnCloseContractorBulkConflict" class="btn-close-modal" title="Cerrar (Esc)" aria-label="Cerrar aviso de conflicto" type="button">✕</button>
             </div>
             <div class="ops-modal-body">
                 <p id="contractorBulkConflictSummary" class="contractor-conflict-summary"></p>
@@ -1432,19 +1451,19 @@
     </div>
 
     <!-- MODAL DE CARGA MASIVA EXCEL CONTRATISTA -->
-    <div id="contractorExcelBulkModalOverlay" class="ops-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="contractorExcelBulkModalTitle" style="display: none;">
+    <div id="contractorExcelBulkModalOverlay" class="ops-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="contractorExcelBulkModalTitle" aria-hidden="true" inert hidden>
         <div class="ops-modal-dialog ops-modal-dialog--md contractor-excel-bulk-dialog">
             <div class="ops-modal-header ops-modal-header--green">
                 <div>
                     <h3 id="contractorExcelBulkModalTitle" class="ops-modal-title">⚡ Carga Masiva Contratista (Excel)</h3>
                     <p class="ops-modal-subtitle">Pega desde Excel (Ticket y JC), valida contra OperaLog y aplica el estado de despacho en lote.</p>
                 </div>
-                <button id="btnCloseContractorExcelBulk" class="btn-close-modal" title="Cerrar (Esc)" type="button">✕</button>
+                <button id="btnCloseContractorExcelBulk" class="btn-close-modal" title="Cerrar (Esc)" aria-label="Cerrar carga masiva Excel" type="button">✕</button>
             </div>
             <div class="ops-modal-body">
                 <div class="bulk-pluz-field">
                     <span class="ops-label">🏷️ Estado de despacho a asignar:</span>
-                    <div id="contractorExcelEstadoChips" class="sup-chips-row">
+                    <div id="contractorExcelEstadoChips" class="sup-chips-row" role="group" aria-label="Estados rápidos de carga masiva">
                         <button type="button" class="sup-chip-btn active" data-val="PENDIENTE" aria-pressed="true">⏳ PENDIENTE</button>
                         <button type="button" class="sup-chip-btn" data-val="EN CAMINO" aria-pressed="false">🚗 EN CAMINO</button>
                         <button type="button" class="sup-chip-btn" data-val="EN EJECUCION" aria-pressed="false">⚙️ EN EJECUCIÓN</button>
@@ -1464,14 +1483,14 @@
                         </label>
                     </div>
                 </div>
-                <div id="contractorExcelBulkPreviewContainer" class="bulk-pluz-preview" style="display: none;">
+                <div id="contractorExcelBulkPreviewContainer" class="bulk-pluz-preview" hidden>
                     <div class="bulk-pluz-preview-head">
                         <span>👁️ Vista previa (Ticket ➔ JC):</span>
                         <span id="contractorExcelBulkPreviewSummary" class="bulk-pluz-preview-summary"></span>
                     </div>
                     <div id="contractorExcelBulkPreviewList" class="contractor-excel-preview-list"></div>
                 </div>
-                <div id="contractorExcelBulkAlert" class="bulk-alert-box" style="display: none;"></div>
+                <div id="contractorExcelBulkAlert" class="bulk-alert-box" role="alert" hidden></div>
                 <div class="ops-modal-footer ops-modal-footer--end">
                     <button type="button" id="btnCancelContractorExcelBulk" class="ops-btn ops-btn-secondary">Cancelar</button>
                     <button type="button" id="btnSaveContractorExcelBulk" class="ops-btn ops-btn-success">💾 Aplicar Carga Masiva</button>
@@ -1484,7 +1503,7 @@
     <div id="llamadasModalOverlay" class="td-oms-full-view">
         <div class="view-header-bar module-header-consolidated">
             <div class="module-header-info">
-                <div class="modal-header-title">📞 Señales & Registro de Llamadas</div>
+                <h2 class="modal-header-title">📞 Señales & Registro de Llamadas</h2>
                 <p class="view-header-description">Señales de contacto y casos que concentran mayor presión de llamadas.</p>
             </div>
             <div class="module-segmented-nav" role="tablist" aria-label="Subsecciones de Métricas y Control">
@@ -1503,7 +1522,7 @@
                 </button>
             </div>
         </div>
-        <div class="calls-kpi-grid" aria-label="Resumen de llamadas">
+        <div class="calls-kpi-grid" role="region" aria-label="Resumen de llamadas">
             <article class="calls-kpi calls-kpi--total"><span>Registros de llamadas</span><strong id="callsKpiTotal">0</strong><small>Contactos recibidos</small></article>
             <article class="calls-kpi calls-kpi--incidents"><span>ODM con llamadas</span><strong id="callsKpiIncidents">0</strong><small>Casos identificados</small></article>
             <article class="calls-kpi calls-kpi--repeated"><span>Contactos reiterados</span><strong id="callsKpiRepeated">0</strong><small>ODM con 2 o más</small></article>
@@ -1517,106 +1536,43 @@
                 </div>
                 <div class="calls-filter-row">
                     <label class="calls-search"><span class="sr-only">Buscar llamadas</span><input type="search" id="inputFilterLlamadas" placeholder="Buscar aviso, ticket, suministro o distrito…"></label>
-                    <label><span>Frecuencia</span><div id="callsRepeatFilter"></div></label>
-                    <label><span>Estado</span><div id="callsStatusFilter"></div></label>
+                    <div class="calls-filter-field"><span id="callsRepeatFilterLabel" class="calls-filter-label">Frecuencia</span><div id="callsRepeatFilter"></div></div>
+                    <div class="calls-filter-field"><span id="callsStatusFilterLabel" class="calls-filter-label">Estado</span><div id="callsStatusFilter"></div></div>
                     <button id="btnClearCallsFilters" class="calls-clear-button" type="button">Limpiar</button>
                 </div>
             </div>
-            <div class="calls-table-scroll">
+            <div class="calls-table-scroll" tabindex="0" role="region" aria-label="Detalle de contactos; tabla desplazable">
                 <table class="calls-table">
                     <thead>
                         <tr>
-                            <th class="calls-th-sortable" data-call-sort="aviso" data-label="Aviso" onclick="sortLlamadasTable('aviso')" title="Ordenar por Aviso">Aviso <span class="calls-sort-icon" aria-hidden="true">↕</span></th>
-                            <th class="calls-th-sortable" data-call-sort="ticket" data-label="Ticket" onclick="sortLlamadasTable('ticket')" title="Ordenar por Ticket">Ticket <span class="calls-sort-icon" aria-hidden="true">↕</span></th>
-                            <th class="calls-th-sortable" data-call-sort="suministro" data-label="Suministro" onclick="sortLlamadasTable('suministro')" title="Ordenar por Suministro">Suministro <span class="calls-sort-icon" aria-hidden="true">↕</span></th>
-                            <th class="calls-th-sortable" data-call-sort="odm" data-label="ODM" onclick="sortLlamadasTable('odm')" title="Ordenar por ODM">ODM <span class="calls-sort-icon" aria-hidden="true">↕</span></th>
-                            <th class="calls-th-sortable" data-call-sort="nombre" data-label="Nombre" onclick="sortLlamadasTable('nombre')" title="Ordenar por Nombre">Nombre <span class="calls-sort-icon" aria-hidden="true">↕</span></th>
-                            <th class="calls-th-sortable" data-call-sort="horaRegistro" data-label="Hora de registro" onclick="sortLlamadasTable('horaRegistro')" title="Ordenar por Hora de registro">Hora de registro <span class="calls-sort-icon" aria-hidden="true">↕</span></th>
-                            <th class="calls-th-sortable" data-call-sort="distrito" data-label="Distrito" onclick="sortLlamadasTable('distrito')" title="Ordenar por Distrito">Distrito <span class="calls-sort-icon" aria-hidden="true">↕</span></th>
-                            <th class="calls-th-sortable" data-call-sort="direccion" data-label="Dirección" onclick="sortLlamadasTable('direccion')" title="Ordenar por Dirección">Dirección <span class="calls-sort-icon" aria-hidden="true">↕</span></th>
-                            <th class="calls-th-sortable" data-call-sort="estado" data-label="Estado del aviso" onclick="sortLlamadasTable('estado')" title="Ordenar por Estado del aviso">Estado del aviso <span class="calls-sort-icon" aria-hidden="true">↕</span></th>
-                            <th class="calls-th-sortable" data-call-sort="nota" data-label="Nota específica" onclick="sortLlamadasTable('nota')" title="Ordenar por Nota específica">Nota específica <span class="calls-sort-icon" aria-hidden="true">↕</span></th>
+                            <th class="calls-th-sortable" data-call-sort="aviso" data-label="Aviso" aria-sort="none"><button type="button" class="calls-sort-btn" onclick="sortLlamadasTable('aviso')" title="Ordenar por Aviso">Aviso <span class="calls-sort-icon" aria-hidden="true">↕</span></button></th>
+                            <th class="calls-th-sortable" data-call-sort="ticket" data-label="Ticket" aria-sort="none"><button type="button" class="calls-sort-btn" onclick="sortLlamadasTable('ticket')" title="Ordenar por Ticket">Ticket <span class="calls-sort-icon" aria-hidden="true">↕</span></button></th>
+                            <th class="calls-th-sortable" data-call-sort="suministro" data-label="Suministro" aria-sort="none"><button type="button" class="calls-sort-btn" onclick="sortLlamadasTable('suministro')" title="Ordenar por Suministro">Suministro <span class="calls-sort-icon" aria-hidden="true">↕</span></button></th>
+                            <th class="calls-th-sortable" data-call-sort="odm" data-label="ODM" aria-sort="none"><button type="button" class="calls-sort-btn" onclick="sortLlamadasTable('odm')" title="Ordenar por ODM">ODM <span class="calls-sort-icon" aria-hidden="true">↕</span></button></th>
+                            <th class="calls-th-sortable" data-call-sort="nombre" data-label="Nombre" aria-sort="none"><button type="button" class="calls-sort-btn" onclick="sortLlamadasTable('nombre')" title="Ordenar por Nombre">Nombre <span class="calls-sort-icon" aria-hidden="true">↕</span></button></th>
+                            <th class="calls-th-sortable" data-call-sort="horaRegistro" data-label="Hora de registro" aria-sort="descending"><button type="button" class="calls-sort-btn" onclick="sortLlamadasTable('horaRegistro')" title="Ordenar por Hora de registro">Hora de registro <span class="calls-sort-icon calls-sort-icon--active" aria-hidden="true">▼</span></button></th>
+                            <th class="calls-th-sortable" data-call-sort="distrito" data-label="Distrito" aria-sort="none"><button type="button" class="calls-sort-btn" onclick="sortLlamadasTable('distrito')" title="Ordenar por Distrito">Distrito <span class="calls-sort-icon" aria-hidden="true">↕</span></button></th>
+                            <th class="calls-th-sortable" data-call-sort="direccion" data-label="Dirección" aria-sort="none"><button type="button" class="calls-sort-btn" onclick="sortLlamadasTable('direccion')" title="Ordenar por Dirección">Dirección <span class="calls-sort-icon" aria-hidden="true">↕</span></button></th>
+                            <th class="calls-th-sortable" data-call-sort="estado" data-label="Estado del aviso" aria-sort="none"><button type="button" class="calls-sort-btn" onclick="sortLlamadasTable('estado')" title="Ordenar por Estado del aviso">Estado del aviso <span class="calls-sort-icon" aria-hidden="true">↕</span></button></th>
+                            <th class="calls-th-sortable" data-call-sort="nota" data-label="Nota específica" aria-sort="none"><button type="button" class="calls-sort-btn" onclick="sortLlamadasTable('nota')" title="Ordenar por Nota específica">Nota específica <span class="calls-sort-icon" aria-hidden="true">↕</span></button></th>
                         </tr>
                     </thead>
-                    <tbody id="llamadasTableBody"></tbody>
+                    <tbody id="llamadasTableBody"><tr class="calls-empty-row"><td colspan="10"><strong>Sin contactos cargados</strong><span>Los registros de llamadas aparecerán aquí al sincronizar.</span></td></tr></tbody>
                 </table>
             </div>
             <button id="callsLoadMore" class="calls-load-more" type="button" hidden>Mostrar más registros</button>
         </div>
     </div>
+    </main>
 
-    <div id="callDetailOverlay" class="call-detail-overlay" style="display:none;" aria-hidden="true">
-        <section class="call-detail-dialog" role="dialog" aria-modal="true" aria-labelledby="callDetailTitle">
+    <div id="callDetailOverlay" class="call-detail-overlay" hidden aria-hidden="true" inert role="dialog" aria-modal="true" aria-labelledby="callDetailTitle">
+        <section class="call-detail-dialog">
             <header class="call-detail-header">
                 <div><span class="call-detail-eyebrow">Detalle del contacto</span><h3 id="callDetailTitle">Llamada</h3></div>
                 <button id="btnCloseCallDetail" type="button" aria-label="Cerrar detalle">✕</button>
             </header>
             <div class="call-detail-body" id="callDetailBody"></div>
         </section>
-    </div>
-
-    <!-- MODAL GESTIÓN DE CAPAS DE SEDS (EXCLUSIVO PLUZ) -->
-    <div id="sedLayersModalOverlay" class="ops-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="sedLayersModalTitle" style="display: none;">
-        <div class="ops-modal-dialog ops-modal-dialog--lg">
-            <div class="ops-modal-header">
-                <div>
-                    <h3 id="sedLayersModalTitle" class="ops-modal-title">
-                        <span>🗂️</span>
-                        <span>Gestor de Capas de SEDs (PLUZ)</span>
-                    </h3>
-                    <p class="ops-modal-subtitle">
-                        Crea agrupaciones personalizadas de SEDs (ej. <b>DAN</b>) para filtrar tickets en el Mapa y en Plazos &amp; Reportes.
-                    </p>
-                </div>
-                <button type="button" id="btnCloseSedLayersModal" class="btn-close-modal" title="Cerrar (Esc)" onclick="if(typeof closeSedLayersModal==='function') closeSedLayersModal();">✕</button>
-            </div>
-
-            <div class="ops-modal-body sed-layers-grid">
-                <!-- Formulario Crear / Editar Capa -->
-                <div class="sed-layers-form-card">
-                    <div class="sed-layers-form-head">
-                        <h4 id="sedLayerFormTitle" class="sed-layers-form-title">➕ Nueva / Editar Capa</h4>
-                        <button type="button" id="btnClearSedLayerForm" class="sed-layers-clear-btn">Limpiar formulario</button>
-                    </div>
-
-                    <div class="sed-layers-field">
-                        <label for="sedLayerNameInput" class="ops-label">Nombre de la Capa</label>
-                        <input type="text" id="sedLayerNameInput" class="ops-input sed-layers-name-input" placeholder="Ej: DAN, ZONA NORTE, PRIORITARIAS...">
-                    </div>
-
-                    <div class="sed-layers-field">
-                        <div class="sed-layers-field-head">
-                            <label for="sedLayerSedsInput" class="ops-label">Lista de SEDs (Pega desde Excel o texto)</label>
-                            <span id="sedLayerLiveCounter" class="sed-layers-counter">0 SEDs · 0 tickets activos</span>
-                        </div>
-                        <textarea id="sedLayerSedsInput" class="ops-textarea sed-layers-seds-input" rows="7" placeholder="Pega una columna de Excel o códigos separados por coma, espacio o salto de línea:&#10;03033A&#10;04512B&#10;01920C"></textarea>
-                    </div>
-
-                    <div id="sedLayerModalAlert" class="ops-alert" style="display: none;"></div>
-
-                    <button type="button" id="btnSaveSedLayer" class="ops-btn ops-btn-primary ops-btn-block">
-                        <span>💾</span>
-                        <span id="btnSaveSedLayerText">Guardar Capa y Sincronizar con Sheets</span>
-                    </button>
-                </div>
-
-                <!-- Listado de Capas Guardadas -->
-                <div class="sed-layers-list-col">
-                    <div class="sed-layers-list-head">
-                        <h4 class="sed-layers-form-title">📋 Capas Guardadas (<span id="sedLayersTotalCount">0</span>)</h4>
-                        <span class="sed-layers-sheet-hint">Hoja: <b>CAPAS_SED</b></span>
-                    </div>
-                    <div id="sedLayersSavedList" class="sed-layers-saved-list">
-                        <div class="sed-layers-empty">No hay capas registradas aún.</div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="ops-modal-footer">
-                <span class="sed-layers-tip">💡 Tip: Puedes seleccionar una o varias capas a la vez en el filtro <b>Capa SED</b> del Mapa o Plazos &amp; Reportes.</span>
-                <button type="button" class="ops-btn ops-btn-secondary" onclick="if(typeof closeSedLayersModal==='function') closeSedLayersModal();">Cerrar</button>
-            </div>
-        </div>
     </div>
 
     <!-- MODAL PARA INGRESAR CONTRASEÑA MAESTRA / PIN DE CONFIGURACIÓN -->
@@ -1645,11 +1601,11 @@
     </div>
 
     <!-- MODAL DE PANEL DE CONFIGURACIÓN Y GESTIÓN DE ACCESOS -->
-    <div id="configAdminModalOverlay" class="td-oms-full-view" style="display: none;">
+    <div id="configAdminModalOverlay" class="td-oms-full-view" role="dialog" aria-modal="true" aria-labelledby="configAdminModalTitle" style="display: none;">
         <div class="view-header-bar admin-panel-header">
-            <div class="modal-header-title admin-panel-title">
+            <h2 id="configAdminModalTitle" class="modal-header-title admin-panel-title">
                 ⚙️ <span>Configuración y Gestión de Accesos (PLUZ Admin)</span>
-            </div>
+            </h2>
             <button id="btnCloseConfigAdmin" class="ops-btn ops-btn-primary" title="Cerrar configuración (Esc)" type="button">Cerrar configuración</button>
         </div>
         <div class="admin-panel-wrap">
@@ -1720,26 +1676,26 @@
     <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 
     <!-- Paquete unificado de Estado, Utilidades, Componentes y Servicios Modulares (1 petición en lugar de 13) -->
-    <script src="assets/js/00-modules.bundle.js?v=d3d1add5"></script>
+    <script src="assets/js/00-modules.bundle.js?v=79b6293a"></script>
 
-    <script src="assets/js/00-core.js?v=8cfb1447"></script>
+    <script src="assets/js/00-core.js?v=08591d70"></script>
     <script src="assets/js/sed-geometry.js?v=3bed3b46"></script>
-    <script src="assets/js/10-map.js?v=4a7c8707"></script>
-    <script src="assets/js/components/pluz24hMatrix.js?v=f81669cf"></script>
-    <script src="assets/js/20-dashboard.js?v=715a2b69"></script>
-    <script src="assets/js/22-seguimiento-dia.js?v=eb0e95f5"></script>
-    <script src="assets/js/23-creacion-ordenes.js?v=fb3e6360"></script>
-    <script src="assets/js/25-contractor-report.js?v=f443964b"></script>
-    <script src="assets/js/30-llamadas.js?v=a52d8348"></script>
-    <script src="assets/js/35-critical-panel.js?v=f418f54f"></script>
-    <script src="assets/js/40-tecnicos.js?v=e9e19414"></script>
+    <script src="assets/js/10-map.js?v=b76b611b"></script>
+    <script src="assets/js/components/pluz24hMatrix.js?v=ad79a6d9"></script>
+    <script src="assets/js/20-dashboard.js?v=bbd3935c"></script>
+    <script src="assets/js/22-seguimiento-dia.js?v=affa2fe8"></script>
+    <script src="assets/js/23-creacion-ordenes.js?v=47258cd7"></script>
+    <script src="assets/js/25-contractor-report.js?v=e0f7c35d"></script>
+    <script src="assets/js/30-llamadas.js?v=4ee3d2ac"></script>
+    <script src="assets/js/35-critical-panel.js?v=5dcc7473"></script>
+    <script src="assets/js/40-tecnicos.js?v=08577d57"></script>
     <script src="assets/js/services/cerradosService.js?v=bbd06a7e"></script>
-    <script src="assets/js/42-seguimiento-cerrados.js?v=3c0a114e"></script>
-    <script src="assets/js/45-historial-pluz.js?v=1acd0624"></script>
-    <script src="assets/js/46-contratista-view.js?v=6545ca9a"></script>
-    <script src="assets/js/50-navigation.js?v=3e0c34a0"></script>
-    <script src="assets/js/60-auth.js?v=d8e3db70"></script>
-    <script src="assets/js/70-admin.js?v=75d2f1a6"></script>
+    <script src="assets/js/42-seguimiento-cerrados.js?v=4542e240"></script>
+    <script src="assets/js/45-historial-pluz.js?v=0174e6f1"></script>
+    <script src="assets/js/46-contratista-view.js?v=dabb0ffb"></script>
+    <script src="assets/js/50-navigation.js?v=1362a23e"></script>
+    <script src="assets/js/60-auth.js?v=0ee1977b"></script>
+    <script src="assets/js/70-admin.js?v=0e9d1d87"></script>
     <script src="assets/js/80-bootstrap.js?v=4b1fba4f"></script>
 </body>
 </html>

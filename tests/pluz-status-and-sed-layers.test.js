@@ -258,3 +258,137 @@ test('/api/sed-layers endpoint validates admin access and normalizes layers', as
         }
     }
 });
+
+test('initSedLayerMultiSelect binds to the DAM checkbox chip inside Filtros without layer management UI', () => {
+    const ctx = createCoreContext();
+    let filtrosCounterSyncs = 0;
+    ctx.window.updateMapFiltrosDropdownLabel = () => { filtrosCounterSyncs += 1; };
+
+    const checkbox = { checked: false, onchange: null };
+    const labelEl = { title: '' };
+    const textEl = { textContent: '🗂️ DAM' };
+
+    ctx.document = {
+        getElementById(id) {
+            if (id === 'chkDamMap') return checkbox;
+            if (id === 'lblDamMap') return labelEl;
+            if (id === 'lblDamMapText') return textEl;
+            return null;
+        }
+    };
+
+    ctx.setSedLayersList([{ name: 'DAM', seds: ['03033A', '04512B'], updatedBy: 'PLUZ' }]);
+
+    const changes = [];
+    const ctrl = ctx.initSedLayerMultiSelect('mapMultiCapaSed', 'DAM', (sel) => changes.push(sel));
+
+    assert.equal(textEl.textContent, '🗂️ DAM (2)');
+    assert.equal(ctrl.isAllSelected(), true);
+    assert.deepEqual(Array.from(ctrl.getSelected()), []);
+
+    // Toggle ON
+    checkbox.checked = true;
+    checkbox.onchange();
+    assert.equal(ctrl.isAllSelected(), false);
+    assert.deepEqual(Array.from(ctrl.getSelected()), ['DAM']);
+    assert.deepEqual(Array.from(changes.at(-1)), ['DAM']);
+    assert.ok(filtrosCounterSyncs >= 2);
+
+    // Toggle OFF
+    checkbox.checked = false;
+    checkbox.onchange();
+    assert.equal(ctrl.isAllSelected(), true);
+    assert.deepEqual(Array.from(ctrl.getSelected()), []);
+    assert.deepEqual(Array.from(changes.at(-1)), []);
+
+    // setSelected & reset
+    ctrl.setSelected(['DAM'], false);
+    assert.equal(checkbox.checked, true);
+    assert.equal(ctrl.isAllSelected(), false);
+    assert.deepEqual(Array.from(ctrl.getSelected()), ['DAM']);
+    ctrl.reset();
+    assert.equal(checkbox.checked, false);
+    assert.equal(ctrl.isAllSelected(), true);
+    assert.deepEqual(Array.from(ctrl.getSelected()), []);
+});
+
+test('DashboardManager muestra técnico FSM debajo de ESTADO, permite filtrarlo y lo incluye en Excel solo para PLUZ', async () => {
+    const tableBody = { innerHTML: '' };
+    const countEl = { innerText: '' };
+    const filterInput = { value: '' };
+    let exportedRows = null;
+
+    const dmContext = {
+        console,
+        Map,
+        Set,
+        Date,
+        Math,
+        JSON,
+        Object,
+        Array,
+        String,
+        Number,
+        Boolean,
+        RegExp,
+        isNaN,
+        window: {},
+        sessionStorage: {
+            getItem(k) { return k === 'oms_assigned_contractor' ? '*' : 'admin'; }
+        },
+        document: {
+            getElementById(id) {
+                if (id === 'tdOmsTableBody') return tableBody;
+                if (id === 'tableCasesCount') return countEl;
+                if (id === 'inputFilterTable') return filterInput;
+                return null;
+            },
+            querySelectorAll() { return []; }
+        },
+        isCurrentUserAdmin: () => true,
+        getFilteredTdOms: () => [
+            { ticket: '26001', odm: '6001', estado: 'ASIGNADO', empresa: 'LARI', falla: 'SUMINISTRO', intervalo: '0-4h>', dia: '10/12', sed: '03990A', alimentador: 'Z-20', afectacion: 1, llamadas: 1, hora_inicio: '10/12/2026 08:00', tecnico_fsm: 'PEREZ JUAN' },
+            { ticket: '26002', odm: '6002', estado: 'PENDIENTE', empresa: 'ALFACO', falla: 'RED SUBTERRANEA', intervalo: '0-4h>', dia: '10/12', sed: '02379A', alimentador: 'I-11', afectacion: 10, llamadas: 2, hora_inicio: '10/12/2026 08:15', tecnico_fsm: '' }
+        ],
+        getSupervisorDataForTicket: () => null,
+        getSupervisorFinEstimadoInfo: () => null,
+        XLSX: {
+            utils: {
+                json_to_sheet(rows) { exportedRows = rows; return {}; },
+                book_new() { return {}; },
+                book_append_sheet() {}
+            },
+            writeFile() {}
+        }
+    };
+    dmContext.globalThis = dmContext;
+    dmContext.window = dmContext;
+
+    const dmCode = fs.readFileSync(path.join(__dirname, '..', 'assets', 'js', 'components', 'dashboardManager.js'), 'utf8');
+    vm.createContext(dmContext);
+    vm.runInContext(dmCode, dmContext);
+
+    // 1. Render PLUZ muestra técnico FSM debajo del badge de estado
+    dmContext.DashboardManager.renderTdOmsTable(dmContext.getFilteredTdOms());
+    assert.match(tableBody.innerHTML, /class="td-estado-fsm-tech"[^>]*>👷 PEREZ JUAN<\/div>/);
+    assert.equal((tableBody.innerHTML.match(/td-estado-fsm-tech/g) || []).length, 1);
+
+    // 2. Filtrar en tabla por nombre de técnico FSM funciona
+    filterInput.value = 'perez juan';
+    dmContext.DashboardManager.renderTdOmsTable(dmContext.getFilteredTdOms());
+    assert.equal(countEl.innerText, 1);
+    assert.match(tableBody.innerHTML, /26001/);
+    assert.doesNotMatch(tableBody.innerHTML, /26002/);
+
+    // 3. Exportar Excel incluye columna "Técnico FSM"
+    dmContext.DashboardManager.exportFilteredTdOmsTable();
+    await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(Array.isArray(exportedRows) && exportedRows.length === 1);
+    assert.equal(exportedRows[0]['Técnico FSM'], 'PEREZ JUAN');
+
+    // 4. Perfil no-PLUZ no renderiza td-estado-fsm-tech
+    filterInput.value = '';
+    dmContext.isCurrentUserAdmin = () => false;
+    dmContext.DashboardManager.renderTdOmsTable(dmContext.getFilteredTdOms());
+    assert.doesNotMatch(tableBody.innerHTML, /td-estado-fsm-tech/);
+});

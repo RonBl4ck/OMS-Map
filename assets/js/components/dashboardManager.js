@@ -175,12 +175,15 @@
         const tableHeaders = document.querySelectorAll("#tdOmsTable th[data-sort]");
         tableHeaders.forEach(th => {
             const key = th.getAttribute("data-sort");
-            const label = th.getAttribute("data-label");
+            const label = th.getAttribute("data-short-label") || th.getAttribute("data-label");
+            const target = th.querySelector('.td-sort-btn') || th;
             if (key === currentSortCol) {
-                const icon = currentSortDir === 'asc' ? ' ▲' : ' ▼';
-                th.innerHTML = `${label} <span style="color: #38bdf8; font-weight: bold;">${icon}</span>`;
+                const icon = currentSortDir === 'asc' ? '▲' : '▼';
+                th.setAttribute('aria-sort', currentSortDir === 'asc' ? 'ascending' : 'descending');
+                target.innerHTML = `${label} <span class="td-sort-icon td-sort-icon--active" aria-hidden="true">${icon}</span>`;
             } else {
-                th.innerHTML = `${label} <span style="opacity: 0.3; font-size: 9px;">↕</span>`;
+                th.setAttribute('aria-sort', 'none');
+                target.innerHTML = `${label} <span class="td-sort-icon" aria-hidden="true">↕</span>`;
             }
         });
     }
@@ -206,9 +209,9 @@
         const lblFilterQC = document.getElementById("lblFilterQuanticoCritico");
         const lblFilterOverdue = document.getElementById("lblFilterOverdue");
 
-        if (thSupOp) thSupOp.style.display = isPluz ? "" : "none";
-        if (thSupCrit) thSupCrit.style.display = isPluz ? "" : "none";
-        if (thContractorSup) thContractorSup.style.display = isContractorSup ? "" : "none";
+        if (thSupOp) thSupOp.hidden = !isPluz;
+        if (thSupCrit) thSupCrit.hidden = !isPluz;
+        if (thContractorSup) thContractorSup.hidden = !isContractorSup;
         if (lblFilterQC) lblFilterQC.style.display = isPluz ? "inline-flex" : "none";
         if (lblFilterOverdue) lblFilterOverdue.style.display = isPluz ? "inline-flex" : "none";
 
@@ -230,13 +233,16 @@
                     String(r.odm || '').toLowerCase().includes(query) ||
                     String(r.hora_inicio || r.fecha_inicio || '').toLowerCase().includes(query);
                 if (baseMatch) return true;
-                if (isPluz && typeof getSupervisorDataForTicket === 'function') {
-                    const sup = getSupervisorDataForTicket(r.ticket);
-                    if (sup && sup.latest) {
-                        return String(sup.latest.estadoOperativo || sup.latest.estado || '').toLowerCase().includes(query) ||
-                               String(sup.latest.detalleOperativo || sup.latest.detalle || '').toLowerCase().includes(query) ||
-                               String(sup.latest.estadoCritico || '').toLowerCase().includes(query) ||
-                               String(sup.latest.detalleCritico || '').toLowerCase().includes(query);
+                if (isPluz) {
+                    if (String(r.tecnico_fsm || '').toLowerCase().includes(query)) return true;
+                    if (typeof getSupervisorDataForTicket === 'function') {
+                        const sup = getSupervisorDataForTicket(r.ticket);
+                        if (sup && sup.latest) {
+                            return String(sup.latest.estadoOperativo || sup.latest.estado || '').toLowerCase().includes(query) ||
+                                   String(sup.latest.detalleOperativo || sup.latest.detalle || '').toLowerCase().includes(query) ||
+                                   String(sup.latest.estadoCritico || '').toLowerCase().includes(query) ||
+                                   String(sup.latest.detalleCritico || '').toLowerCase().includes(query);
+                        }
                     }
                 }
                 return false;
@@ -301,7 +307,7 @@
         if (filtered.length === 0) {
             const emptyMsg = query ? "No hay casos pendientes que coincidan con la búsqueda." : "No hay casos pendientes.";
             const colSpanCount = isPluz ? 13 : (isContractorSup ? 12 : 11);
-            tableBody.innerHTML = `<tr><td colspan="${colSpanCount}" style="text-align: center; padding: 20px; color: #64748b;">${emptyMsg}</td></tr>`;
+            tableBody.innerHTML = `<tr><td colspan="${colSpanCount}" class="td-empty-cell">${emptyMsg}</td></tr>`;
             return;
         }
 
@@ -310,10 +316,9 @@
         const getBadgeClass = (typeof getSupervisorBadgeClass === 'function') ? getSupervisorBadgeClass : (typeof SupervisorService !== 'undefined' ? SupervisorService.getSupervisorBadgeClass : () => 'sup-status-generic');
         const getCritBadge = (typeof getCriticoBadgeClass === 'function') ? getCriticoBadgeClass : (typeof SupervisorService !== 'undefined' ? SupervisorService.getCriticoBadgeClass : () => 'sup-status-normal');
 
-        tableBody.innerHTML = filtered.map((r, idx) => {
+        tableBody.innerHTML = filtered.map((r) => {
             const stateClass = getStatusClass(r.estado);
 
-            const bg = idx % 2 === 0 ? "#ffffff" : "#f8fafc";
             const overdueInfo = (isPluz && typeof getSupervisorFinEstimadoInfo === 'function') ? getSupervisorFinEstimadoInfo(r) : null;
             const isOverdue = !!(overdueInfo && overdueInfo.isOverdue);
             let hasFsmMismatch = false;
@@ -329,8 +334,6 @@
                     fsmMismatchNoteHtml = `<div class="td-fsm-mismatch-note" title="Técnico en SAP/FSM distinto al asignado en sistema">⚠️ FSM: ${esc(discrepancy.fsmTecnico)}</div>`;
                 }
             }
-            const rowBg = isOverdue ? "#fffbeb" : bg;
-            const rowBorderLeft = isOverdue ? "border-left: 4px solid #f59e0b;" : "";
             const rowClasses = [];
             if (isOverdue) rowClasses.push("row-sup-overdue");
             if (hasFsmMismatch) rowClasses.push("row-fsm-tech-mismatch");
@@ -363,30 +366,30 @@
                     const opSnippet = opDetalle ? esc(opDetalle.length > 40 ? opDetalle.slice(0, 37) + '...' : opDetalle) : '';
 
                     supOperativoTdHtml = `
-                        <td data-label="Estado (PLUZ)" style="padding: 6px 10px; min-width: 140px;">
-                            <div class="sup-cell-top" style="display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-bottom: 2px;">
+                        <td data-label="Estado (PLUZ)" class="td-cell-sup">
+                            <div class="sup-cell-top">
                                 <span class="sup-status-badge ${opBadgeClass}">${esc(opEstado)}</span>
                                 ${contractorIndicatorHtml}
                                 <button type="button" class="btn-sup-action" onclick="openSupervisorModal('${esc(r.ticket)}')" title="Historial (${countHist}) - Clic para actualizar" aria-label="Actualizar estado operativo">
                                     🔄
                                 </button>
                             </div>
-                            ${opJc ? `<div style="font-size: 10px; font-weight: 700; color: #1e293b; line-height: 1.2;">JC: ${esc(opJc)}</div>` : ''}
+                            ${opJc ? `<div class="sup-cell-jc">JC: ${esc(opJc)}</div>` : ''}
                             ${opJcPhone ? `<div class="sup-cell-jc-phone"><span>📞 ${esc(opJcPhone.display)}</span><button type="button" class="sup-jc-copy-btn sup-jc-copy-btn-xs" onclick="event.stopPropagation(); if(typeof OperaLogService!=='undefined') OperaLogService.copyPhoneNumber('${esc(opJcPhone.digits)}', this);" title="Copiar celular" aria-label="Copiar celular">📋</button></div>` : ''}
                             ${overdueInfo ? (
                                 overdueInfo.isOverdue ? `
-                                    <div class="sup-eta-tag overdue" style="margin-top: 3px;" title="Fin estimado: ${esc(overdueInfo.fullLabel)} (vencido hace ${esc(overdueInfo.timeLabel)})">
+                                    <div class="sup-eta-tag overdue" title="Fin estimado: ${esc(overdueInfo.fullLabel)} (vencido hace ${esc(overdueInfo.timeLabel)})">
                                         <span>⚠️</span>
                                         <span>VENCIDO (${esc(overdueInfo.timeLabel)})</span>
                                     </div>
                                 ` : (!overdueInfo.isDone ? `
-                                    <div class="sup-eta-tag pending" style="margin-top: 3px;" title="Fin estimado: ${esc(overdueInfo.fullLabel)}">
+                                    <div class="sup-eta-tag pending" title="Fin estimado: ${esc(overdueInfo.fullLabel)}">
                                         <span>⏱️</span>
                                         <span>Fin: ${esc(overdueInfo.shortTime)}</span>
                                     </div>
                                 ` : '')
                             ) : ''}
-                            ${opSnippet ? `<div style="font-size: 10px; color: #475569; font-style: italic; line-height: 1.2;" title="${esc(opDetalle)}">"${opSnippet}"</div>` : ''}
+                            ${opSnippet ? `<div class="sup-cell-snippet" title="${esc(opDetalle)}">"${opSnippet}"</div>` : ''}
                         </td>
                     `;
 
@@ -397,20 +400,20 @@
                     const critSnippet = !isNaCritDetalle ? esc(rawCritDetalle.length > 40 ? rawCritDetalle.slice(0, 37) + '...' : rawCritDetalle) : '';
 
                     supCriticoTdHtml = `
-                        <td data-label="Criticidad (PLUZ)" style="padding: 6px 10px; min-width: 130px;">
+                        <td data-label="Criticidad (PLUZ)" class="td-cell-crit">
                             ${critEstado ? `
-                                <div style="margin-bottom: 2px;">
+                                <div class="sup-cell-crit-wrap">
                                     <span class="sup-status-badge ${critBadgeClass}">${esc(critEstado)}</span>
                                 </div>
-                                ${critSnippet ? `<div style="font-size: 10px; color: #831843; font-style: italic; line-height: 1.2;" title="${esc(rawCritDetalle)}">"${critSnippet}"</div>` : ''}
+                                ${critSnippet ? `<div class="sup-cell-crit-snippet" title="${esc(rawCritDetalle)}">"${critSnippet}"</div>` : ''}
                             ` : `
-                                <span style="font-size: 10px; color: #94a3b8;">NORMAL</span>
+                                <span class="sup-cell-muted">NORMAL</span>
                             `}
                         </td>
                     `;
                 } else {
                     supOperativoTdHtml = `
-                        <td data-label="Estado (PLUZ)" style="padding: 6px 10px; white-space: nowrap;">
+                        <td data-label="Estado (PLUZ)" class="td-cell-sup">
                             <div class="sup-cell-top">
                                 <button type="button" class="btn-sup-new" onclick="openSupervisorModal('${esc(r.ticket)}')" title="Registrar novedad de supervisión PLUZ">
                                     ➕ Registrar
@@ -420,8 +423,8 @@
                         </td>
                     `;
                     supCriticoTdHtml = `
-                        <td data-label="Criticidad (PLUZ)" style="padding: 6px 10px; white-space: nowrap;">
-                            <span style="font-size: 10px; color: #94a3b8;">--</span>
+                        <td data-label="Criticidad (PLUZ)" class="td-cell-crit">
+                            <span class="sup-cell-muted">--</span>
                         </td>
                     `;
                 }
@@ -445,8 +448,8 @@
                             </div>` : '';
 
             return `
-                <tr class="${rowClass}" style="background: ${rowBg}; border-bottom: 1px solid #e2e8f0; ${rowBorderLeft}">
-                    <td data-label="Ticket" style="padding: 7px 10px; white-space: nowrap;">
+                <tr class="${rowClass}">
+                    <td data-label="Ticket" class="td-cell-mono">
                         <div class="ticket-cell ticket-cell--stacked">
                             <div class="ticket-cell-main">
                                 <span class="ticket-number">${esc(r.ticket)}</span>
@@ -454,18 +457,21 @@
                             </div>${ticketAlertsHtml}
                         </div>
                     </td>
-                    <td data-label="ODM" style="padding: 7px 10px; white-space: nowrap;">${odmCellHtml}</td>
-                    <td data-label="Hora de inicio" style="padding: 7px 10px; white-space: nowrap;" title="${esc(horaIni)}">${esc(horaIniShort)}</td>
-                    <td data-label="SED" style="padding: 7px 10px; white-space: nowrap;">
+                    <td data-label="ODM" class="td-cell-mono">${odmCellHtml}</td>
+                    <td data-label="Hora de inicio" class="td-cell-mono" title="${esc(horaIni)}">${esc(horaIniShort)}</td>
+                    <td data-label="SED" class="td-cell-mono">
                         ${r.es_sed_critica ? `<button type="button" class="sed-critical-link" onclick="if(typeof openCriticalSedPanel==='function') openCriticalSedPanel('${esc(r.sed)}')" title="Ver historial y análisis de la SED Crítica ${esc(r.sed)}">${esc(r.sed)}</button>` : esc(r.sed)}
                     </td>
-                    <td data-label="Falla" style="padding: 7px 10px; white-space: nowrap;">${esc(r.falla)}</td>
-                    <td data-label="Llamadas" style="padding: 7px 10px; text-align: center; white-space: nowrap;">${esc(r.llamadas)}</td>
-                    <td data-label="Estado" style="padding: 7px 10px; white-space: nowrap;"><span class="status-badge ${stateClass}">${esc(r.estado)}</span></td>
-                    <td data-label="Empresa" style="padding: 7px 10px; white-space: nowrap;">${esc(r.empresa)}</td>
-                    <td data-label="Intervalo" style="padding: 7px 10px; white-space: nowrap;">${esc(r.intervalo)}</td>
-                    <td data-label="Alimentador" style="padding: 7px 10px; font-weight: 600; color: #475569; white-space: nowrap;">${esc(r.alimentador || 'N/A')}</td>
-                    <td data-label="Afectación" style="padding: 7px 10px; text-align: center; white-space: nowrap;">${esc(r.afectacion)}</td>
+                    <td data-label="Falla" class="td-cell-falla">${esc(r.falla)}</td>
+                    <td data-label="Llamadas" class="td-cell-mono td-cell-center">${esc(r.llamadas)}</td>
+                    <td data-label="Estado">
+                        <span class="status-badge ${stateClass}">${esc(r.estado)}</span>
+                        ${isPluz && r.tecnico_fsm && String(r.tecnico_fsm).trim() && String(r.tecnico_fsm).trim() !== 'N/A' && String(r.tecnico_fsm).trim() !== '-' ? `<div class="td-estado-fsm-tech" title="Técnico asignado por FSM: ${esc(r.tecnico_fsm)}">👷 ${esc(r.tecnico_fsm)}</div>` : ''}
+                    </td>
+                    <td data-label="Empresa">${esc(r.empresa)}</td>
+                    <td data-label="Intervalo" class="td-cell-mono">${esc(r.intervalo)}</td>
+                    <td data-label="Alimentador" class="td-cell-feed">${esc(r.alimentador || 'N/A')}</td>
+                    <td data-label="Afectación" class="td-cell-mono td-cell-center">${esc(r.afectacion)}</td>
                     ${supOperativoTdHtml}
                     ${supCriticoTdHtml}
                     ${contractorSupTdHtml}
@@ -682,6 +688,10 @@
         const filterInput = typeof document !== 'undefined' ? document.getElementById("inputFilterTable") : null;
         const query = filterInput ? filterInput.value.trim().toLowerCase() : "";
         const isPluz = typeof isCurrentUserAdmin === 'function' && isCurrentUserAdmin();
+        const contrSvc = (typeof window !== 'undefined' && window.ContractorSupervisionService)
+            ? window.ContractorSupervisionService
+            : (typeof ContractorSupervisionService !== 'undefined' ? ContractorSupervisionService : null);
+        const isContractorSup = Boolean(contrSvc && typeof contrSvc.canEditContractorSupervision === 'function' && contrSvc.canEditContractorSupervision());
 
         let visibleRecords = currentFiltered;
         if (query) {
@@ -699,13 +709,16 @@
                     String(r.odm || '').toLowerCase().includes(query) ||
                     String(r.hora_inicio || r.fecha_inicio || '').toLowerCase().includes(query);
                 if (baseMatch) return true;
-                if (isPluz && typeof getSupervisorDataForTicket === 'function') {
-                    const sup = getSupervisorDataForTicket(r.ticket);
-                    if (sup && sup.latest) {
-                        return String(sup.latest.estadoOperativo || sup.latest.estado || '').toLowerCase().includes(query) ||
-                               String(sup.latest.detalleOperativo || sup.latest.detalle || '').toLowerCase().includes(query) ||
-                               String(sup.latest.estadoCritico || '').toLowerCase().includes(query) ||
-                               String(sup.latest.detalleCritico || '').toLowerCase().includes(query);
+                if (isPluz) {
+                    if (String(r.tecnico_fsm || '').toLowerCase().includes(query)) return true;
+                    if (typeof getSupervisorDataForTicket === 'function') {
+                        const sup = getSupervisorDataForTicket(r.ticket);
+                        if (sup && sup.latest) {
+                            return String(sup.latest.estadoOperativo || sup.latest.estado || '').toLowerCase().includes(query) ||
+                                   String(sup.latest.detalleOperativo || sup.latest.detalle || '').toLowerCase().includes(query) ||
+                                   String(sup.latest.estadoCritico || '').toLowerCase().includes(query) ||
+                                   String(sup.latest.detalleCritico || '').toLowerCase().includes(query);
+                        }
                     }
                 }
                 return false;
@@ -738,12 +751,34 @@
             };
 
             if (isPluz) {
+                row["Técnico FSM"] = (r.tecnico_fsm && r.tecnico_fsm !== 'N/A' && r.tecnico_fsm !== '-') ? r.tecnico_fsm : "";
                 row["Estado Operativo (PLUZ)"] = latest ? (latest.estadoOperativo || latest.estado || "") : "";
                 row["JC"] = latest ? (latest.jefeCuadrilla || "") : "";
                 row["Fin Estimado (PLUZ)"] = latest ? (latest.finEstimado || "") : "";
                 row["Detalle Operativo (PLUZ)"] = latest ? (latest.detalleOperativo || latest.detalle || "") : "";
                 row["Criticidad (PLUZ)"] = latest ? (latest.estadoCritico || "") : "";
                 row["Detalle Criticidad (PLUZ)"] = latest ? (latest.detalleCritico || "") : "";
+            }
+
+            if (isContractorSup) {
+                const contrData = (contrSvc && typeof contrSvc.getContractorDataForTicket === 'function')
+                    ? contrSvc.getContractorDataForTicket(r.ticket)
+                    : null;
+                const contrLatest = contrData ? contrData.latest : null;
+                const contrEstado = contrLatest && contrLatest.estado ? String(contrLatest.estado).trim() : '';
+                const contrTecnico = contrLatest && contrLatest.tecnico ? String(contrLatest.tecnico).trim() : '';
+                let supSummary = 'Sin asignar';
+                if (contrLatest) {
+                    if (contrEstado && contrTecnico) {
+                        supSummary = `${contrEstado} — JC: ${contrTecnico}`;
+                    } else if (contrEstado) {
+                        supSummary = `${contrEstado} — Sin JC`;
+                    } else if (contrTecnico) {
+                        supSummary = `JC: ${contrTecnico}`;
+                    }
+                }
+                row["Sup. Contratista"] = supSummary;
+                row["Técnico (JC)"] = contrTecnico || "Sin asignar";
             }
 
             row["Día"] = r.dia || "";

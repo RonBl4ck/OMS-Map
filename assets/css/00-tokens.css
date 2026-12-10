@@ -14,6 +14,8 @@
   --pluz-yellow: #fbc140;
   --pluz-yellow-subtle: #fef7e0;
   --pluz-green: #6cab5e;
+  --pluz-green-hover: #5b984e;
+  --pluz-green-text: #2f6b25;
   --pluz-green-subtle: #eef7ec;
   --pluz-dark: #111c38;
   --pluz-dark-elevated: #1a294d;
@@ -25,8 +27,11 @@
   --plazo-ok: #6cab5e;
   --plazo-ok-subtle: #eef7ec;
   --plazo-warning: #d97706;
+  --plazo-warning-text: #92400e;
   --plazo-warning-subtle: #fef3c7;
   --plazo-overdue: #e63946;
+  --plazo-overdue-bg: #c81e2b;
+  --plazo-overdue-text: #991b1b;
   --plazo-overdue-subtle: #fdecee;
   --critico-quantico: #be185d;
   --critico-quantico-subtle: #fdf2f8;
@@ -45,12 +50,16 @@
 
   /* --- PALETA DE EMPRESAS CONTRATISTAS --- */
   --contractor-cobra: #ea580c;
+  --contractor-cobra-text: #c2410c;
   --contractor-cobra-subtle: #fff7ed;
   --contractor-dominion: #0284c7;
+  --contractor-dominion-text: #0369a1;
   --contractor-dominion-subtle: #e0f2fe;
   --contractor-inmel: #059669;
+  --contractor-inmel-text: #047857;
   --contractor-inmel-subtle: #d1fae5;
   --contractor-lari: #7c3aed;
+  --contractor-lari-text: #6d28d9;
   --contractor-lari-subtle: #ede9fe;
 
   /* --- SUPERFICIES, BORDES Y TINTAS (TEMA CLARO DEFAULT) --- */
@@ -63,7 +72,7 @@
   --border-subtle: #edf0f5;
   --ink-primary: #17213a;
   --ink-secondary: #475569;
-  --ink-muted: #64748b;
+  --ink-muted: #546377;
 
   /* Alias retrocompatibles de superficies y texto */
   --surface: var(--surface-card);
@@ -133,6 +142,13 @@
   --ink-primary: #f8fafc;
   --ink-secondary: #cbd5e1;
   --ink-muted: #94a3b8;
+  --pluz-green-text: #86efac;
+  --plazo-warning-text: #fcd34d;
+  --plazo-overdue-text: #fca5a5;
+  --contractor-cobra-text: #fdba74;
+  --contractor-dominion-text: #7dd3fc;
+  --contractor-inmel-text: #6ee7b7;
+  --contractor-lari-text: #c4b5fd;
 
   --surface: var(--surface-card);
   --card-bg: var(--surface-card);

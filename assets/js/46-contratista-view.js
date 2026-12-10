@@ -217,12 +217,13 @@
         headers.forEach(th => {
             const key = th.getAttribute('data-contr-sort');
             const label = th.getAttribute('data-label') || th.textContent.trim();
+            const target = (typeof th.querySelector === 'function' && th.querySelector('.td-sort-btn')) || th;
             if (key === currentSortCol) {
                 const icon = currentSortDir === 'asc' ? '▲' : '▼';
-                th.innerHTML = `${escapeHtmlSafe(label)} <span class="td-sort-icon" aria-hidden="true" style="color: #38bdf8; font-weight: bold;">${icon}</span>`;
+                target.innerHTML = `${escapeHtmlSafe(label)} <span class="td-sort-icon td-sort-icon--active" aria-hidden="true">${icon}</span>`;
                 th.setAttribute('aria-sort', currentSortDir === 'asc' ? 'ascending' : 'descending');
             } else {
-                th.innerHTML = `${escapeHtmlSafe(label)} <span class="td-sort-icon" aria-hidden="true">↕</span>`;
+                target.innerHTML = `${escapeHtmlSafe(label)} <span class="td-sort-icon" aria-hidden="true">↕</span>`;
                 th.setAttribute('aria-sort', 'none');
             }
         });
@@ -1938,6 +1939,49 @@
         }).join('');
     }
 
+    function syncContratistaFechaSelect(fsmVsOutsideData, chartsMgr) {
+        if (typeof document === 'undefined') return;
+        const fechaSelect = document.getElementById('selectContratistaFecha');
+        if (!fechaSelect) return;
+
+        const d = fsmVsOutsideData && typeof fsmVsOutsideData === 'object' ? fsmVsOutsideData : {};
+        const available = Array.isArray(d.availableDates) ? d.availableDates : [];
+        const target = cleanVal(d.targetDate);
+        const dateOptionsList = available.length > 0
+            ? (target && !available.includes(target) ? [target, ...available] : available)
+            : (target ? [target] : []);
+
+        const formatPe = chartsMgr && typeof chartsMgr.formatYmdToPe === 'function'
+            ? chartsMgr.formatYmdToPe
+            : (ymd => {
+                const m = cleanVal(ymd).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                return m ? `${m[3]}/${m[2]}/${m[1]}` : cleanVal(ymd);
+            });
+        const todayLima = chartsMgr && typeof chartsMgr.getTodayLimaDateStr === 'function'
+            ? chartsMgr.getTodayLimaDateStr()
+            : '';
+
+        if (dateOptionsList.length === 0) {
+            fechaSelect.innerHTML = '<option value="">Sin cortes</option>';
+            fechaSelect.value = '';
+            return;
+        }
+
+        fechaSelect.innerHTML = dateOptionsList.map((dt, idx) => {
+            const peDate = formatPe(dt);
+            let label = peDate;
+            if (todayLima && dt === todayLima) {
+                label = `${peDate} · Hoy`;
+            } else if (idx === 0) {
+                label = `${peDate} · Último corte`;
+            }
+            return `<option value="${escapeHtmlSafe(dt)}">${escapeHtmlSafe(label)}</option>`;
+        }).join('');
+
+        const nextVal = target || dateOptionsList[0] || '';
+        if (nextVal) fechaSelect.value = nextVal;
+    }
+
     function renderClosedOutsideHistorySection(fsmVsOutsideData) {
         if (typeof document === 'undefined') return;
         const sectionEl = document.getElementById('contratistaClosedOutsideSection');
@@ -1947,6 +1991,7 @@
         const list = data && Array.isArray(data.outsideTicketsList) ? data.outsideTicketsList : [];
         const hasAnyData = Boolean(data && (list.length > 0 || data.totalEjecutados > 0 || (Array.isArray(data.availableDates) && data.availableDates.length > 0)));
 
+        sectionEl.hidden = !hasAnyData;
         sectionEl.style.display = hasAnyData ? '' : 'none';
         if (!hasAnyData) return;
 
@@ -1969,7 +2014,7 @@
         }
         if (bodyEl) {
             bodyEl.hidden = !isClosedOutsideExpanded;
-            bodyEl.style.display = isClosedOutsideExpanded ? '' : 'none';
+            bodyEl.style.display = '';
         }
         if (!tbodyEl) return;
 
@@ -2022,11 +2067,13 @@
     function renderActiveChartFilterBar(filterBarEl) {
         if (!filterBarEl) return;
         if (!activePlazoFilter || !PLAZO_FILTER_LABELS[activePlazoFilter]) {
-            filterBarEl.style.display = 'none';
+            filterBarEl.hidden = true;
+            filterBarEl.style.display = '';
             filterBarEl.innerHTML = '';
             return;
         }
         const label = PLAZO_FILTER_LABELS[activePlazoFilter];
+        filterBarEl.hidden = false;
         filterBarEl.style.display = '';
         filterBarEl.innerHTML = `
             <span class="contr-chart-filter-chip contr-chart-filter-chip--${escapeHtmlSafe(activePlazoFilter)}">
@@ -2187,6 +2234,7 @@
             const estadoSelect = document.getElementById('selectContratistaEstado');
             const tecnicoSelect = document.getElementById('selectContratistaTecnico');
             const empresaSelect = document.getElementById('selectContratistaEmpresa');
+            const fechaSelect = document.getElementById('selectContratistaFecha');
             const btnExport = document.getElementById('btnExportContratistaCsv');
             const btnCopyWhatsapp = document.getElementById('btnCopyContratistaWhatsapp');
             const btnCopyTable = document.getElementById('btnCopyContratistaTable');
@@ -2212,6 +2260,12 @@
             }
             if (empresaSelect && typeof empresaSelect.addEventListener === 'function') {
                 empresaSelect.addEventListener('change', () => renderContratistaView());
+            }
+            if (fechaSelect && typeof fechaSelect.addEventListener === 'function') {
+                fechaSelect.addEventListener('change', () => {
+                    selectedClosureDate = cleanVal(fechaSelect.value);
+                    renderContratistaView();
+                });
             }
             if (btnExport && typeof btnExport.addEventListener === 'function') {
                 btnExport.addEventListener('click', () => exportContratistaXlsx(lastVisibleEntries));
@@ -2275,7 +2329,7 @@
                     if (chevron) chevron.textContent = isClosedOutsideExpanded ? '▾' : '▸';
                     if (bodyEl) {
                         bodyEl.hidden = !isClosedOutsideExpanded;
-                        bodyEl.style.display = isClosedOutsideExpanded ? '' : 'none';
+                        bodyEl.style.display = '';
                     }
                 });
             }
@@ -2399,9 +2453,11 @@
         const workloadSection = document.getElementById('contratistaWorkloadSection');
 
         if (empresaWrap) {
-            empresaWrap.style.display = isAdmin ? '' : 'none';
+            empresaWrap.hidden = !isAdmin;
+            empresaWrap.style.display = '';
         } else if (empresaSelect) {
-            empresaSelect.style.display = isAdmin ? '' : 'none';
+            empresaSelect.hidden = !isAdmin;
+            empresaSelect.style.display = '';
         }
 
         // Poblar filtros dinámicos con el universo permitido para el usuario
@@ -2436,7 +2492,8 @@
         const btnClearFilters = document.getElementById('btnClearContratistaFilters');
         if (btnClearFilters) {
             const hasAnyActiveFilter = Boolean(cleanVal(query) || cleanVal(estadoFilter) || cleanVal(tecnicoFilter) || cleanVal(empresaFilter) || cleanVal(activePlazoFilter));
-            btnClearFilters.style.display = hasAnyActiveFilter ? '' : 'none';
+            btnClearFilters.hidden = !hasAnyActiveFilter;
+            btnClearFilters.style.display = '';
         }
         syncWorkloadCollapseUi();
 
@@ -2458,9 +2515,11 @@
                     <span class="contr-pending-oms-alert-text">⚠️ ${pendingOmsEntries.length} ticket(s) cerrados en campo guardados pero pendientes de enviar a Cerrar OMS.</span>
                     <button type="button" class="ops-btn ops-btn-secondary ops-btn-sm contr-pending-oms-alert-btn" data-action="filter-pending-oms">${btnLabel}</button>
                 `;
+                pendingAlertEl.hidden = false;
                 pendingAlertEl.style.display = 'flex';
             } else {
                 pendingAlertEl.innerHTML = '';
+                pendingAlertEl.hidden = true;
                 pendingAlertEl.style.display = 'none';
             }
         }
@@ -2505,6 +2564,8 @@
                 empresaFilter
             })
             : null;
+
+        syncContratistaFechaSelect(fsmVsOutsideData, chartsMgr);
 
         if (chartsMgr && typeof chartsMgr.renderContractorCharts === 'function') {
             const gridEl = document.getElementById('contratistaChartsGrid');

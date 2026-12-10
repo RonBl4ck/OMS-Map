@@ -14,13 +14,13 @@
     const LOCAL_FALLBACK_URL = 'data_creacion_odm.json';
 
     const CONTRACTOR_COLORS = {
-        COBRA: 'var(--contractor-cobra, #ea580c)',
-        LARI: 'var(--contractor-lari, #7c3aed)',
-        ALFACO: 'var(--contractor-inmel, #059669)',
-        INMEL: 'var(--contractor-inmel, #059669)',
-        PA: 'var(--contractor-dominion, #0284c7)',
-        DOMINION: 'var(--contractor-dominion, #0284c7)',
-        'SIN ODM': 'var(--ink-muted, #64748b)'
+        COBRA: 'var(--contractor-cobra)',
+        LARI: 'var(--contractor-lari)',
+        ALFACO: 'var(--contractor-inmel)',
+        INMEL: 'var(--contractor-inmel)',
+        PA: 'var(--contractor-dominion)',
+        DOMINION: 'var(--contractor-dominion)',
+        'SIN ODM': 'var(--ink-muted)'
     };
 
     const state = {
@@ -562,7 +562,7 @@
                             <option value="odms_desc">Orden: Más ODMs</option>
                             <option value="fecha_desc">Orden: Más recientes</option>
                         </select>
-                        <input type="search" class="co-input co-search" id="coSearch" placeholder="Buscar Ticket, ODM, Alimentador o Distrito..." />
+                        <input type="search" class="co-input co-search" id="coSearch" aria-label="Buscar Ticket, ODM, Alimentador o Distrito" placeholder="Buscar Ticket, ODM, Alimentador o Distrito..." />
                         <div class="co-actions-right">
                             <button type="button" class="co-btn" id="coReset">Limpiar</button>
                             <button type="button" class="co-btn co-btn-export" id="coExportCsv">Exportar CSV</button>
@@ -604,7 +604,7 @@
                             <span class="co-panel-title">Tiempos por Tipo de Falla Reportada</span>
                             <span class="co-panel-hint">Clic en una fila para filtrar</span>
                         </div>
-                        <div class="co-table-wrap">
+                        <div class="co-table-wrap" tabindex="0" role="region" aria-label="Tiempos por Tipo de Falla Reportada; tabla desplazable">
                             <table class="co-table">
                                 <thead>
                                     <tr>
@@ -629,7 +629,7 @@
                                 <span class="co-panel-title">Por Contrata (1.ª ODM)</span>
                                 <span class="co-panel-hint">Clic para filtrar</span>
                             </div>
-                            <div class="co-table-wrap">
+                            <div class="co-table-wrap" tabindex="0" role="region" aria-label="Por Contrata; tabla desplazable">
                                 <table class="co-table">
                                     <thead>
                                         <tr>
@@ -665,7 +665,7 @@
                         <span class="co-panel-title">Detalle por Ticket (clic en cualquier fila para ver línea de tiempo)</span>
                         <span class="co-panel-hint co-tabular" id="coTblCount">—</span>
                     </div>
-                    <div class="co-table-wrap">
+                    <div class="co-table-wrap" tabindex="0" role="region" aria-label="Detalle por Ticket; tabla desplazable">
                         <table class="co-table">
                             <thead>
                                 <tr>
@@ -812,8 +812,11 @@
         btnAyer.textContent = state.prevDate ? `Ayer (${formatShortDay(state.prevDate)})` : 'Ayer';
 
         btnHoy.classList.toggle('active', state.datePreset === 'HOY');
+        btnHoy.setAttribute('aria-pressed', String(state.datePreset === 'HOY'));
         btnAyer.classList.toggle('active', state.datePreset === 'AYER');
+        btnAyer.setAttribute('aria-pressed', String(state.datePreset === 'AYER'));
         btn7d.classList.toggle('active', state.datePreset === '7D');
+        btn7d.setAttribute('aria-pressed', String(state.datePreset === '7D'));
 
         if (state.minDate) {
             elDesde.min = state.minDate;
@@ -864,7 +867,9 @@
         const addPill = (key, label, cnt) => {
             const btn = document.createElement('button');
             btn.type = 'button';
-            btn.className = 'co-pill' + (state.falla === key ? ' active' : '');
+            const isActive = state.falla === key;
+            btn.className = 'co-pill' + (isActive ? ' active' : '');
+            btn.setAttribute('aria-pressed', String(isActive));
             btn.innerHTML = `${escapeHtml(label)} <span class="co-pill-cnt">${cnt.toLocaleString()}</span>`;
             btn.onclick = () => {
                 state.falla = key;
@@ -961,7 +966,7 @@
         } else {
             tblContratas.innerHTML = entries.map(([c, list]) => {
                 const st = computeOrderCreationStats(list);
-                const dot = CONTRACTOR_COLORS[c.toUpperCase()] || 'var(--ink-muted, #64748b)';
+                const dot = CONTRACTOR_COLORS[c.toUpperCase()] || 'var(--ink-muted)';
                 const activeCls = state.contrata === c ? ' co-row-active' : '';
                 return `<tr class="co-clickable${activeCls}" data-contrata="${escapeHtml(c)}" tabindex="0" role="button">
                     <td><span class="co-dot" style="background:${dot}"></span><strong>${escapeHtml(c)}</strong></td>
@@ -991,8 +996,12 @@
         }
 
         // 2. Distribución horizontal clickable
-        container.querySelector('#coMode1ra').classList.toggle('active', state.distMode === '1RA');
-        container.querySelector('#coModeUlt').classList.toggle('active', state.distMode === 'ULT');
+        const btnMode1ra = container.querySelector('#coMode1ra');
+        const btnModeUlt = container.querySelector('#coModeUlt');
+        btnMode1ra.classList.toggle('active', state.distMode === '1RA');
+        btnMode1ra.setAttribute('aria-pressed', String(state.distMode === '1RA'));
+        btnModeUlt.classList.toggle('active', state.distMode === 'ULT');
+        btnModeUlt.setAttribute('aria-pressed', String(state.distMode === 'ULT'));
         container.querySelector('#coDistTitle').textContent = state.distMode === '1RA'
             ? 'Distribución de demora (1.ª ODM)'
             : 'Distribución a Última ODM (solo Multi-ODM ≥ 2)';
@@ -1003,30 +1012,31 @@
         if (state.distMode === '1RA') {
             denom = Math.max(1, rowsNoBucket.length);
             buckets = [
-                { key: 'B2', lbl: '≤ 2 min', color: 'var(--plazo-ok, #6cab5e)', cnt: rowsNoBucket.filter((r) => matchDelayBucket(r, 'B2', '1RA')).length },
-                { key: 'B5', lbl: '2 – 5 min', color: 'var(--pluz-blue, #3c5a9f)', cnt: rowsNoBucket.filter((r) => matchDelayBucket(r, 'B5', '1RA')).length },
-                { key: 'B15', lbl: '5 – 15 min', color: 'var(--pluz-yellow, #fbc140)', cnt: rowsNoBucket.filter((r) => matchDelayBucket(r, 'B15', '1RA')).length },
-                { key: 'B30', lbl: '15 – 30 min', color: 'var(--plazo-warning, #d97706)', cnt: rowsNoBucket.filter((r) => matchDelayBucket(r, 'B30', '1RA')).length },
-                { key: 'B30P', lbl: '> 30 min', color: 'var(--plazo-overdue, #e63946)', cnt: rowsNoBucket.filter((r) => matchDelayBucket(r, 'B30P', '1RA')).length },
-                { key: 'SIN', lbl: 'Sin ODM', color: 'var(--ink-muted, #94a3b8)', cnt: rowsNoBucket.filter((r) => matchDelayBucket(r, 'SIN', '1RA')).length }
+                { key: 'B2', lbl: '≤ 2 min', color: 'var(--plazo-ok)', cnt: rowsNoBucket.filter((r) => matchDelayBucket(r, 'B2', '1RA')).length },
+                { key: 'B5', lbl: '2 – 5 min', color: 'var(--pluz-blue)', cnt: rowsNoBucket.filter((r) => matchDelayBucket(r, 'B5', '1RA')).length },
+                { key: 'B15', lbl: '5 – 15 min', color: 'var(--pluz-yellow)', cnt: rowsNoBucket.filter((r) => matchDelayBucket(r, 'B15', '1RA')).length },
+                { key: 'B30', lbl: '15 – 30 min', color: 'var(--plazo-warning)', cnt: rowsNoBucket.filter((r) => matchDelayBucket(r, 'B30', '1RA')).length },
+                { key: 'B30P', lbl: '> 30 min', color: 'var(--plazo-overdue)', cnt: rowsNoBucket.filter((r) => matchDelayBucket(r, 'B30P', '1RA')).length },
+                { key: 'SIN', lbl: 'Sin ODM', color: 'var(--ink-muted)', cnt: rowsNoBucket.filter((r) => matchDelayBucket(r, 'SIN', '1RA')).length }
             ];
         } else {
             const multiBase = rowsNoBucket.filter((r) => r.cantOdms >= 2 && r.minUlt != null);
             denom = Math.max(1, multiBase.length);
             buckets = [
-                { key: 'U30', lbl: '≤ 30 min', color: 'var(--plazo-ok, #6cab5e)', cnt: multiBase.filter((r) => matchDelayBucket(r, 'U30', 'ULT')).length },
-                { key: 'U60', lbl: '30 – 60 min', color: 'var(--pluz-blue, #3c5a9f)', cnt: multiBase.filter((r) => matchDelayBucket(r, 'U60', 'ULT')).length },
-                { key: 'U180', lbl: '1 – 3 h', color: 'var(--pluz-yellow, #fbc140)', cnt: multiBase.filter((r) => matchDelayBucket(r, 'U180', 'ULT')).length },
-                { key: 'U360', lbl: '3 – 6 h', color: 'var(--plazo-warning, #d97706)', cnt: multiBase.filter((r) => matchDelayBucket(r, 'U360', 'ULT')).length },
-                { key: 'U360P', lbl: '> 6 h', color: 'var(--plazo-overdue, #e63946)', cnt: multiBase.filter((r) => matchDelayBucket(r, 'U360P', 'ULT')).length }
+                { key: 'U30', lbl: '≤ 30 min', color: 'var(--plazo-ok)', cnt: multiBase.filter((r) => matchDelayBucket(r, 'U30', 'ULT')).length },
+                { key: 'U60', lbl: '30 – 60 min', color: 'var(--pluz-blue)', cnt: multiBase.filter((r) => matchDelayBucket(r, 'U60', 'ULT')).length },
+                { key: 'U180', lbl: '1 – 3 h', color: 'var(--pluz-yellow)', cnt: multiBase.filter((r) => matchDelayBucket(r, 'U180', 'ULT')).length },
+                { key: 'U360', lbl: '3 – 6 h', color: 'var(--plazo-warning)', cnt: multiBase.filter((r) => matchDelayBucket(r, 'U360', 'ULT')).length },
+                { key: 'U360P', lbl: '> 6 h', color: 'var(--plazo-overdue)', cnt: multiBase.filter((r) => matchDelayBucket(r, 'U360P', 'ULT')).length }
             ];
         }
 
         const distEl = container.querySelector('#coDistChart');
         distEl.innerHTML = buckets.map((b) => {
             const pct = (b.cnt / denom) * 100;
-            const act = state.bucket === b.key ? ' active' : '';
-            return `<div class="co-dist-row${act}" data-bucket="${b.key}" tabindex="0" role="button" title="Clic para filtrar rango ${escapeHtml(b.lbl)}">
+            const isActive = state.bucket === b.key;
+            const act = isActive ? ' active' : '';
+            return `<div class="co-dist-row${act}" data-bucket="${b.key}" tabindex="0" role="button" aria-pressed="${isActive ? 'true' : 'false'}" title="Clic para filtrar rango ${escapeHtml(b.lbl)}">
                 <span class="co-dist-lbl">${escapeHtml(b.lbl)}</span>
                 <div class="co-dist-track"><div class="co-dist-fill" style="width:${pct.toFixed(1)}%;background:${b.color}"></div></div>
                 <span class="co-dist-val">${b.cnt.toLocaleString()} (${pct.toFixed(1)}%)</span>
@@ -1100,7 +1110,7 @@
                 ? `<span class="co-badge co-b-pend">${escapeHtml(r.estado || 'Pendiente')}</span>`
                 : `<span class="co-badge co-b-ejec">${escapeHtml(r.grupo)}</span>`;
 
-            const dot = CONTRACTOR_COLORS[r.contrata.toUpperCase()] || 'var(--ink-muted, #64748b)';
+            const dot = CONTRACTOR_COLORS[r.contrata.toUpperCase()] || 'var(--ink-muted)';
             const cambioBadge = r.cambioContrata
                 ? ' <span class="co-badge co-b-warn" title="Cambió de contrata al escalar">⇄</span>'
                 : '';

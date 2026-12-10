@@ -61,12 +61,28 @@
             const btnAddContractor = document.getElementById("btnAddNewContractorOption");
             const inputNewContractor = document.getElementById("inputNewContractorName");
 
+            const closePinModal = (restoreFocus = true) => {
+                if (!pinModal) return;
+                pinModal.style.display = "none";
+                if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.closeModal === 'function') {
+                    ModalA11y.closeModal(pinModal, { restoreFocus });
+                }
+            };
+
+            const closeAdminModal = () => {
+                if (!adminModal) return;
+                adminModal.style.display = "none";
+                if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.closeModal === 'function') {
+                    ModalA11y.closeModal(adminModal);
+                }
+            };
+
             if (btnCancel && pinModal) {
-                btnCancel.onclick = () => { pinModal.style.display = "none"; };
+                btnCancel.onclick = () => closePinModal(true);
             }
 
             if (btnCloseAdmin && adminModal) {
-                btnCloseAdmin.onclick = () => { adminModal.style.display = "none"; };
+                btnCloseAdmin.onclick = closeAdminModal;
             }
 
             if (btnAddProfile) {
@@ -119,8 +135,18 @@
 
                     if (resp.ok && data.success && Array.isArray(data.users)) {
                         currentAdminPin = pinVal;
-                        if (pinModal) pinModal.style.display = "none";
-                        if (adminModal) adminModal.style.display = "block";
+                        closePinModal(false);
+                        if (adminModal) {
+                            adminModal.style.display = "block";
+                            if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.openModal === 'function') {
+                                ModalA11y.openModal(adminModal, {
+                                    role: 'dialog',
+                                    trigger: document.getElementById('btnOpenConfig'),
+                                    initialFocus: btnCloseAdmin,
+                                    onClose: closeAdminModal
+                                });
+                            }
+                        }
                         currentAdminUsers = data.users;
                         syncKnownContractors(currentAdminUsers);
                         renderAdminUsersTable(currentAdminUsers);

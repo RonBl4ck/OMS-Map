@@ -581,12 +581,14 @@
         if (!alertEl) return;
         if (!message) {
             alertEl.textContent = '';
-            alertEl.style.display = 'none';
+            alertEl.hidden = true;
+            if (alertEl.style) alertEl.style.display = '';
             alertEl.className = 'bulk-alert-box';
             return;
         }
         alertEl.textContent = message;
-        alertEl.style.display = 'block';
+        alertEl.hidden = false;
+        if (alertEl.style) alertEl.style.display = '';
         alertEl.className = `bulk-alert-box bulk-alert-${type || 'error'}`;
     }
 
@@ -645,11 +647,13 @@
 
         if (previewContainer && previewList) {
             if (resolved.length === 0) {
-                previewContainer.style.display = 'none';
+                previewContainer.hidden = true;
+                if (previewContainer.style) previewContainer.style.display = '';
                 previewList.innerHTML = '';
                 if (previewSummary) previewSummary.textContent = '';
             } else {
-                previewContainer.style.display = 'block';
+                previewContainer.hidden = false;
+                if (previewContainer.style) previewContainer.style.display = '';
                 const operaMatchedCount = resolved.filter((r) => r.matchedOperaLog).length;
                 if (previewSummary) {
                     const parts = [
@@ -740,9 +744,19 @@
         }
 
         if (overlay) {
+            overlay.hidden = false;
             overlay.style.display = 'flex';
-        }
-        if (inputEl && typeof inputEl.focus === 'function') {
+            if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.openModal === 'function') {
+                ModalA11y.openModal(overlay, {
+                    role: 'dialog',
+                    initialFocus: inputEl || document.getElementById('btnCloseContractorExcelBulk'),
+                    focusDelay: 30,
+                    onClose: closeContractorExcelBulkModal
+                });
+            } else if (inputEl && typeof inputEl.focus === 'function') {
+                setTimeout(() => inputEl.focus(), 30);
+            }
+        } else if (inputEl && typeof inputEl.focus === 'function') {
             setTimeout(() => inputEl.focus(), 30);
         }
         return true;
@@ -752,7 +766,14 @@
         if (typeof document === 'undefined') return;
         const overlay = document.getElementById('contractorExcelBulkModalOverlay');
         if (overlay) {
+            overlay.hidden = true;
             overlay.style.display = 'none';
+            if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.closeModal === 'function') {
+                ModalA11y.closeModal(overlay, { setInertOnClose: true });
+            } else if (typeof overlay.setAttribute === 'function') {
+                overlay.setAttribute('aria-hidden', 'true');
+                overlay.setAttribute('inert', '');
+            }
         }
         setAlertMessage('');
     }
@@ -904,8 +925,14 @@
         if (typeof document !== 'undefined') {
             const btnTdOms = document.getElementById('btnOpenBulkContractorTdOms');
             const btnTab = document.getElementById('btnOpenBulkContractorTab');
-            if (btnTdOms) btnTdOms.style.display = editable ? '' : 'none';
-            if (btnTab) btnTab.style.display = editable ? '' : 'none';
+            if (btnTdOms) {
+                btnTdOms.hidden = !editable;
+                if (btnTdOms.style) btnTdOms.style.display = editable ? '' : 'none';
+            }
+            if (btnTab) {
+                btnTab.hidden = !editable;
+                if (btnTab.style) btnTab.style.display = '';
+            }
         }
         return editable;
     }
@@ -944,6 +971,9 @@
         if (typeof document.addEventListener === 'function') {
             document.addEventListener('keydown', (e) => {
                 if (e.key !== 'Escape') return;
+                if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.hasOpenModal === 'function' && ModalA11y.hasOpenModal()) {
+                    return;
+                }
                 if (overlay && overlay.style.display && overlay.style.display !== 'none') {
                     closeContractorExcelBulkModal();
                 }

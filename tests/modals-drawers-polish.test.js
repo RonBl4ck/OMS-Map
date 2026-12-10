@@ -31,7 +31,7 @@ test('index.html: los 5 modales/drawers operativos no contienen estilos inline v
   );
   const sedPinAdmin = extractBlock(
     html,
-    '<!-- MODAL GESTIÓN DE CAPAS DE SEDS (EXCLUSIVO PLUZ) -->',
+    '<!-- MODAL PARA INGRESAR CONTRASEÑA MAESTRA / PIN DE CONFIGURACIÓN -->',
     '<script src="https://unpkg.com/leaflet'
   );
 

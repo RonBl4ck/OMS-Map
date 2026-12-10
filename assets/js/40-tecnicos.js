@@ -264,7 +264,8 @@
                 const key = header.dataset.techSort, label = header.dataset.label;
                 const isActive = key === currentTechSortCol;
                 const arrow = isActive ? (currentTechSortDir === 'asc' ? '▲' : '▼') : '↕';
-                header.innerHTML = `${escapeHtml(label)} <span class="tech-sort-indicator ${isActive ? 'is-active' : ''}">${arrow}</span>`;
+                header.setAttribute('aria-sort', isActive ? (currentTechSortDir === 'asc' ? 'ascending' : 'descending') : 'none');
+                header.innerHTML = `<button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('${escapeHtml(key)}')" title="Ordenar por ${escapeHtml(label)}">${escapeHtml(label)} <span class="tech-sort-indicator ${isActive ? 'is-active' : ''}" aria-hidden="true">${arrow}</span></button>`;
             });
         }
         function sortTecnicosTable(key) {
@@ -309,8 +310,8 @@
             const bars = rows.map((row, index) => {
                 const y = top + index * rowHeight + 4, barWidth = Math.max(1, (row.value / maxValue) * plotWidth);
                 const label = row.label.length > 25 ? `${row.label.slice(0, 24)}…` : row.label;
-                const color = row.value < average ? '#fbc140' : '#6cab5e';
-                return `<text x="${left - 9}" y="${y + 12}" text-anchor="end" font-size="11" font-weight="600" fill="#17213a">${escapeHtml(label)}</text><rect x="${left}" y="${y}" width="${barWidth}" height="15" rx="4" fill="${color}"><title>${escapeHtml(row.label)}: ${row.value} cierres</title></rect><text x="${Math.min(width - right + 3, left + barWidth + 6)}" y="${y + 12}" font-size="11" font-weight="700" fill="#475569">${row.value}</text>`;
+                const color = row.value < average ? 'var(--pluz-yellow)' : 'var(--pluz-green)';
+                return `<text x="${left - 9}" y="${y + 12}" text-anchor="end" font-size="11" font-weight="600" fill="var(--ink-primary)">${escapeHtml(label)}</text><rect x="${left}" y="${y}" width="${barWidth}" height="15" rx="4" fill="${color}"><title>${escapeHtml(row.label)}: ${row.value} cierres</title></rect><text x="${Math.min(width - right + 3, left + barWidth + 6)}" y="${y + 12}" font-size="11" font-weight="700" fill="var(--ink-secondary)">${row.value}</text>`;
             }).join('');
             const realRecords = records.filter(row => !row.__isSynthetic);
             const totalJobs = records.reduce((sum,row) => sum + (Number(row['Cantidad de trabajos']) || 0), 0);
@@ -357,7 +358,7 @@
                 <section class="tech-chart-card">
                     <h3 class="tech-chart-title">${escapeHtml(scope.title)} <span class="tech-average-legend"><i></i>Promedio: ${average.toFixed(1)}</span></h3>
                     <p class="tech-chart-subtitle">${escapeHtml(scope.subtitle)} · ${rows.length} ${scope.label}${rows.length === 1 ? '' : 's'} · barras ámbar bajo el promedio</p>
-                    <div class="tech-chart-scroll"><svg class="tech-chart-svg" viewBox="0 0 ${width} ${height}" height="${height}" role="img" aria-label="${escapeHtml(scope.title)}"><line x1="${avgX}" y1="${top - 8}" x2="${avgX}" y2="${height - 14}" stroke="#fbc140" stroke-width="2" stroke-dasharray="5 4"/>${bars}</svg></div>
+                    <div class="tech-chart-scroll" tabindex="0" role="region" aria-label="${escapeHtml(scope.title)}"><svg class="tech-chart-svg" viewBox="0 0 ${width} ${height}" height="${height}" role="img" aria-label="${escapeHtml(scope.title)}"><line x1="${avgX}" y1="${top - 8}" x2="${avgX}" y2="${height - 14}" stroke="var(--pluz-yellow)" stroke-width="2" stroke-dasharray="5 4"/>${bars}</svg></div>
                 </section>
                 <section class="tech-chart-card">
                     <h3 class="tech-chart-title">Resumen operativo</h3>
@@ -511,7 +512,15 @@
             const overlay = document.getElementById('techDetailModalOverlay');
             if (overlay) {
                 overlay.classList.add('is-open');
+                if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.openModal === 'function') {
+                    ModalA11y.openModal(overlay, {
+                        role: 'dialog',
+                        initialFocus: document.getElementById('btnCloseTechDetail'),
+                        onClose: closeTechDetailModal
+                    });
+                }
                 overlay.setAttribute('aria-hidden', 'false');
+                if (typeof overlay.removeAttribute === 'function') overlay.removeAttribute('inert');
             }
         }
 
@@ -520,6 +529,10 @@
             if (overlay) {
                 overlay.classList.remove('is-open');
                 overlay.setAttribute('aria-hidden', 'true');
+                overlay.setAttribute('inert', '');
+                if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.closeModal === 'function') {
+                    ModalA11y.closeModal(overlay, { setInertOnClose: true });
+                }
             }
         }
 
@@ -682,7 +695,7 @@
                 const activityBadge = isSynthetic
                     ? '<span class="tech-activity-status tech-activity-status--oms">Solo OMS</span>'
                     : `<span class="tech-activity-status tech-activity-status--${activity.key}">${activity.label}</span>`;
-                return `<tr class="tech-row-clickable" onclick="openTechDetailByIndex(${idx})" title="Ver cierres y cronología de ${escapeHtml(row['Tecnico visible'])}"><td data-label="Fecha" class="tech-cell-mono">${escapeHtml(row['día'])}</td><td data-label="Técnico"><strong>${escapeHtml(row['Tecnico visible'])}</strong></td><td data-label="Skill">${escapeHtml(row.Skill)}</td><td data-label="Empresa">${escapeHtml(row.Empresa)}</td><td data-label="Zona / SET">${escapeHtml(row['Zona / SET'])}</td><td data-label="Estado">${escapeHtml(row['Estado de orden'])}</td><td data-label="Primer cierre" class="tech-cell-mono">${hour(first)}</td><td data-label="Último cierre" class="tech-cell-mono">${hour(last)}</td><td data-label="Trabajos" class="tech-cell-num">${escapeHtml(row['Cantidad de trabajos'])}</td><td data-label="Desde último cierre" class="tech-cell-mono">${sinceLastCell}</td><td data-label="Estado de actividad">${activityBadge}</td></tr>`;
+                return `<tr class="tech-row-clickable" onclick="if(!event.target.closest('button')) openTechDetailByIndex(${idx})" title="Ver cierres y cronología de ${escapeHtml(row['Tecnico visible'])}"><td data-label="Fecha" class="tech-cell-mono">${escapeHtml(row['día'])}</td><td data-label="Técnico"><button type="button" class="tech-name-trigger" onclick="event.stopPropagation(); openTechDetailByIndex(${idx})">${escapeHtml(row['Tecnico visible'])}</button></td><td data-label="Skill">${escapeHtml(row.Skill)}</td><td data-label="Empresa">${escapeHtml(row.Empresa)}</td><td data-label="Zona / SET">${escapeHtml(row['Zona / SET'])}</td><td data-label="Estado">${escapeHtml(row['Estado de orden'])}</td><td data-label="Primer cierre" class="tech-cell-mono">${hour(first)}</td><td data-label="Último cierre" class="tech-cell-mono">${hour(last)}</td><td data-label="Trabajos" class="tech-cell-num">${escapeHtml(row['Cantidad de trabajos'])}</td><td data-label="Desde último cierre" class="tech-cell-mono">${sinceLastCell}</td><td data-label="Estado de actividad">${activityBadge}</td></tr>`;
             }).join('') : '<tr><td colspan="11" class="tech-empty-cell">No hay registros para el filtro actual.</td></tr>';
         }
 

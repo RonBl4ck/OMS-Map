@@ -528,188 +528,83 @@
             return false;
         }
 
+        function getDamSedLayer() {
+            const layers = getSedLayersList();
+            if (!Array.isArray(layers) || layers.length === 0) return null;
+            return layers.find(l => l.name === 'DAM')
+                || layers.find(l => l.name === 'DAN')
+                || layers[0];
+        }
+
         function initSedLayerMultiSelect(containerId, titlePrefix, onChangeCallback) {
             if (typeof document === 'undefined') return null;
-            const container = document.getElementById(containerId);
-            if (!container) return null;
-            container.innerHTML = "";
-            container.className = "custom-multiselect";
 
-            let selectedVals = new Set();
+            const isMapControl = containerId === 'mapMultiCapaSed' || containerId === 'chkDamMap';
+            const checkboxId = isMapControl ? 'chkDamMap' : (containerId === 'tdMultiCapaSed' || containerId === 'chkDamModal' ? 'chkDamModal' : containerId);
+            const labelId = isMapControl ? 'lblDamMap' : (checkboxId === 'chkDamModal' ? 'lblDamModal' : '');
+            const textId = isMapControl ? 'lblDamMapText' : (checkboxId === 'chkDamModal' ? 'lblDamModalText' : '');
 
-            const btn = document.createElement("button");
-            btn.className = "multiselect-btn";
-            btn.type = "button";
-            btn.setAttribute("aria-haspopup", "true");
-            btn.setAttribute("aria-expanded", "false");
+            const checkbox = document.getElementById(checkboxId);
+            if (!checkbox) return null;
 
-            const menu = document.createElement("div");
-            menu.className = "multiselect-dropdown-menu";
-            menu.id = `${containerId}Menu`;
-            menu.setAttribute("role", "group");
-            menu.setAttribute("aria-label", `Opciones de ${titlePrefix}`);
-            btn.setAttribute("aria-controls", menu.id);
+            const labelEl = labelId ? document.getElementById(labelId) : null;
+            const textEl = textId ? document.getElementById(textId) : null;
 
-            menu.addEventListener("click", (e) => {
-                e.stopPropagation();
-            });
+            function getActiveLayerName() {
+                const damLayer = getDamSedLayer();
+                return damLayer ? damLayer.name : 'DAM';
+            }
 
-            function updateBtnLabel() {
-                const layers = getSedLayersList();
-                if (selectedVals.size === 0) {
-                    btn.innerText = layers.length > 0 ? `🗂️ ${titlePrefix}: Todas` : `🗂️ ${titlePrefix}: (Crear)`;
-                    btn.style.borderColor = "";
-                    btn.style.background = "";
-                    btn.style.color = "";
-                } else if (selectedVals.size === 1) {
-                    const selName = Array.from(selectedVals)[0];
-                    const found = layers.find(l => l.name === selName);
-                    const countInfo = found ? ` (${found.seds.length})` : '';
-                    btn.innerText = `🗂️ ${titlePrefix}: ${selName}${countInfo}`;
-                    btn.style.borderColor = "#0284c7";
-                    btn.style.background = "#e0f2fe";
-                    btn.style.color = "#0369a1";
-                } else {
-                    btn.innerText = `🗂️ ${titlePrefix}: ${selectedVals.size} activas`;
-                    btn.style.borderColor = "#0284c7";
-                    btn.style.background = "#e0f2fe";
-                    btn.style.color = "#0369a1";
+            function syncMapFiltrosCounter() {
+                if (isMapControl && typeof window !== 'undefined' && typeof window.updateMapFiltrosDropdownLabel === 'function') {
+                    window.updateMapFiltrosDropdownLabel();
                 }
             }
 
-            const manageBtn = document.createElement("button");
-            manageBtn.type = "button";
-            manageBtn.style.cssText = "width:100%; text-align:left; background:#f0f9ff; color:#0369a1; border:1px solid #bae6fd; border-radius:6px; padding:6px 8px; font-size:11.5px; font-weight:700; cursor:pointer; margin-bottom:6px; display:flex; align-items:center; justify-content:space-between;";
-            manageBtn.innerHTML = `<span>⚙️ Gestionar Capas SED...</span><span style="font-size:10px; background:#0284c7; color:#fff; padding:1px 5px; border-radius:4px;">+ Nueva</span>`;
-            manageBtn.addEventListener("click", (e) => {
-                e.stopPropagation();
-                menu.classList.remove("show");
-                btn.setAttribute("aria-expanded", "false");
-                if (typeof window !== 'undefined' && typeof window.openSedLayersModal === 'function') {
-                    window.openSedLayersModal();
+            function updateChipLabel() {
+                const damLayer = getDamSedLayer();
+                const sedsCount = damLayer && Array.isArray(damLayer.seds) ? damLayer.seds.length : 0;
+                if (textEl) {
+                    textEl.textContent = sedsCount > 0 ? `🗂️ DAM (${sedsCount})` : '🗂️ DAM';
                 }
-            });
-            menu.appendChild(manageBtn);
-
-            const clearBtn = document.createElement("button");
-            clearBtn.type = "button";
-            clearBtn.style.cssText = "width:100%; text-align:left; background:#fff1f2; color:#be123c; border:1px solid #fecdd3; border-radius:6px; padding:4px 8px; font-size:11px; font-weight:700; cursor:pointer; margin-bottom:6px; display:none;";
-            clearBtn.innerText = "✕ Quitar filtro de capa (Ver todas)";
-            clearBtn.addEventListener("click", (e) => {
-                e.stopPropagation();
-                selectedVals.clear();
-                renderOptions();
-                if (typeof onChangeCallback === 'function') onChangeCallback([]);
-            });
-            menu.appendChild(clearBtn);
-
-            const divider = document.createElement("div");
-            divider.className = "multiselect-divider";
-            menu.appendChild(divider);
-
-            const optionList = document.createElement("div");
-            menu.appendChild(optionList);
-
-            function renderOptions() {
-                optionList.innerHTML = "";
-                const layers = getSedLayersList();
-                const validNames = new Set(layers.map(l => l.name));
-                selectedVals = new Set([...selectedVals].filter(v => validNames.has(v)));
-                clearBtn.style.display = selectedVals.size > 0 ? "block" : "none";
-
-                if (layers.length === 0) {
-                    const emptyMsg = document.createElement("div");
-                    emptyMsg.style.cssText = "padding:8px 6px; font-size:11px; color:#64748b; text-align:center;";
-                    emptyMsg.innerText = "No hay capas creadas. Haz clic en 'Gestionar Capas SED' para crear una (ej. DAN).";
-                    optionList.appendChild(emptyMsg);
-                    updateBtnLabel();
-                    return;
+                if (labelEl) {
+                    labelEl.title = sedsCount > 0
+                        ? `Filtrar por capa DAM (${sedsCount} SEDs, gestionada desde Google Sheets)`
+                        : 'Filtrar por capa DAM (gestionada desde Google Sheets)';
                 }
-
-                layers.forEach(layer => {
-                    const item = document.createElement("label");
-                    item.className = "multiselect-item";
-                    item.style.display = "flex";
-                    item.style.justifyContent = "space-between";
-                    item.style.alignItems = "center";
-                    item.style.gap = "6px";
-
-                    const leftSpan = document.createElement("span");
-                    leftSpan.style.display = "inline-flex";
-                    leftSpan.style.alignItems = "center";
-                    leftSpan.style.gap = "6px";
-
-                    const cb = document.createElement("input");
-                    cb.type = "checkbox";
-                    cb.value = layer.name;
-                    cb.checked = selectedVals.has(layer.name);
-                    cb.addEventListener("change", () => {
-                        if (cb.checked) selectedVals.add(layer.name);
-                        else selectedVals.delete(layer.name);
-                        clearBtn.style.display = selectedVals.size > 0 ? "block" : "none";
-                        updateBtnLabel();
-                        if (typeof onChangeCallback === 'function') {
-                            onChangeCallback(Array.from(selectedVals));
-                        }
-                    });
-
-                    const nameNode = document.createElement("span");
-                    nameNode.style.fontWeight = "700";
-                    nameNode.innerText = layer.name;
-
-                    leftSpan.appendChild(cb);
-                    leftSpan.appendChild(nameNode);
-
-                    const badge = document.createElement("span");
-                    badge.style.cssText = "font-size:10px; background:#e2e8f0; color:#334155; padding:1px 6px; border-radius:999px; font-weight:700;";
-                    badge.innerText = `${layer.seds.length} SEDs`;
-
-                    item.appendChild(leftSpan);
-                    item.appendChild(badge);
-                    optionList.appendChild(item);
-                });
-
-                updateBtnLabel();
             }
 
-            btn.addEventListener("click", (e) => {
-                e.stopPropagation();
-                document.querySelectorAll(".multiselect-dropdown-menu.show").forEach(m => {
-                    if (m !== menu) m.classList.remove("show");
-                });
-                menu.classList.toggle("show");
-                btn.setAttribute("aria-expanded", String(menu.classList.contains("show")));
-            });
+            checkbox.onchange = () => {
+                syncMapFiltrosCounter();
+                if (typeof onChangeCallback === 'function') {
+                    onChangeCallback(checkbox.checked ? [getActiveLayerName()] : []);
+                }
+            };
 
-            menu.addEventListener("keydown", event => {
-                if (event.key !== "Escape") return;
-                menu.classList.remove("show");
-                btn.setAttribute("aria-expanded", "false");
-                btn.focus();
-            });
-
-            container.appendChild(btn);
-            container.appendChild(menu);
-            renderOptions();
+            updateChipLabel();
+            syncMapFiltrosCounter();
 
             const ctrl = {
-                getSelected: () => Array.from(selectedVals),
-                isAllSelected: () => selectedVals.size === 0,
+                getSelected: () => (checkbox.checked ? [getActiveLayerName()] : []),
+                isAllSelected: () => !checkbox.checked,
                 reset: () => {
-                    selectedVals.clear();
-                    renderOptions();
+                    checkbox.checked = false;
+                    updateChipLabel();
+                    syncMapFiltrosCounter();
                 },
                 setSelected: (newSelectedVals, triggerChange = true) => {
-                    const list = Array.isArray(newSelectedVals) ? newSelectedVals : (newSelectedVals ? [newSelectedVals] : []);
-                    const validNames = new Set(getSedLayersList().map(l => l.name));
-                    selectedVals = new Set(list.map(v => String(v).trim().toUpperCase()).filter(v => validNames.has(v)));
-                    renderOptions();
+                    const list = Array.isArray(newSelectedVals)
+                        ? newSelectedVals.filter(Boolean)
+                        : (newSelectedVals ? [newSelectedVals] : []);
+                    checkbox.checked = list.length > 0;
+                    updateChipLabel();
+                    syncMapFiltrosCounter();
                     if (triggerChange && typeof onChangeCallback === 'function') {
-                        onChangeCallback(Array.from(selectedVals));
+                        onChangeCallback(checkbox.checked ? [getActiveLayerName()] : []);
                     }
                 },
                 refreshOptions: () => {
-                    renderOptions();
+                    updateChipLabel();
                 }
             };
 
@@ -726,6 +621,7 @@
             window.buildSedMatchSet = buildSedMatchSet;
             window.setSedLayersList = setSedLayersList;
             window.getSedLayersList = getSedLayersList;
+            window.getDamSedLayer = getDamSedLayer;
             window.sedMatchesSet = sedMatchesSet;
             window.recordMatchesSedLayers = recordMatchesSedLayers;
             window.initSedLayerMultiSelect = initSedLayerMultiSelect;
@@ -1331,7 +1227,6 @@
             const btn = document.createElement("button");
             btn.className = "multiselect-btn";
             btn.type = "button";
-            btn.setAttribute("aria-haspopup", "true");
             btn.setAttribute("aria-expanded", "false");
 
             const menu = document.createElement("div");
@@ -1339,7 +1234,6 @@
             menu.id = `${containerId}Menu`;
             menu.setAttribute("role", "group");
             menu.setAttribute("aria-label", `Opciones de ${titlePrefix}`);
-            btn.setAttribute("aria-controls", menu.id);
 
             // Evitar que el menú se cierre al hacer clic dentro
             menu.addEventListener("click", (e) => {
@@ -1505,11 +1399,20 @@
             btn.addEventListener("click", (e) => {
                 e.stopPropagation();
                 document.querySelectorAll(".multiselect-dropdown-menu.show").forEach(m => {
-                    if (m !== menu) m.classList.remove("show");
+                    if (m !== menu) {
+                        m.classList.remove("show");
+                        const siblingBtn = m.parentElement?.querySelector?.(".multiselect-btn");
+                        if (siblingBtn) {
+                            siblingBtn.setAttribute("aria-expanded", "false");
+                            if (typeof siblingBtn.removeAttribute === "function") siblingBtn.removeAttribute("aria-controls");
+                        }
+                    }
                 });
                 menu.classList.toggle("show");
                 const isOpen = menu.classList.contains("show");
                 btn.setAttribute("aria-expanded", String(isOpen));
+                if (isOpen) btn.setAttribute("aria-controls", menu.id);
+                else if (typeof btn.removeAttribute === "function") btn.removeAttribute("aria-controls");
                 if (searchInput) {
                     if (isOpen) {
                         setTimeout(() => searchInput.focus(), 0);
@@ -1523,6 +1426,7 @@
                 if (event.key !== "Escape") return;
                 menu.classList.remove("show");
                 btn.setAttribute("aria-expanded", "false");
+                if (typeof btn.removeAttribute === "function") btn.removeAttribute("aria-controls");
                 if (searchInput) clearSearch();
                 btn.focus();
             });
@@ -1578,7 +1482,11 @@
             document.addEventListener("click", () => {
                 document.querySelectorAll(".multiselect-dropdown-menu.show").forEach(m => {
                     m.classList.remove("show");
-                    document.querySelector(`[aria-controls="${m.id}"]`)?.setAttribute("aria-expanded", "false");
+                    const trigger = m.parentElement?.querySelector?.(".multiselect-btn") || document.querySelector(`[aria-controls="${m.id}"]`);
+                    if (trigger) {
+                        trigger.setAttribute("aria-expanded", "false");
+                        if (typeof trigger.removeAttribute === "function") trigger.removeAttribute("aria-controls");
+                    }
                 });
             });
         }

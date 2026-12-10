@@ -111,7 +111,7 @@
             "🛰️ Satélite (Esri)": satelliteLayer
         };
 
-        baseLayersControl = L.control.layers(baseMaps, null, { position: 'topright', collapsed: true }).addTo(map);
+        baseLayersControl = L.control.layers(baseMaps, null, { position: 'bottomright', collapsed: true }).addTo(map);
     }
 
     /**
@@ -198,9 +198,12 @@
         syncAddressResultPosition();
         const escapeHtml = getEscapeHtml();
         const safeMsg = escapeHtml(String(message ?? ''));
-        const color = tone === 'error' ? '#f87171' : (tone === 'warning' ? '#fbbf24' : '#7dd3fc');
+        const toneClass = tone === 'error'
+            ? 'address-result-notice--error'
+            : (tone === 'warning' ? 'address-result-notice--warning' : 'address-result-notice--info');
+        delete resBox.dataset.emptyFilterNotice;
         resBox.style.display = 'block';
-        resBox.innerHTML = `<span style="color:${color}; font-weight:700;">${safeMsg}</span>`;
+        resBox.innerHTML = `<span class="address-result-notice ${toneClass}">${safeMsg}</span>`;
     }
 
     function getMapToolbarBottom() {
@@ -233,9 +236,11 @@
         if (window.innerWidth > 768) return;
         const wrapper = document.getElementById('mapFilterContentWrapper');
         const icon = document.getElementById('mobileFilterIcon');
+        const btn = document.getElementById('btnToggleMobileFilterBar');
         if (!wrapper || wrapper.classList.contains('collapsed-mobile')) return;
         wrapper.classList.add('collapsed-mobile');
         if (icon) icon.textContent = '▲';
+        if (btn) btn.setAttribute('aria-expanded', 'false');
     }
 
     function initLocateControl() {
@@ -290,16 +295,16 @@
             if (map && typeof L !== 'undefined') {
                 userLocationAccuracy = L.circle([lat, lon], {
                     radius: accuracy,
-                    color: '#2563eb',
+                    color: '#3c5a9f',
                     weight: 1,
-                    fillColor: '#60a5fa',
+                    fillColor: '#6480be',
                     fillOpacity: 0.16
                 }).addTo(map);
                 userLocationMarker = L.circleMarker([lat, lon], {
                     radius: 8,
                     color: '#ffffff',
                     weight: 3,
-                    fillColor: '#2563eb',
+                    fillColor: '#3c5a9f',
                     fillOpacity: 1
                 }).addTo(map);
                 userLocationMarker.bindPopup(`<b>📍 Mi ubicación</b><br>Precisión aproximada: ${Math.round(accuracy)} m`).openPopup();
@@ -574,14 +579,15 @@
         addressSearchTicketKeys = new Set();
         clearAddressSearchVisuals();
         if (typeof filterMapMarkers === 'function') filterMapMarkers();
+        delete resBox.dataset.emptyFilterNotice;
         resBox.style.display = 'block';
         resBox.innerHTML = `
             <div class="address-result-heading">
-                <div><div style="font-weight:700; color:#7dd3fc;">🔎 Se encontraron varias ubicaciones</div></div>
+                <div><div class="address-result-title">🔎 Se encontraron varias ubicaciones</div></div>
                 <button type="button" class="address-result-toggle" data-address-result-toggle aria-expanded="true" aria-label="Contraer resultados" title="Contraer resultados">▴</button>
             </div>
             <div class="address-result-body">
-                <div style="font-size:10px; color:#cbd5e1; margin-top:3px;">Elige la ubicación correcta para continuar:</div>
+                <div class="address-result-subtitle">Elige la ubicación correcta para continuar:</div>
                 <div class="address-result-list">
                 ${candidates.map((candidate, index) => `
                     <button type="button" class="address-ticket-result" data-address-candidate="${index}">
@@ -621,15 +627,16 @@
         const visibleResults = results.slice(0, 20);
         syncAddressResultPosition();
 
+        delete resBox.dataset.emptyFilterNotice;
         resBox.style.display = 'block';
         resBox.innerHTML = `
             <div class="address-result-heading">
-                <div style="font-weight:700; color:#7dd3fc;">📍 ${escapeHtml(locationLabel)}</div>
+                <div class="address-result-title">📍 ${escapeHtml(locationLabel)}</div>
                 <button type="button" class="address-result-toggle" data-address-result-toggle aria-expanded="true" aria-label="Contraer resultados" title="Contraer resultados">▴</button>
             </div>
             <div class="address-result-body">
-                ${district ? `<div style="font-size:10px; color:#fbbf24; margin-top:3px;">Distrito seleccionado: ${escapeHtml(district)}</div>` : ''}
-                <div style="font-size:10px; color:#cbd5e1; margin-top:3px;">Se encontraron coincidencias de dirección y tickets cercanos.</div>
+                ${district ? `<div class="address-result-district">Distrito seleccionado: ${escapeHtml(district)}</div>` : ''}
+                <div class="address-result-subtitle">Se encontraron coincidencias de dirección y tickets cercanos.</div>
                 <div class="address-result-summary">
                 <span class="address-result-chip">🎫 ${exactMatches.length} misma dirección</span>
                 <span class="address-result-chip">🚨 ${nearbyOnly.length} cercanos</span>
@@ -643,12 +650,12 @@
                         ${item.distance === null ? '<small>dirección</small>' : `<small>${Math.round(item.distance)} m</small>`}
                     </button>
                 `).join('')}
-            </div>` : '<div style="color:#cbd5e1; margin-top:8px;">No se encontraron tickets en la dirección o radio indicado.</div>'}
-            ${results.length > visibleResults.length ? `<div style="color:#94a3b8; margin-top:5px;">Mostrando ${visibleResults.length} de ${results.length} resultados.</div>` : ''}
-            ${noCoordinateCount ? '<div style="color:#fbbf24; margin-top:6px;">Los tickets sin coordenadas se muestran aquí, pero no pueden dibujarse en el mapa.</div>' : ''}
-                <div style="margin-top:8px; display:flex; gap:8px; justify-content:center; align-items:center;">
-                <a href="https://www.google.com/maps/search/?api=1&query=${lat},${lon}" target="_blank" style="color:#4ade80; font-weight:700; text-decoration:underline;">🗺️ Google Maps</a>
-                <a href="https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}" target="_blank" title="Trazar Ruta en Google Maps" style="color:#38bdf8; font-weight:700; font-size:14px; text-decoration:none;">🚗</a>
+            </div>` : '<div class="address-result-empty">No se encontraron tickets en la dirección o radio indicado.</div>'}
+            ${results.length > visibleResults.length ? `<div class="address-result-meta">Mostrando ${visibleResults.length} de ${results.length} resultados.</div>` : ''}
+            ${noCoordinateCount ? '<div class="address-result-notice address-result-notice--warning address-result-footnote">Los tickets sin coordenadas se muestran aquí, pero no pueden dibujarse en el mapa.</div>' : ''}
+                <div class="address-result-links">
+                <a href="https://www.google.com/maps/search/?api=1&query=${lat},${lon}" target="_blank" rel="noopener noreferrer" class="address-result-link address-result-link--maps">🗺️ Google Maps</a>
+                <a href="https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}" target="_blank" rel="noopener noreferrer" title="Trazar Ruta en Google Maps" class="address-result-link address-result-link--route">🚗 Ruta</a>
                 </div>
             </div>
         `;
@@ -671,7 +678,7 @@
         if (hasPoint && map && typeof L !== 'undefined') {
             const searchIcon = L.divIcon({
                 className: 'custom-address-pin',
-                html: '<div style="font-size:28px; text-shadow:0 2px 6px rgba(0,0,0,0.5);">📍</div>',
+                html: '<div class="address-search-pin-icon">📍</div>',
                 iconSize: [32, 32],
                 iconAnchor: [16, 32]
             });
@@ -780,7 +787,8 @@
             addressSearchTicketKeys = null;
             addressPendingCandidates = [];
             const escapeHtml = getEscapeHtml();
-            resBox.innerHTML = `<span style="color:#f87171; font-weight:700;">⚠️ ${escapeHtml(err.message)}</span>`;
+            delete resBox.dataset.emptyFilterNotice;
+            resBox.innerHTML = `<span class="address-result-notice address-result-notice--error">⚠️ ${escapeHtml(err.message)}</span>`;
         }
     }
 
@@ -797,13 +805,23 @@
     function initMapLegend() {
         if (typeof document === 'undefined') return;
         const button = document.getElementById('btnToggleMapLegend');
-        if (!button) return;
-        const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('oms-map-legend-expanded') : null;
-        const defaultExpanded = typeof window !== 'undefined' ? window.matchMedia('(min-width: 769px)').matches : true;
-        setMapLegendExpanded(saved === null ? defaultExpanded : saved === 'true', false);
-        button.addEventListener('click', () => {
-            setMapLegendExpanded(button.getAttribute('aria-expanded') !== 'true');
-        });
+        if (button) {
+            const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('oms-map-legend-expanded') : null;
+            const defaultExpanded = typeof window !== 'undefined' ? window.matchMedia('(min-width: 769px)').matches : true;
+            setMapLegendExpanded(saved === null ? defaultExpanded : saved === 'true', false);
+            button.addEventListener('click', () => {
+                setMapLegendExpanded(button.getAttribute('aria-expanded') !== 'true');
+            });
+        }
+        const wrapper = document.getElementById('mapFilterContentWrapper');
+        const toggleFilterBtn = document.getElementById('btnToggleMobileFilterBar');
+        if (wrapper && toggleFilterBtn && typeof MutationObserver === 'function') {
+            const syncToggleAria = () => {
+                toggleFilterBtn.setAttribute('aria-expanded', String(!wrapper.classList.contains('collapsed-mobile')));
+            };
+            syncToggleAria();
+            new MutationObserver(syncToggleAria).observe(wrapper, { attributes: true, attributeFilter: ['class'] });
+        }
     }
 
     function updateAddressSearchUi() {

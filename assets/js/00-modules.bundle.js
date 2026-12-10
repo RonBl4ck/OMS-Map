@@ -1934,6 +1934,30 @@
         return [...new Set(available)].sort((a, b) => a.localeCompare(b, 'es', { numeric: true }));
     }
 
+    function syncMultiselectAria(btn, menu, isOpen) {
+        if (!btn) return;
+        const expanded = Boolean(isOpen);
+        btn.setAttribute("aria-expanded", String(expanded));
+        if (expanded && menu && menu.id) {
+            btn.setAttribute("aria-controls", menu.id);
+        } else if (typeof btn.removeAttribute === "function") {
+            btn.removeAttribute("aria-controls");
+        }
+    }
+
+    function closeSiblingMultiselectMenus(exceptMenu) {
+        if (typeof document === "undefined" || typeof document.querySelectorAll !== "function") return;
+        document.querySelectorAll(".multiselect-dropdown-menu.show").forEach(m => {
+            if (m === exceptMenu) return;
+            m.classList.remove("show");
+            const container = m.parentElement || (typeof m.closest === "function" ? m.closest(".custom-multiselect") : null);
+            const trigger = container && typeof container.querySelector === "function"
+                ? container.querySelector(".multiselect-btn")
+                : document.querySelector(`[aria-controls="${m.id}"]`);
+            syncMultiselectAria(trigger, m, false);
+        });
+    }
+
     // === COMPONENTE MULTI-SELECT CHECKBOX ===
     function initMultiSelect(containerId, titlePrefix, valuesList, onChangeCallback, labelFormatter = value => value, config = {}) {
         if (typeof document === 'undefined') return null;
@@ -1974,7 +1998,6 @@
         const btn = document.createElement("button");
         btn.className = "multiselect-btn";
         btn.type = "button";
-        btn.setAttribute("aria-haspopup", "true");
         btn.setAttribute("aria-expanded", "false");
 
         const menu = document.createElement("div");
@@ -1982,7 +2005,6 @@
         menu.id = `${containerId}Menu`;
         menu.setAttribute("role", "group");
         menu.setAttribute("aria-label", `Opciones de ${titlePrefix}`);
-        btn.setAttribute("aria-controls", menu.id);
 
         menu.addEventListener("click", (e) => {
             e.stopPropagation();
@@ -2200,12 +2222,10 @@
 
         btn.addEventListener("click", (e) => {
             e.stopPropagation();
-            document.querySelectorAll(".multiselect-dropdown-menu.show").forEach(m => {
-                if (m !== menu) m.classList.remove("show");
-            });
+            closeSiblingMultiselectMenus(menu);
             menu.classList.toggle("show");
             const isOpen = menu.classList.contains("show");
-            btn.setAttribute("aria-expanded", String(isOpen));
+            syncMultiselectAria(btn, menu, isOpen);
             if (searchInput) {
                 if (isOpen) {
                     setTimeout(() => searchInput.focus(), 0);
@@ -2218,7 +2238,7 @@
         menu.addEventListener("keydown", event => {
             if (event.key !== "Escape") return;
             menu.classList.remove("show");
-            btn.setAttribute("aria-expanded", "false");
+            syncMultiselectAria(btn, menu, false);
             if (searchInput) clearSearch();
             btn.focus();
         });
@@ -2316,6 +2336,8 @@
         getFaultIconHtml,
         matchesMultiSelection,
         getFacetedFilterValues,
+        syncMultiselectAria,
+        closeSiblingMultiselectMenus,
         initMultiSelect,
         showAppNotification
     };
@@ -2323,6 +2345,321 @@
 
 
 ;/* --- End: assets/js/utils/domUtils.js --- */
+
+/* --- Begin: assets/js/utils/modalA11y.js --- */
+/**
+ * OMS Modal & Drawer Accessibility Helper (ModalA11y)
+ * Centralizes focus trapping (Tab / Shift+Tab), background `inert` management
+ * (stack-aware for nested modals), trigger focus restoration, Escape handling,
+ * dialog ARIA attributes, and `aria-hidden` + `inert` synchronization.
+ * UMD / Vanilla friendly.
+ */
+(function (root, factory) {
+    const api = factory(root);
+    if (typeof module === 'object' && module.exports) {
+        module.exports = api;
+        module.exports.default = api;
+    }
+    if (root) {
+        root.ModalA11y = api;
+        if (typeof window !== 'undefined' && window !== root) {
+            window.ModalA11y = api;
+        }
+    }
+}(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this), function () {
+    const FOCUSABLE_SELECTOR = [
+        'a[href]',
+        'area[href]',
+        'button:not([disabled])',
+        'input:not([disabled]):not([type="hidden"])',
+        'select:not([disabled])',
+        'textarea:not([disabled])',
+        'iframe',
+        'summary',
+        '[tabindex]:not([tabindex="-1"])',
+        '[contenteditable="true"]'
+    ].join(', ');
+
+    const INERT_MARKER_ATTR = 'data-modal-inert';
+    const activeStack = [];
+    let listenersBound = false;
+
+    function isElementVisible(el) {
+        if (!el || typeof el.getAttribute !== 'function') return false;
+        if (el.hasAttribute('hidden') || el.hasAttribute('inert')) return false;
+        if (typeof el.closest === 'function' && el.closest('[hidden], [inert], [aria-hidden="true"]')) {
+            return false;
+        }
+        if (typeof getComputedStyle === 'function') {
+            const cs = getComputedStyle(el);
+            if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+            if (el.offsetParent === null && cs.position !== 'fixed') {
+                const rects = typeof el.getClientRects === 'function' ? el.getClientRects() : null;
+                if (!rects || rects.length === 0) return false;
+            }
+        }
+        return true;
+    }
+
+    function getFocusableElements(container) {
+        if (!container || typeof container.querySelectorAll !== 'function') return [];
+        const nodes = Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR));
+        return nodes.filter(isElementVisible);
+    }
+
+    function clearManagedInert() {
+        if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
+        document.querySelectorAll(`[${INERT_MARKER_ATTR}="true"]`).forEach((el) => {
+            if (typeof el.removeAttribute === 'function') {
+                el.removeAttribute('inert');
+                el.removeAttribute(INERT_MARKER_ATTR);
+            }
+        });
+    }
+
+    function markSiblingsInertOutside(container, targetEl) {
+        if (!container || !container.children) return;
+        const children = Array.from(container.children);
+        children.forEach((child) => {
+            const tag = String(child.tagName || '').toUpperCase();
+            if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'LINK') return;
+            if (child === targetEl) return;
+            if (typeof child.contains === 'function' && child.contains(targetEl)) {
+                markSiblingsInertOutside(child, targetEl);
+                return;
+            }
+            if (typeof child.hasAttribute === 'function' && !child.hasAttribute('inert')) {
+                child.setAttribute('inert', '');
+                child.setAttribute(INERT_MARKER_ATTR, 'true');
+            }
+        });
+    }
+
+    function syncBackgroundInert() {
+        if (typeof document === 'undefined' || !document.body) return;
+        clearManagedInert();
+        if (activeStack.length === 0) return;
+
+        const topEntry = activeStack[activeStack.length - 1];
+        const topEl = topEntry && topEntry.element;
+        if (!topEl) return;
+
+        if (typeof topEl.removeAttribute === 'function') {
+            topEl.removeAttribute('inert');
+            topEl.removeAttribute(INERT_MARKER_ATTR);
+        }
+        markSiblingsInertOutside(document.body, topEl);
+    }
+
+    function resolveFocusTarget(container, initialFocus) {
+        let candidate = null;
+        if (typeof initialFocus === 'function') {
+            candidate = initialFocus(container);
+        } else if (typeof initialFocus === 'string' && container && typeof container.querySelector === 'function') {
+            candidate = container.querySelector(initialFocus);
+        } else if (initialFocus && typeof initialFocus.focus === 'function') {
+            candidate = initialFocus;
+        }
+        if (candidate && typeof candidate.focus === 'function' && isElementVisible(candidate)) {
+            return candidate;
+        }
+        const focusables = getFocusableElements(container);
+        if (focusables.length > 0) return focusables[0];
+        if (container && typeof container.focus === 'function') {
+            if (!container.hasAttribute('tabindex')) {
+                container.setAttribute('tabindex', '-1');
+            }
+            return container;
+        }
+        return null;
+    }
+
+    function focusElementSafe(el) {
+        if (!el || typeof el.focus !== 'function') return;
+        try {
+            el.focus({ preventScroll: true });
+        } catch (_) {
+            try {
+                el.focus();
+            } catch (__) {}
+        }
+    }
+
+    function ensureGlobalListeners() {
+        if (listenersBound || typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
+        listenersBound = true;
+
+        document.addEventListener('keydown', (e) => {
+            if (activeStack.length === 0) return;
+            const topEntry = activeStack[activeStack.length - 1];
+            const modalEl = topEntry && topEntry.element;
+            if (!modalEl) return;
+
+            if (e.key === 'Escape') {
+                if (topEntry.closeOnEscape === false) return;
+                if (typeof topEntry.canClose === 'function' && !topEntry.canClose(e)) return;
+                e.preventDefault();
+                if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+                else if (typeof e.stopPropagation === 'function') e.stopPropagation();
+
+                if (typeof topEntry.onClose === 'function') {
+                    topEntry.onClose();
+                } else {
+                    closeModal(modalEl);
+                }
+                return;
+            }
+
+            if (e.key === 'Tab') {
+                const focusables = getFocusableElements(modalEl);
+                if (focusables.length === 0) {
+                    e.preventDefault();
+                    if (!modalEl.hasAttribute('tabindex')) modalEl.setAttribute('tabindex', '-1');
+                    focusElementSafe(modalEl);
+                    return;
+                }
+                const first = focusables[0];
+                const last = focusables[focusables.length - 1];
+                const active = document.activeElement;
+                const insideModal = active && typeof modalEl.contains === 'function' && modalEl.contains(active);
+
+                if (e.shiftKey) {
+                    if (!insideModal || active === first) {
+                        e.preventDefault();
+                        focusElementSafe(last);
+                    }
+                } else if (!insideModal || active === last) {
+                    e.preventDefault();
+                    focusElementSafe(first);
+                }
+            }
+        }, true);
+    }
+
+    function openModal(modalEl, options = {}) {
+        if (!modalEl) return null;
+        ensureGlobalListeners();
+
+        const existingIdx = activeStack.findIndex((entry) => entry.element === modalEl);
+        let trigger = null;
+
+        if (existingIdx !== -1) {
+            trigger = activeStack[existingIdx].trigger;
+            activeStack.splice(existingIdx, 1);
+        } else {
+            const candidateTrigger = options.trigger || (typeof document !== 'undefined' ? document.activeElement : null);
+            if (
+                candidateTrigger &&
+                candidateTrigger !== modalEl &&
+                (typeof modalEl.contains !== 'function' || !modalEl.contains(candidateTrigger))
+            ) {
+                trigger = candidateTrigger;
+            }
+        }
+
+        if (typeof modalEl.setAttribute === 'function') {
+            const role = options.role || (typeof modalEl.getAttribute === 'function' && modalEl.getAttribute('role')) || 'dialog';
+            modalEl.setAttribute('role', role);
+            modalEl.setAttribute('aria-modal', 'true');
+            if (modalEl.hasAttribute && modalEl.hasAttribute('aria-hidden')) {
+                modalEl.setAttribute('aria-hidden', 'false');
+            }
+            if (typeof modalEl.removeAttribute === 'function') {
+                modalEl.removeAttribute('inert');
+                modalEl.removeAttribute(INERT_MARKER_ATTR);
+            }
+        }
+
+        const entry = {
+            element: modalEl,
+            trigger,
+            onClose: typeof options.onClose === 'function' ? options.onClose : null,
+            canClose: typeof options.canClose === 'function' ? options.canClose : null,
+            closeOnEscape: options.closeOnEscape !== false
+        };
+        activeStack.push(entry);
+        syncBackgroundInert();
+
+        const applyInitialFocus = () => {
+            if (!activeStack.some((item) => item.element === modalEl)) return;
+            const target = resolveFocusTarget(modalEl, options.initialFocus);
+            focusElementSafe(target);
+        };
+
+        const delay = typeof options.focusDelay === 'number' && options.focusDelay > 0 ? options.focusDelay : 0;
+        if (delay > 0 && typeof setTimeout === 'function') {
+            setTimeout(applyInitialFocus, delay);
+        } else {
+            applyInitialFocus();
+        }
+
+        return entry;
+    }
+
+    function closeModal(modalEl, options = {}) {
+        if (!modalEl) return false;
+        const idx = activeStack.findIndex((entry) => entry.element === modalEl);
+        const entry = idx !== -1 ? activeStack.splice(idx, 1)[0] : null;
+
+        if (options.setInertOnClose && typeof modalEl.setAttribute === 'function') {
+            modalEl.setAttribute('aria-hidden', 'true');
+            modalEl.setAttribute('inert', '');
+        }
+
+        syncBackgroundInert();
+
+        if (options.restoreFocus !== false && entry && entry.trigger) {
+            const trigger = entry.trigger;
+            const canFocusTrigger =
+                typeof trigger.focus === 'function' &&
+                trigger.isConnected !== false &&
+                !trigger.disabled &&
+                (typeof document === 'undefined' || trigger === document.body || isElementVisible(trigger));
+
+            if (canFocusTrigger) {
+                focusElementSafe(trigger);
+            }
+        }
+
+        return Boolean(entry);
+    }
+
+    function setHiddenInert(el, isHidden) {
+        if (!el || typeof el.setAttribute !== 'function') return;
+        el.setAttribute('aria-hidden', isHidden ? 'true' : 'false');
+        if (isHidden) {
+            el.setAttribute('inert', '');
+        } else if (typeof el.removeAttribute === 'function') {
+            el.removeAttribute('inert');
+        }
+    }
+
+    function hasOpenModal() {
+        return activeStack.length > 0;
+    }
+
+    function getOpenModal() {
+        return activeStack.length > 0 ? activeStack[activeStack.length - 1].element : null;
+    }
+
+    function _resetForTests() {
+        activeStack.length = 0;
+        clearManagedInert();
+    }
+
+    return {
+        openModal,
+        closeModal,
+        setHiddenInert,
+        hasOpenModal,
+        getOpenModal,
+        getFocusableElements,
+        _resetForTests
+    };
+}));
+
+
+;/* --- End: assets/js/utils/modalA11y.js --- */
 
 /* --- Begin: assets/js/templates/mapPopups.js --- */
 /**
@@ -2966,7 +3303,7 @@
             <div class="oms-popup">
                 <div class="oms-popup__top">
                     <div class="oms-popup__header">
-                        <h4 class="oms-popup__title">${loc.emoji || '⚡'} Ticket: <span class="oms-popup__mono">${escapeHtml(loc.ticket)}</span></h4>
+                        <h2 class="oms-popup__title">${loc.emoji || '⚡'} Ticket: <span class="oms-popup__mono">${escapeHtml(loc.ticket)}</span></h2>
                         <span class="status-badge ${stateClass}">${escapeHtml(loc.estado)}</span>
                     </div>
                     <div class="popup-sla-banner ${sla.statusClass}">
@@ -3091,9 +3428,9 @@
         return `
             <div class="oms-popup oms-popup--sed"${accentAttr}>
                 <div class="oms-popup__header oms-popup__header--sed">
-                    <h4 class="oms-popup__title oms-popup__title--sed">
+                    <h2 class="oms-popup__title oms-popup__title--sed">
                         📐 <span class="oms-popup__mono">Zona aproximada SED: ${escapeHtml(sedData.sed)}</span>
-                    </h4>
+                    </h2>
                 </div>
                 <div class="oms-popup__meta">
                     <div class="oms-popup__row"><b class="oms-popup__label">Tickets activos:</b> <span class="oms-popup__mono">${count}</span></div>
@@ -3241,7 +3578,7 @@
             "🛰️ Satélite (Esri)": satelliteLayer
         };
 
-        baseLayersControl = L.control.layers(baseMaps, null, { position: 'topright', collapsed: true }).addTo(map);
+        baseLayersControl = L.control.layers(baseMaps, null, { position: 'bottomright', collapsed: true }).addTo(map);
     }
 
     /**
@@ -3328,9 +3665,12 @@
         syncAddressResultPosition();
         const escapeHtml = getEscapeHtml();
         const safeMsg = escapeHtml(String(message ?? ''));
-        const color = tone === 'error' ? '#f87171' : (tone === 'warning' ? '#fbbf24' : '#7dd3fc');
+        const toneClass = tone === 'error'
+            ? 'address-result-notice--error'
+            : (tone === 'warning' ? 'address-result-notice--warning' : 'address-result-notice--info');
+        delete resBox.dataset.emptyFilterNotice;
         resBox.style.display = 'block';
-        resBox.innerHTML = `<span style="color:${color}; font-weight:700;">${safeMsg}</span>`;
+        resBox.innerHTML = `<span class="address-result-notice ${toneClass}">${safeMsg}</span>`;
     }
 
     function getMapToolbarBottom() {
@@ -3363,9 +3703,11 @@
         if (window.innerWidth > 768) return;
         const wrapper = document.getElementById('mapFilterContentWrapper');
         const icon = document.getElementById('mobileFilterIcon');
+        const btn = document.getElementById('btnToggleMobileFilterBar');
         if (!wrapper || wrapper.classList.contains('collapsed-mobile')) return;
         wrapper.classList.add('collapsed-mobile');
         if (icon) icon.textContent = '▲';
+        if (btn) btn.setAttribute('aria-expanded', 'false');
     }
 
     function initLocateControl() {
@@ -3420,16 +3762,16 @@
             if (map && typeof L !== 'undefined') {
                 userLocationAccuracy = L.circle([lat, lon], {
                     radius: accuracy,
-                    color: '#2563eb',
+                    color: '#3c5a9f',
                     weight: 1,
-                    fillColor: '#60a5fa',
+                    fillColor: '#6480be',
                     fillOpacity: 0.16
                 }).addTo(map);
                 userLocationMarker = L.circleMarker([lat, lon], {
                     radius: 8,
                     color: '#ffffff',
                     weight: 3,
-                    fillColor: '#2563eb',
+                    fillColor: '#3c5a9f',
                     fillOpacity: 1
                 }).addTo(map);
                 userLocationMarker.bindPopup(`<b>📍 Mi ubicación</b><br>Precisión aproximada: ${Math.round(accuracy)} m`).openPopup();
@@ -3704,14 +4046,15 @@
         addressSearchTicketKeys = new Set();
         clearAddressSearchVisuals();
         if (typeof filterMapMarkers === 'function') filterMapMarkers();
+        delete resBox.dataset.emptyFilterNotice;
         resBox.style.display = 'block';
         resBox.innerHTML = `
             <div class="address-result-heading">
-                <div><div style="font-weight:700; color:#7dd3fc;">🔎 Se encontraron varias ubicaciones</div></div>
+                <div><div class="address-result-title">🔎 Se encontraron varias ubicaciones</div></div>
                 <button type="button" class="address-result-toggle" data-address-result-toggle aria-expanded="true" aria-label="Contraer resultados" title="Contraer resultados">▴</button>
             </div>
             <div class="address-result-body">
-                <div style="font-size:10px; color:#cbd5e1; margin-top:3px;">Elige la ubicación correcta para continuar:</div>
+                <div class="address-result-subtitle">Elige la ubicación correcta para continuar:</div>
                 <div class="address-result-list">
                 ${candidates.map((candidate, index) => `
                     <button type="button" class="address-ticket-result" data-address-candidate="${index}">
@@ -3751,15 +4094,16 @@
         const visibleResults = results.slice(0, 20);
         syncAddressResultPosition();
 
+        delete resBox.dataset.emptyFilterNotice;
         resBox.style.display = 'block';
         resBox.innerHTML = `
             <div class="address-result-heading">
-                <div style="font-weight:700; color:#7dd3fc;">📍 ${escapeHtml(locationLabel)}</div>
+                <div class="address-result-title">📍 ${escapeHtml(locationLabel)}</div>
                 <button type="button" class="address-result-toggle" data-address-result-toggle aria-expanded="true" aria-label="Contraer resultados" title="Contraer resultados">▴</button>
             </div>
             <div class="address-result-body">
-                ${district ? `<div style="font-size:10px; color:#fbbf24; margin-top:3px;">Distrito seleccionado: ${escapeHtml(district)}</div>` : ''}
-                <div style="font-size:10px; color:#cbd5e1; margin-top:3px;">Se encontraron coincidencias de dirección y tickets cercanos.</div>
+                ${district ? `<div class="address-result-district">Distrito seleccionado: ${escapeHtml(district)}</div>` : ''}
+                <div class="address-result-subtitle">Se encontraron coincidencias de dirección y tickets cercanos.</div>
                 <div class="address-result-summary">
                 <span class="address-result-chip">🎫 ${exactMatches.length} misma dirección</span>
                 <span class="address-result-chip">🚨 ${nearbyOnly.length} cercanos</span>
@@ -3773,12 +4117,12 @@
                         ${item.distance === null ? '<small>dirección</small>' : `<small>${Math.round(item.distance)} m</small>`}
                     </button>
                 `).join('')}
-            </div>` : '<div style="color:#cbd5e1; margin-top:8px;">No se encontraron tickets en la dirección o radio indicado.</div>'}
-            ${results.length > visibleResults.length ? `<div style="color:#94a3b8; margin-top:5px;">Mostrando ${visibleResults.length} de ${results.length} resultados.</div>` : ''}
-            ${noCoordinateCount ? '<div style="color:#fbbf24; margin-top:6px;">Los tickets sin coordenadas se muestran aquí, pero no pueden dibujarse en el mapa.</div>' : ''}
-                <div style="margin-top:8px; display:flex; gap:8px; justify-content:center; align-items:center;">
-                <a href="https://www.google.com/maps/search/?api=1&query=${lat},${lon}" target="_blank" style="color:#4ade80; font-weight:700; text-decoration:underline;">🗺️ Google Maps</a>
-                <a href="https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}" target="_blank" title="Trazar Ruta en Google Maps" style="color:#38bdf8; font-weight:700; font-size:14px; text-decoration:none;">🚗</a>
+            </div>` : '<div class="address-result-empty">No se encontraron tickets en la dirección o radio indicado.</div>'}
+            ${results.length > visibleResults.length ? `<div class="address-result-meta">Mostrando ${visibleResults.length} de ${results.length} resultados.</div>` : ''}
+            ${noCoordinateCount ? '<div class="address-result-notice address-result-notice--warning address-result-footnote">Los tickets sin coordenadas se muestran aquí, pero no pueden dibujarse en el mapa.</div>' : ''}
+                <div class="address-result-links">
+                <a href="https://www.google.com/maps/search/?api=1&query=${lat},${lon}" target="_blank" rel="noopener noreferrer" class="address-result-link address-result-link--maps">🗺️ Google Maps</a>
+                <a href="https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}" target="_blank" rel="noopener noreferrer" title="Trazar Ruta en Google Maps" class="address-result-link address-result-link--route">🚗 Ruta</a>
                 </div>
             </div>
         `;
@@ -3801,7 +4145,7 @@
         if (hasPoint && map && typeof L !== 'undefined') {
             const searchIcon = L.divIcon({
                 className: 'custom-address-pin',
-                html: '<div style="font-size:28px; text-shadow:0 2px 6px rgba(0,0,0,0.5);">📍</div>',
+                html: '<div class="address-search-pin-icon">📍</div>',
                 iconSize: [32, 32],
                 iconAnchor: [16, 32]
             });
@@ -3910,7 +4254,8 @@
             addressSearchTicketKeys = null;
             addressPendingCandidates = [];
             const escapeHtml = getEscapeHtml();
-            resBox.innerHTML = `<span style="color:#f87171; font-weight:700;">⚠️ ${escapeHtml(err.message)}</span>`;
+            delete resBox.dataset.emptyFilterNotice;
+            resBox.innerHTML = `<span class="address-result-notice address-result-notice--error">⚠️ ${escapeHtml(err.message)}</span>`;
         }
     }
 
@@ -3927,13 +4272,23 @@
     function initMapLegend() {
         if (typeof document === 'undefined') return;
         const button = document.getElementById('btnToggleMapLegend');
-        if (!button) return;
-        const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('oms-map-legend-expanded') : null;
-        const defaultExpanded = typeof window !== 'undefined' ? window.matchMedia('(min-width: 769px)').matches : true;
-        setMapLegendExpanded(saved === null ? defaultExpanded : saved === 'true', false);
-        button.addEventListener('click', () => {
-            setMapLegendExpanded(button.getAttribute('aria-expanded') !== 'true');
-        });
+        if (button) {
+            const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('oms-map-legend-expanded') : null;
+            const defaultExpanded = typeof window !== 'undefined' ? window.matchMedia('(min-width: 769px)').matches : true;
+            setMapLegendExpanded(saved === null ? defaultExpanded : saved === 'true', false);
+            button.addEventListener('click', () => {
+                setMapLegendExpanded(button.getAttribute('aria-expanded') !== 'true');
+            });
+        }
+        const wrapper = document.getElementById('mapFilterContentWrapper');
+        const toggleFilterBtn = document.getElementById('btnToggleMobileFilterBar');
+        if (wrapper && toggleFilterBtn && typeof MutationObserver === 'function') {
+            const syncToggleAria = () => {
+                toggleFilterBtn.setAttribute('aria-expanded', String(!wrapper.classList.contains('collapsed-mobile')));
+            };
+            syncToggleAria();
+            new MutationObserver(syncToggleAria).observe(wrapper, { attributes: true, attributeFilter: ['class'] });
+        }
     }
 
     function updateAddressSearchUi() {
@@ -4533,6 +4888,23 @@
             }
         }
 
+        const resBoxEl = document.getElementById('addressResultBox');
+        if (markersToAdd.length === 0 && locs.length > 0 && searchType !== 'address') {
+            const emptyMsg = query
+                ? `No se encontraron incidencias en el mapa para "${query}".`
+                : 'No hay incidencias visibles con los filtros actuales.';
+            const mapMgrNotice = (typeof window !== 'undefined' && window.MapManager)
+                ? window.MapManager
+                : (root && root.MapManager ? root.MapManager : null);
+            if (mapMgrNotice && typeof mapMgrNotice.showMapNotice === 'function') {
+                mapMgrNotice.showMapNotice(emptyMsg, 'info');
+                if (resBoxEl) resBoxEl.dataset.emptyFilterNotice = 'true';
+            }
+        } else if (resBoxEl && resBoxEl.dataset && resBoxEl.dataset.emptyFilterNotice === 'true') {
+            resBoxEl.style.display = 'none';
+            delete resBoxEl.dataset.emptyFilterNotice;
+        }
+
         if (bounds.length > 0 && (!query || searchType !== "ticket")) {
             if (visibleBounds.length > 0 && (!window._mapInitialBoundsFitted || options.forceFitBounds === true)) {
                 if (map && typeof map.fitBounds === 'function') {
@@ -4954,14 +5326,7 @@
      */
     function toggleSedPerimeters() {
         showSedPerimeters = !showSedPerimeters;
-        if (typeof document !== 'undefined') {
-            const btn = document.getElementById("btnToggleSedLayer");
-            if (btn) {
-                btn.classList.toggle("active", showSedPerimeters);
-                btn.setAttribute('aria-pressed', String(showSedPerimeters));
-                const label = btn.querySelector('.btn-layer-label');
-                if (label) label.textContent = showSedPerimeters ? 'Perímetros activos' : 'Perímetros SED';
-            }
+        if (typeof document !== 'undefined' && document.body) {
             document.body.classList.toggle('sed-perimeters-active', showSedPerimeters);
         }
         if (typeof filterMapMarkers === 'function') {
@@ -5175,8 +5540,8 @@
             : '';
 
         const safeJc = escapeHtmlSafe(jcName);
-        const badgeBg = escapeHtmlSafe(color && color.fill ? color.fill : '#10b981');
-        const badgeBorder = escapeHtmlSafe(color && color.stroke ? color.stroke : '#059669');
+        const badgeBg = escapeHtmlSafe(color && color.fill ? color.fill : '#3c5a9f');
+        const badgeBorder = escapeHtmlSafe(color && color.stroke ? color.stroke : '#2e4885');
 
         return `
             <div class="jc-area-popup">
@@ -5867,9 +6232,9 @@
 
         if (!estadoOperativo && !estadoCritico && !jefeCuadrilla && !finEstimado) {
             if (feedback) {
-                feedback.style.color = "#dc2626";
+                feedback.className = "sup-save-feedback sup-save-feedback--error";
                 feedback.textContent = "⚠️ Debes ingresar al menos un estado operativo, JC o nivel de criticidad.";
-                feedback.style.display = "block";
+                feedback.hidden = false;
             }
             return;
         }
@@ -5879,9 +6244,9 @@
             btnSave.textContent = "⏳ Guardando...";
         }
         if (feedback) {
-            feedback.style.color = "#0284c7";
+            feedback.className = "sup-save-feedback sup-save-feedback--info";
             feedback.textContent = "Guardando actualización...";
-            feedback.style.display = "block";
+            feedback.hidden = false;
         }
 
         const now = new Date();
@@ -5964,20 +6329,20 @@
                 const esc = (typeof escapeHtml === 'function') ? escapeHtml : (s => s);
                 heroEl.innerHTML = `
                     <div class="sup-hero-card ${borderClass}">
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-wrap: wrap; gap: 4px;">
-                            <div style="display: flex; align-items: center; gap: 6px;">
-                                <span style="font-size: 11px; font-weight: 800; color: #0f172a; text-transform: uppercase; letter-spacing: 0.3px;">📌 Última Novedad:</span>
+                        <div class="sup-timeline-card-head">
+                            <div class="sup-timeline-badges">
+                                <span class="sup-hero-title">📌 Última Novedad:</span>
                                 <span class="sup-status-badge ${opBadgeClass}">⚙️ ${esc(opEst)}</span>
                                 ${critEst ? `<span class="sup-status-badge ${critBadgeClass}">${esc(critEst)}</span>` : ''}
                             </div>
-                            <span style="font-size: 10px; color: #64748b; font-weight: 600;">🕒 ${esc(supLatest.fecha || '')} • por <b>${esc(supLatest.usuario || 'PLUZ')}</b></span>
+                            <span class="sup-timeline-time">🕒 ${esc(supLatest.fecha || '')} • por <b>${esc(supLatest.usuario || 'PLUZ')}</b></span>
                         </div>
-                        ${jcVal ? `<div style="font-size: 11px; color: #0f172a; margin-bottom: 4px; font-weight: 700;">JC: <span style="font-weight: 600; color: #1e293b;">${esc(jcVal)}</span></div>` : ''}
-                        ${opDet ? `<div style="font-size: 11px; color: #334155; line-height: 1.35; margin-bottom: 3px;"><b>Operativo:</b> ${esc(opDet)}</div>` : ''}
-                        ${critDet && !/^n\/?a$/i.test(critDet) ? `<div style="font-size: 11px; color: #9d174d; line-height: 1.35;"><b>Criticidad:</b> ${esc(critDet)}</div>` : ''}
+                        ${jcVal ? `<div class="sup-timeline-jc">JC: <span class="sup-timeline-jc-val">${esc(jcVal)}</span></div>` : ''}
+                        ${opDet ? `<div class="sup-timeline-det"><b>Operativo:</b> ${esc(opDet)}</div>` : ''}
+                        ${critDet && !/^n\/?a$/i.test(critDet) ? `<div class="sup-timeline-det sup-timeline-det--crit"><b>Criticidad:</b> ${esc(critDet)}</div>` : ''}
                     </div>
                 `;
-                heroEl.style.display = "block";
+                heroEl.hidden = false;
             }
         }
 
@@ -6005,9 +6370,9 @@
 
             if (resp.ok && data.success) {
                 if (feedback) {
-                    feedback.style.color = "#16a34a";
+                    feedback.className = "sup-save-feedback sup-save-feedback--success";
                     feedback.textContent = "✅ " + (data.message || "Guardado exitosamente.");
-                    feedback.style.display = "block";
+                    feedback.hidden = false;
                 }
                 if (typeof showAppNotification === 'function') {
                     showAppNotification(`Novedad registrada para ticket #${activeTicket}`, 'success');
@@ -6017,17 +6382,17 @@
                 }, 1100);
             } else {
                 if (feedback) {
-                    feedback.style.color = "#dc2626";
+                    feedback.className = "sup-save-feedback sup-save-feedback--error";
                     feedback.textContent = "⚠️ " + (data.message || "Error al sincronizar con Sheets.");
-                    feedback.style.display = "block";
+                    feedback.hidden = false;
                 }
             }
         } catch (err) {
             console.error("Error guardando novedad de supervisión:", err);
             if (feedback) {
-                feedback.style.color = "#f59e0b";
+                feedback.className = "sup-save-feedback sup-save-feedback--warn";
                 feedback.textContent = "Guardado localmente (sin conexión a Sheets).";
-                feedback.style.display = "block";
+                feedback.hidden = false;
             }
         } finally {
             if (btnSave) {
@@ -6062,10 +6427,8 @@
 
         if (items.length === 0) {
             if (alertEl) {
-                alertEl.style.display = 'block';
-                alertEl.style.background = '#fef2f2';
-                alertEl.style.color = '#991b1b';
-                alertEl.style.border = '1px solid #fecaca';
+                alertEl.className = 'ops-alert ops-alert--error';
+                alertEl.hidden = false;
                 alertEl.textContent = '⚠️ Ingresa o pega al menos un número de ticket válido con o sin JC.';
             }
             return;
@@ -6129,13 +6492,11 @@
         else if (typeof renderMapMarkers === 'function') renderMapMarkers();
 
         if (btnSubmit) btnSubmit.disabled = true;
-        if (spinner) spinner.style.display = 'inline-block';
+        if (spinner) spinner.hidden = false;
         if (textEl) textEl.textContent = 'Sincronizando con Google Sheets...';
         if (alertEl) {
-            alertEl.style.display = 'block';
-            alertEl.style.background = '#eff6ff';
-            alertEl.style.color = '#1e40af';
-            alertEl.style.border = '1px solid #bfdbfe';
+            alertEl.className = 'ops-alert ops-alert--info';
+            alertEl.hidden = false;
             alertEl.textContent = `⏳ Sincronizando ${entries.length} tickets con Google Sheets...`;
         }
 
@@ -6158,9 +6519,8 @@
 
             if (resp.ok && data.success) {
                 if (alertEl) {
-                    alertEl.style.background = '#ecfdf5';
-                    alertEl.style.color = '#065f46';
-                    alertEl.style.border = '1px solid #a7f3d0';
+                    alertEl.className = 'ops-alert ops-alert--success';
+                    alertEl.hidden = false;
                     alertEl.textContent = `✅ ${data.message || `${entries.length} tickets guardados exitosamente.`}`;
                 }
                 if (typeof showAppNotification === 'function') {
@@ -6171,23 +6531,21 @@
                 }, 1200);
             } else {
                 if (alertEl) {
-                    alertEl.style.background = '#fef2f2';
-                    alertEl.style.color = '#991b1b';
-                    alertEl.style.border = '1px solid #fecaca';
+                    alertEl.className = 'ops-alert ops-alert--error';
+                    alertEl.hidden = false;
                     alertEl.textContent = `⚠️ Guardado en memoria. Sincronización: ${data.message || 'Error desconocido'}`;
                 }
             }
         } catch (err) {
             console.error('Error sincronizando lote:', err);
             if (alertEl) {
-                alertEl.style.background = '#fef2f2';
-                alertEl.style.color = '#991b1b';
-                alertEl.style.border = '1px solid #fecaca';
+                alertEl.className = 'ops-alert ops-alert--error';
+                alertEl.hidden = false;
                 alertEl.textContent = `⚠️ Guardado en memoria. Error de red: ${err.message}`;
             }
         } finally {
             if (btnSubmit) btnSubmit.disabled = false;
-            if (spinner) spinner.style.display = 'none';
+            if (spinner) spinner.hidden = true;
             if (textEl) textEl.textContent = '🚀 Registrar en Supervisión PLUZ';
         }
     }
@@ -8031,7 +8389,8 @@
         }
         const btnCloseOms = document.getElementById('btnCloseOmsContractor');
         if (btnCloseOms) {
-            btnCloseOms.style.display = isClose ? '' : 'none';
+            btnCloseOms.hidden = !isClose;
+            btnCloseOms.style.display = '';
         }
     }
 
@@ -8055,13 +8414,38 @@
         }
     }
 
+    function setSupFeedback(feedbackEl, message, variant) {
+        if (!feedbackEl) return;
+        if (!message) {
+            feedbackEl.textContent = '';
+            feedbackEl.hidden = true;
+            feedbackEl.className = 'sup-save-feedback';
+            if (feedbackEl.style) {
+                feedbackEl.style.color = '';
+                feedbackEl.style.display = '';
+            }
+            return;
+        }
+        feedbackEl.textContent = message;
+        feedbackEl.hidden = false;
+        feedbackEl.className = variant ? `sup-save-feedback sup-save-feedback--${variant}` : 'sup-save-feedback';
+        if (feedbackEl.style) {
+            feedbackEl.style.color = '';
+            feedbackEl.style.display = '';
+        }
+    }
+
     function updateContractorModalChips(selectedState) {
         if (typeof document === 'undefined') return;
         const clean = String(selectedState || '').trim().toUpperCase();
         const chips = document.querySelectorAll('#contractorSupEstadoChips .sup-chip-btn');
         chips.forEach((btn) => {
             const val = String(btn.getAttribute('data-val') || '').trim().toUpperCase();
-            btn.classList.toggle('active', val === clean && clean !== '');
+            const isAct = val === clean && clean !== '';
+            btn.classList.toggle('active', isAct);
+            if (typeof btn.setAttribute === 'function') {
+                btn.setAttribute('aria-pressed', String(isAct));
+            }
         });
     }
 
@@ -8079,6 +8463,7 @@
 
         syncOperaLogCacheWithStorage();
         if (_operaLogTurnsCache.length === 0 && _operaLogInFlight) {
+            if (typeof dd.setAttribute === 'function') dd.setAttribute('role', 'status');
             dd.innerHTML = `<div class="sup-jc-empty">⏳ Cargando cuadrillas en turno de OperaLog...</div>`;
             dd.hidden = false;
             return;
@@ -8086,6 +8471,7 @@
 
         const candidates = getJcCandidates(query);
         if (candidates.length === 0) {
+            if (typeof dd.setAttribute === 'function') dd.setAttribute('role', 'status');
             dd.innerHTML = `<div class="sup-jc-empty">Sin coincidencias en OperaLog. Puedes escribir el JC manualmente.</div>`;
             dd.hidden = false;
             return;
@@ -8101,7 +8487,8 @@
             return cleanVal(rawPhone);
         };
 
-        dd.innerHTML = `<div class="sup-jc-group-title">${groupLabel} (${candidates.length})</div>` + candidates.map((c) => {
+        if (typeof dd.setAttribute === 'function') dd.setAttribute('role', 'listbox');
+        dd.innerHTML = `<div class="sup-jc-group-title" role="presentation">${groupLabel} (${candidates.length})</div>` + candidates.map((c) => {
             const phoneDisplay = formatPhone(c.celular);
             return `
                 <button type="button" class="sup-jc-option" role="option" data-jc="${escapeHtmlSafe(c.nombres)}">
@@ -8223,10 +8610,7 @@
         }
         if (inDescargo) inDescargo.value = (latest && latest.descargo) ? latest.descargo : '';
 
-        if (feedback) {
-            feedback.style.display = 'none';
-            feedback.textContent = '';
-        }
+        setSupFeedback(feedback, '');
 
         updateContractorModalChips(initialEstado);
         syncClosureFieldsUiState(initialEstado);
@@ -8239,9 +8623,11 @@
             const sapInfo = getSapFsmAssignmentInfo(cleanTicket, omsRecForSap);
             if (sapInfo.isAssigned && !isLocked) {
                 sapWarningEl.textContent = `⚠️ Este ticket ya figura asignado en SAP/FSM (${sapInfo.omsEstado || 'Asignado'}${sapInfo.fsmTecnico ? ' · Técnico: ' + sapInfo.fsmTecnico : ''}). Puedes continuar si deseas registrarlo igualmente.`;
+                sapWarningEl.hidden = false;
                 sapWarningEl.style.display = 'block';
             } else {
                 sapWarningEl.textContent = '';
+                sapWarningEl.hidden = true;
                 sapWarningEl.style.display = 'none';
             }
         }
@@ -8255,15 +8641,21 @@
         document.querySelectorAll('#contractorSupEstadoChips .sup-chip-btn').forEach((chip) => {
             chip.disabled = isLocked;
         });
-        if (btnSave) btnSave.style.display = isLocked ? 'none' : '';
-        if (btnCloseOms && isLocked) btnCloseOms.style.display = 'none';
+        if (btnSave) {
+            btnSave.hidden = isLocked;
+            btnSave.style.display = isLocked ? 'none' : '';
+        }
+        if (btnCloseOms && isLocked) {
+            btnCloseOms.hidden = true;
+            btnCloseOms.style.display = '';
+        }
         if (btnDelete) {
-            btnDelete.style.display = Boolean(latest && !isLocked && canDeleteContractorSupervision()) ? '' : 'none';
+            const showDel = Boolean(latest && !isLocked && canDeleteContractorSupervision());
+            btnDelete.hidden = !showDel;
+            btnDelete.style.display = showDel ? '' : 'none';
         }
         if (feedback && isLocked) {
-            feedback.style.color = '#475569';
-            feedback.textContent = `🔒 Ticket cerrado en estado ${latest.estado} (solo lectura, no se puede editar).`;
-            feedback.style.display = 'block';
+            setSupFeedback(feedback, `🔒 Ticket cerrado en estado ${latest.estado} (solo lectura, no se puede editar).`, 'muted');
         }
 
         // Precargar turnos de OperaLog para el contratista
@@ -8272,8 +8664,24 @@
         }
 
         if (overlay) {
+            overlay.hidden = false;
             overlay.style.display = 'flex';
-            if (!isLocked) {
+            if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.openModal === 'function') {
+                ModalA11y.openModal(overlay, {
+                    role: 'dialog',
+                    initialFocus: !isLocked ? inTecnico : document.getElementById('btnCloseContractorSupModal'),
+                    focusDelay: 80,
+                    canClose: () => {
+                        const dd = document.getElementById('contractorSupJcDropdown');
+                        if (dd && !dd.hidden) {
+                            hideContractorJcDropdown();
+                            return false;
+                        }
+                        return true;
+                    },
+                    onClose: closeContractorSupModal
+                });
+            } else if (!isLocked) {
                 setTimeout(() => {
                     if (inTecnico) inTecnico.focus();
                 }, 80);
@@ -8285,7 +8693,16 @@
         hideContractorJcDropdown();
         if (typeof document !== 'undefined') {
             const overlay = document.getElementById('contractorSupModalOverlay');
-            if (overlay) overlay.style.display = 'none';
+            if (overlay) {
+                overlay.hidden = true;
+                overlay.style.display = 'none';
+                if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.closeModal === 'function') {
+                    ModalA11y.closeModal(overlay, { setInertOnClose: true });
+                } else if (typeof overlay.setAttribute === 'function') {
+                    overlay.setAttribute('aria-hidden', 'true');
+                    overlay.setAttribute('inert', '');
+                }
+            }
         }
         _currentContractorModalTicket = null;
     }
@@ -8315,6 +8732,9 @@
         });
 
         document.addEventListener('keydown', (e) => {
+            if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.hasOpenModal === 'function' && ModalA11y.hasOpenModal()) {
+                return;
+            }
             if (e.key === 'Escape' && overlay.style.display !== 'none') {
                 closeContractorSupModal();
             }
@@ -8392,20 +8812,12 @@
             const descargoVal = cleanVal(document.getElementById('contractorSupInputDescargo')?.value);
 
             if (isTicketClosedForContractor(ticketVal)) {
-                if (feedback) {
-                    feedback.style.color = '#475569';
-                    feedback.textContent = '🔒 Este ticket ya está cerrado (EJECUTADO / C. CAMPO) y no se puede editar.';
-                    feedback.style.display = 'block';
-                }
+                setSupFeedback(feedback, '🔒 Este ticket ya está cerrado (EJECUTADO / C. CAMPO) y no se puede editar.', 'muted');
                 return null;
             }
 
             if (!ticketVal || !estadoVal) {
-                if (feedback) {
-                    feedback.style.color = '#dc2626';
-                    feedback.textContent = '⚠️ Debes seleccionar un estado operativo válido.';
-                    feedback.style.display = 'block';
-                }
+                setSupFeedback(feedback, '⚠️ Debes seleccionar un estado operativo válido.', 'error');
                 return null;
             }
 
@@ -8452,11 +8864,7 @@
 
             const validation = validateContractorClosureFields(payload, { requireAllFields: forCloseOms });
             if (!validation.valid) {
-                if (feedback) {
-                    feedback.style.color = '#dc2626';
-                    feedback.textContent = `⚠️ ${validation.message}`;
-                    feedback.style.display = 'block';
-                }
+                setSupFeedback(feedback, `⚠️ ${validation.message}`, 'error');
                 focusFirstValidationError(validation);
                 return null;
             }
@@ -8489,11 +8897,7 @@
                     btnSave.disabled = true;
                     btnSave.textContent = '⏳ Guardando...';
                 }
-                if (feedback) {
-                    feedback.style.color = '#0284c7';
-                    feedback.textContent = 'Guardando actualización...';
-                    feedback.style.display = 'block';
-                }
+                setSupFeedback(feedback, 'Guardando actualización...', 'info');
 
                 const savePromise = saveContractorLog(payload);
 
@@ -8535,11 +8939,7 @@
                 const origText = btnCloseOms.textContent;
                 btnCloseOms.disabled = true;
                 btnCloseOms.textContent = '⏳ Enviando...';
-                if (feedback) {
-                    feedback.style.color = '#0284c7';
-                    feedback.textContent = 'Enviando a Cerrar OMS...';
-                    feedback.style.display = 'block';
-                }
+                setSupFeedback(feedback, 'Enviando a Cerrar OMS...', 'info');
 
                 const closePromise = closeOmsContractorLog(payload);
 
@@ -9009,6 +9409,7 @@
         const btnBox = document.getElementById('btnContractorBoxSelect');
 
         if (bar) {
+            bar.hidden = !bulkSelectMode;
             bar.style.display = bulkSelectMode ? 'flex' : 'none';
             if (bar.classList) bar.classList.toggle('is-active', bulkSelectMode);
         }
@@ -9091,10 +9492,10 @@
 
             if (typeof L !== 'undefined' && typeof L.rectangle === 'function') {
                 _boxRect = L.rectangle([_boxStartLatLng, _boxStartLatLng], {
-                    color: '#2563eb',
+                    color: '#3c5a9f',
                     weight: 2,
                     dashArray: '5, 5',
-                    fillColor: '#3b82f6',
+                    fillColor: '#3c5a9f',
                     fillOpacity: 0.16,
                     interactive: false
                 }).addTo(map);
@@ -9766,6 +10167,7 @@
         const btnSkip = document.getElementById('btnConflictSkipAssigned');
         const btnReassign = document.getElementById('btnConflictReassignAll');
         const btnCancel = document.getElementById('btnConflictCancel');
+        const btnClose = document.getElementById('btnCloseContractorBulkConflict');
 
         const safeConflicts = Array.isArray(conflicts) ? conflicts : [];
         const targetLabel = cleanVal(targetTecnico).toUpperCase();
@@ -9791,11 +10193,19 @@
         }
 
         const hideModal = () => {
+            overlay.hidden = true;
             overlay.style.display = 'none';
+            if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.closeModal === 'function') {
+                ModalA11y.closeModal(overlay, { setInertOnClose: true });
+            } else if (typeof overlay.setAttribute === 'function') {
+                overlay.setAttribute('aria-hidden', 'true');
+                overlay.setAttribute('inert', '');
+            }
             overlay.onclick = null;
             if (btnSkip) btnSkip.onclick = null;
             if (btnReassign) btnReassign.onclick = null;
             if (btnCancel) btnCancel.onclick = null;
+            if (btnClose) btnClose.onclick = null;
         };
 
         if (btnSkip) {
@@ -9816,6 +10226,12 @@
                 if (typeof onCancel === 'function') onCancel();
             };
         }
+        if (btnClose) {
+            btnClose.onclick = () => {
+                hideModal();
+                if (typeof onCancel === 'function') onCancel();
+            };
+        }
         overlay.onclick = (e) => {
             if (e.target === overlay) {
                 hideModal();
@@ -9823,7 +10239,18 @@
             }
         };
 
+        overlay.hidden = false;
         overlay.style.display = 'flex';
+        if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.openModal === 'function') {
+            ModalA11y.openModal(overlay, {
+                role: 'dialog',
+                initialFocus: btnCancel || btnReassign,
+                onClose: () => {
+                    hideModal();
+                    if (typeof onCancel === 'function') onCancel();
+                }
+            });
+        }
         return true;
     }
 
@@ -9834,7 +10261,11 @@
         const norm = cleanVal(estadoVal).toUpperCase();
         container.querySelectorAll('[data-val]').forEach((btn) => {
             const val = cleanVal(btn.getAttribute('data-val')).toUpperCase();
-            if (btn.classList) btn.classList.toggle('active', Boolean(norm) && val === norm);
+            const isAct = Boolean(norm) && val === norm;
+            if (btn.classList) btn.classList.toggle('active', isAct);
+            if (typeof btn.setAttribute === 'function') {
+                btn.setAttribute('aria-pressed', String(isAct));
+            }
         });
     }
 
@@ -9862,7 +10293,7 @@
         const dd = document.getElementById('contractorBulkJcDropdown');
         if (dd) {
             dd.hidden = true;
-            dd.style.display = 'none';
+            if (dd.style) dd.style.display = '';
         }
     }
 
@@ -9874,11 +10305,12 @@
         const candidates = (svc && typeof svc.getJcCandidates === 'function') ? svc.getJcCandidates(query || '') : [];
         if (!Array.isArray(candidates) || candidates.length === 0) {
             const isLoading = Boolean(svc && typeof svc.isOperaLogLoading === 'function' && svc.isOperaLogLoading());
+            if (typeof dd.setAttribute === 'function') dd.setAttribute('role', 'status');
             dd.innerHTML = isLoading
                 ? '<div class="sup-jc-empty">⏳ Cargando cuadrillas en turno de OperaLog...</div>'
                 : '<div class="sup-jc-empty">Sin coincidencias en OperaLog. Puedes escribir el JC manualmente.</div>';
             dd.hidden = false;
-            dd.style.display = 'block';
+            if (dd.style) dd.style.display = '';
             return;
         }
 
@@ -9895,7 +10327,8 @@
             return cleanVal(rawPhone);
         };
 
-        dd.innerHTML = `<div class="sup-jc-group-title">${groupLabel} (${candidates.length})</div>` + candidates.map((item) => {
+        if (typeof dd.setAttribute === 'function') dd.setAttribute('role', 'listbox');
+        dd.innerHTML = `<div class="sup-jc-group-title" role="presentation">${groupLabel} (${candidates.length})</div>` + candidates.map((item) => {
             const jc = getTurnJcName(item);
             const frente = cleanVal(item.frente);
             const skill = cleanVal(item.skill);
@@ -9914,7 +10347,7 @@
             `;
         }).join('');
         dd.hidden = false;
-        dd.style.display = 'block';
+        if (dd.style) dd.style.display = '';
     }
 
     function openBulkAssignModal() {
@@ -9945,7 +10378,12 @@
         }
         if (feedback) {
             feedback.textContent = '';
-            feedback.style.display = 'none';
+            feedback.hidden = true;
+            feedback.className = 'sup-save-feedback';
+            if (feedback.style) {
+                feedback.style.color = '';
+                feedback.style.display = '';
+            }
         }
         hideBulkJcDropdown();
 
@@ -9966,7 +10404,15 @@
         }
 
         if (overlay) {
+            overlay.hidden = false;
             overlay.style.display = 'flex';
+            if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.openModal === 'function') {
+                ModalA11y.openModal(overlay, {
+                    role: 'dialog',
+                    initialFocus: inEstado || document.getElementById('btnCloseContractorBulkModal'),
+                    onClose: closeBulkAssignModal
+                });
+            }
         }
         return true;
     }
@@ -9975,7 +10421,16 @@
         hideBulkJcDropdown();
         if (typeof document !== 'undefined') {
             const overlay = document.getElementById('contractorMapBulkModalOverlay');
-            if (overlay) overlay.style.display = 'none';
+            if (overlay) {
+                overlay.hidden = true;
+                overlay.style.display = 'none';
+                if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.closeModal === 'function') {
+                    ModalA11y.closeModal(overlay, { setInertOnClose: true });
+                } else if (typeof overlay.setAttribute === 'function') {
+                    overlay.setAttribute('aria-hidden', 'true');
+                    overlay.setAttribute('inert', '');
+                }
+            }
         }
     }
 
@@ -10156,6 +10611,9 @@
 
         document.addEventListener('keydown', (e) => {
             if (e.key !== 'Escape') return;
+            if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.hasOpenModal === 'function' && ModalA11y.hasOpenModal()) {
+                return;
+            }
             const conflictOverlay = document.getElementById('contractorBulkConflictOverlay');
             if (conflictOverlay && conflictOverlay.style.display && conflictOverlay.style.display !== 'none') {
                 const btnCancel = document.getElementById('btnConflictCancel');
@@ -10275,13 +10733,20 @@
         if (form) {
             form.addEventListener('submit', (e) => {
                 e.preventDefault();
+                const showBulkError = (msg) => {
+                    if (!feedback) return;
+                    feedback.textContent = msg;
+                    feedback.hidden = false;
+                    feedback.className = 'sup-save-feedback sup-save-feedback--error';
+                    if (feedback.style) {
+                        feedback.style.color = '';
+                        feedback.style.display = '';
+                    }
+                };
+
                 const svc = getContractorService();
                 if (!svc || typeof svc.saveContractorBatchLog !== 'function') {
-                    if (feedback) {
-                        feedback.style.color = '#dc2626';
-                        feedback.textContent = '⚠️ Servicio de supervisión contratista no disponible.';
-                        feedback.style.display = 'block';
-                    }
+                    showBulkError('⚠️ Servicio de supervisión contratista no disponible.');
                     return;
                 }
 
@@ -10289,20 +10754,12 @@
                 const tecnicoVal = cleanVal(inTecnico ? inTecnico.value : '').toUpperCase();
 
                 if (selectedTickets.size === 0 || !estadoVal) {
-                    if (feedback) {
-                        feedback.style.color = '#dc2626';
-                        feedback.textContent = '⚠️ Debes tener al menos un ticket seleccionado y un estado válido.';
-                        feedback.style.display = 'block';
-                    }
+                    showBulkError('⚠️ Debes tener al menos un ticket seleccionado y un estado válido.');
                     return;
                 }
 
                 if (isClosureStateBlocked(estadoVal)) {
-                    if (feedback) {
-                        feedback.style.color = '#dc2626';
-                        feedback.textContent = 'Los estados C. CAMPO y EJECUTADO requieren código, hora de restauración y descargo individual; regístralos desde el pop-up o la tabla.';
-                        feedback.style.display = 'block';
-                    }
+                    showBulkError('Los estados C. CAMPO y EJECUTADO requieren código, hora de restauración y descargo individual; regístralos desde el pop-up o la tabla.');
                     return;
                 }
 
@@ -10323,11 +10780,7 @@
                 });
 
                 if (entries.length === 0) {
-                    if (feedback) {
-                        feedback.style.color = '#dc2626';
-                        feedback.textContent = '⚠️ No se encontraron tickets válidos para actualizar.';
-                        feedback.style.display = 'block';
-                    }
+                    showBulkError('⚠️ No se encontraron tickets válidos para actualizar.');
                     return;
                 }
 
@@ -11005,12 +11458,14 @@
         if (!alertEl) return;
         if (!message) {
             alertEl.textContent = '';
-            alertEl.style.display = 'none';
+            alertEl.hidden = true;
+            if (alertEl.style) alertEl.style.display = '';
             alertEl.className = 'bulk-alert-box';
             return;
         }
         alertEl.textContent = message;
-        alertEl.style.display = 'block';
+        alertEl.hidden = false;
+        if (alertEl.style) alertEl.style.display = '';
         alertEl.className = `bulk-alert-box bulk-alert-${type || 'error'}`;
     }
 
@@ -11069,11 +11524,13 @@
 
         if (previewContainer && previewList) {
             if (resolved.length === 0) {
-                previewContainer.style.display = 'none';
+                previewContainer.hidden = true;
+                if (previewContainer.style) previewContainer.style.display = '';
                 previewList.innerHTML = '';
                 if (previewSummary) previewSummary.textContent = '';
             } else {
-                previewContainer.style.display = 'block';
+                previewContainer.hidden = false;
+                if (previewContainer.style) previewContainer.style.display = '';
                 const operaMatchedCount = resolved.filter((r) => r.matchedOperaLog).length;
                 if (previewSummary) {
                     const parts = [
@@ -11164,9 +11621,19 @@
         }
 
         if (overlay) {
+            overlay.hidden = false;
             overlay.style.display = 'flex';
-        }
-        if (inputEl && typeof inputEl.focus === 'function') {
+            if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.openModal === 'function') {
+                ModalA11y.openModal(overlay, {
+                    role: 'dialog',
+                    initialFocus: inputEl || document.getElementById('btnCloseContractorExcelBulk'),
+                    focusDelay: 30,
+                    onClose: closeContractorExcelBulkModal
+                });
+            } else if (inputEl && typeof inputEl.focus === 'function') {
+                setTimeout(() => inputEl.focus(), 30);
+            }
+        } else if (inputEl && typeof inputEl.focus === 'function') {
             setTimeout(() => inputEl.focus(), 30);
         }
         return true;
@@ -11176,7 +11643,14 @@
         if (typeof document === 'undefined') return;
         const overlay = document.getElementById('contractorExcelBulkModalOverlay');
         if (overlay) {
+            overlay.hidden = true;
             overlay.style.display = 'none';
+            if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.closeModal === 'function') {
+                ModalA11y.closeModal(overlay, { setInertOnClose: true });
+            } else if (typeof overlay.setAttribute === 'function') {
+                overlay.setAttribute('aria-hidden', 'true');
+                overlay.setAttribute('inert', '');
+            }
         }
         setAlertMessage('');
     }
@@ -11328,8 +11802,14 @@
         if (typeof document !== 'undefined') {
             const btnTdOms = document.getElementById('btnOpenBulkContractorTdOms');
             const btnTab = document.getElementById('btnOpenBulkContractorTab');
-            if (btnTdOms) btnTdOms.style.display = editable ? '' : 'none';
-            if (btnTab) btnTab.style.display = editable ? '' : 'none';
+            if (btnTdOms) {
+                btnTdOms.hidden = !editable;
+                if (btnTdOms.style) btnTdOms.style.display = editable ? '' : 'none';
+            }
+            if (btnTab) {
+                btnTab.hidden = !editable;
+                if (btnTab.style) btnTab.style.display = '';
+            }
         }
         return editable;
     }
@@ -11368,6 +11848,9 @@
         if (typeof document.addEventListener === 'function') {
             document.addEventListener('keydown', (e) => {
                 if (e.key !== 'Escape') return;
+                if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.hasOpenModal === 'function' && ModalA11y.hasOpenModal()) {
+                    return;
+                }
                 if (overlay && overlay.style.display && overlay.style.display !== 'none') {
                     closeContractorExcelBulkModal();
                 }
@@ -12559,12 +13042,12 @@
                     const widthPct = workload.maxTotal ? ((count / workload.maxTotal) * 100).toFixed(2) : '0';
                     const isSegActive = isRowActive && activeEstado === seg.filterEstado;
                     const tooltip = `${row.label} — ${seg.label}: ${count} de ${row.total}`;
-                    return `<button type="button" class="contr-bar-seg${isSegActive ? ' is-active' : ''}" style="width:${widthPct}%;background:${seg.color};" data-filter-type="tecnico_estado" data-filter-value="${escapeHtmlSafe(row.key)}" data-filter-estado="${seg.filterEstado}" tabindex="0" role="button" aria-label="${escapeHtmlSafe(tooltip)}" data-tooltip="${escapeHtmlSafe(tooltip)}"></button>`;
+                    return `<button type="button" class="contr-bar-seg contr-seg--${seg.key}${isSegActive ? ' is-active' : ''}" style="width:${widthPct}%;" data-filter-type="tecnico_estado" data-filter-value="${escapeHtmlSafe(row.key)}" data-filter-estado="${seg.filterEstado}" aria-pressed="${isSegActive ? 'true' : 'false'}" aria-label="${escapeHtmlSafe(tooltip)}" data-tooltip="${escapeHtmlSafe(tooltip)}"></button>`;
                 }).join('');
 
                 return `
                     <div class="contr-workload-row${isRowActive ? ' is-active' : ''}">
-                        <button type="button" class="contr-workload-label" data-filter-type="tecnico" data-filter-value="${escapeHtmlSafe(row.key)}" tabindex="0" role="button" aria-label="Filtrar por ${escapeHtmlSafe(row.label)} (${row.total})" data-tooltip="${escapeHtmlSafe(techTooltip)}">
+                        <button type="button" class="contr-workload-label" data-filter-type="tecnico" data-filter-value="${escapeHtmlSafe(row.key)}" aria-pressed="${isRowActive ? 'true' : 'false'}" data-tooltip="${escapeHtmlSafe(techTooltip)}">
                             <span class="contr-workload-name">${escapeHtmlSafe(row.label)}</span>
                         </button>
                         <div class="contr-stacked-track" role="group" aria-label="Distribución de ${escapeHtmlSafe(row.label)}">
@@ -12594,7 +13077,7 @@
         }
 
         const miniLegendHtml = segments.map((seg) =>
-            `<span class="contr-mini-legend-item"><span class="contr-legend-dot" style="background:${seg.color};"></span>${seg.label}</span>`
+            `<span class="contr-mini-legend-item"><span class="contr-legend-dot contr-seg--${seg.key}"></span>${seg.label}</span>`
         ).join('');
 
         const chCounts = workload.channelCounts;
@@ -12644,7 +13127,7 @@
                 offset += segLen;
                 const isActive = activeEstado === seg.filterEstado;
                 const tooltip = `${seg.label}: ${seg.count} (${seg.pct}%)`;
-                return `<circle class="contr-donut-seg${isActive ? ' is-active' : ''}" cx="70" cy="70" r="${radius}" fill="none" stroke="${seg.color}" stroke-width="16" stroke-dasharray="${dashArray}" stroke-dashoffset="${dashOffset}" transform="rotate(-90 70 70)" data-filter-type="estado" data-filter-value="${seg.filterEstado}" data-filter-estado="${seg.filterEstado}" tabindex="0" role="button" aria-label="${escapeHtmlSafe(tooltip)}" data-tooltip="${escapeHtmlSafe(tooltip)}" />`;
+                return `<circle class="contr-donut-seg contr-seg--${seg.key}${isActive ? ' is-active' : ''}" cx="70" cy="70" r="${radius}" fill="none" stroke="${seg.color}" stroke-width="16" stroke-dasharray="${dashArray}" stroke-dashoffset="${dashOffset}" transform="rotate(-90 70 70)" data-filter-type="estado" data-filter-value="${seg.filterEstado}" data-filter-estado="${seg.filterEstado}" tabindex="0" role="button" aria-label="${escapeHtmlSafe(tooltip)}" data-tooltip="${escapeHtmlSafe(tooltip)}" />`;
             }).join('')
             : '';
 
@@ -12652,8 +13135,8 @@
             const isActive = activeEstado === seg.filterEstado;
             const tooltip = `Filtrar ${seg.label}: ${seg.count} tickets (${seg.pct}%)`;
             return `
-                <button type="button" class="contr-legend-row${isActive ? ' is-active' : ''}" data-filter-type="estado" data-filter-value="${seg.filterEstado}" data-filter-estado="${seg.filterEstado}" tabindex="0" role="button" aria-label="${escapeHtmlSafe(tooltip)}" data-tooltip="${escapeHtmlSafe(tooltip)}">
-                    <span class="contr-legend-dot" style="background:${seg.color};"></span>
+                <button type="button" class="contr-legend-row${isActive ? ' is-active' : ''}" data-filter-type="estado" data-filter-value="${seg.filterEstado}" data-filter-estado="${seg.filterEstado}" aria-pressed="${isActive ? 'true' : 'false'}" title="${escapeHtmlSafe(tooltip)}" data-tooltip="${escapeHtmlSafe(tooltip)}">
+                    <span class="contr-legend-dot contr-seg--${seg.key}" aria-hidden="true"></span>
                     <span class="contr-legend-label">${escapeHtmlSafe(seg.label)}</span>
                     <span class="contr-legend-count">${seg.count}</span>
                     <span class="contr-legend-pct">${seg.pct}%</span>
@@ -12671,14 +13154,14 @@
                 </header>
                 <div class="contr-chart-body contr-coverage-body">
                     <div class="contr-donut-wrap">
-                        <svg class="contr-donut-svg" viewBox="0 0 140 140" role="img" aria-label="Avance del turno: ${coverage.managedPct}% gestionado (${coverage.managed} de ${coverage.total})">
+                        <svg class="contr-donut-svg" viewBox="0 0 140 140" role="group" aria-label="Avance del turno: ${coverage.managedPct}% gestionado (${coverage.managed} de ${coverage.total})">
                             <circle class="contr-donut-track" cx="70" cy="70" r="${radius}" fill="none" stroke="var(--border-default, #dfe5ef)" stroke-width="16" />
                             ${ringsHtml}
                             <text x="70" y="66" text-anchor="middle" class="contr-donut-pct">${coverage.managedPct}%</text>
                             <text x="70" y="84" text-anchor="middle" class="contr-donut-sub">${coverage.managed} / ${coverage.total}</text>
                         </svg>
                     </div>
-                    <div class="contr-donut-legend" role="list">
+                    <div class="contr-donut-legend" role="group" aria-label="Filtrar por estado en Avance del Turno">
                         ${legendHtml}
                     </div>
                 </div>
@@ -12708,12 +13191,12 @@
                     const widthPct = matrix.maxTotal ? ((count / matrix.maxTotal) * 100).toFixed(2) : '0';
                     const isSegActive = isRowActive && activeEstado === seg.filterEstado;
                     const tooltip = `${row.label} — ${seg.label}: ${count} de ${row.total}`;
-                    return `<button type="button" class="contr-bar-seg${isSegActive ? ' is-active' : ''}" style="width:${widthPct}%;background:${seg.color};" data-filter-type="plazo" data-filter-value="${row.key}" data-filter-estado="${seg.filterEstado}" tabindex="0" role="button" aria-label="${escapeHtmlSafe(tooltip)}" data-tooltip="${escapeHtmlSafe(tooltip)}"></button>`;
+                    return `<button type="button" class="contr-bar-seg contr-seg--${seg.key}${isSegActive ? ' is-active' : ''}" style="width:${widthPct}%;" data-filter-type="plazo" data-filter-value="${row.key}" data-filter-estado="${seg.filterEstado}" aria-pressed="${isSegActive ? 'true' : 'false'}" aria-label="${escapeHtmlSafe(tooltip)}" data-tooltip="${escapeHtmlSafe(tooltip)}"></button>`;
                 }).join('');
 
                 return `
                     <div class="contr-plazo-row contr-plazo-row--${row.key}${isRowActive ? ' is-active' : ''}">
-                        <button type="button" class="contr-plazo-label" data-filter-type="plazo" data-filter-value="${row.key}" tabindex="0" role="button" aria-label="Filtrar ${escapeHtmlSafe(row.label)} (${row.total})" data-tooltip="${escapeHtmlSafe(rowTooltip)}">
+                        <button type="button" class="contr-plazo-label" data-filter-type="plazo" data-filter-value="${row.key}" aria-pressed="${isRowActive ? 'true' : 'false'}" data-tooltip="${escapeHtmlSafe(rowTooltip)}">
                             <span class="contr-plazo-dot contr-plazo-dot--${row.key}"></span>
                             <span class="contr-plazo-name">${escapeHtmlSafe(row.label)}</span>
                         </button>
@@ -12789,7 +13272,7 @@
 
             bodyHtml = `
                 <div class="contr-hourly-wrap">
-                    <svg class="contr-hourly-svg" viewBox="0 0 ${svgWidth} ${svgHeight}" role="img" aria-label="Ritmo de cierres por hora: ${hourly.totalClosures} cierres en total">
+                    <svg class="contr-hourly-svg" viewBox="0 0 ${svgWidth} ${svgHeight}" role="group" aria-label="Ritmo de cierres por hora: ${hourly.totalClosures} cierres en total">
                         <line x1="${padLeft}" y1="${baselineY}" x2="${svgWidth - padRight}" y2="${baselineY}" stroke="var(--border-default, #dfe5ef)" stroke-width="1" />
                         ${barsSvg}
                     </svg>
@@ -12820,22 +13303,7 @@
         const outsidePct = total ? Math.round((outsideTotal / total) * 100) : 0;
         const soloPct = total ? Math.max(0, 100 - fsmPct - outsidePct) : 0;
 
-        const dateOptionsList = (Array.isArray(d.availableDates) && d.availableDates.length > 0)
-            ? (d.targetDate && !d.availableDates.includes(d.targetDate) ? [d.targetDate, ...d.availableDates] : d.availableDates)
-            : (d.targetDate ? [d.targetDate] : []);
-
-        const todayLima = getTodayLimaDateStr();
-        const dateOptionsHtml = dateOptionsList.map((dt, idx) => {
-            const sel = dt === d.targetDate ? ' selected' : '';
-            const peDate = formatYmdToPe(dt);
-            let label = peDate;
-            if (dt === todayLima) {
-                label = `${peDate} · Hoy`;
-            } else if (idx === 0) {
-                label = `${peDate} · Último corte`;
-            }
-            return `<option value="${escapeHtmlSafe(dt)}"${sel}>${escapeHtmlSafe(label)}</option>`;
-        }).join('');
+        const activeDateBadgeText = d.targetDate ? `Fecha: ${formatYmdToPe(d.targetDate)}` : 'Sin fecha';
 
         const propBarHtml = total > 0
             ? `
@@ -12906,7 +13374,7 @@
 
             hourlySvgHtml = `
                 <div class="contr-closure-hourly-wrap">
-                    <svg class="contr-closure-hourly-svg" viewBox="0 0 ${svgWidth} ${svgHeight}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Cierres por hora FSM vs Fuera de Campo: ${total} cierres en ${escapeHtmlSafe(d.targetDate ? formatYmdToPe(d.targetDate) : '')}">
+                    <svg class="contr-closure-hourly-svg" viewBox="0 0 ${svgWidth} ${svgHeight}" preserveAspectRatio="xMidYMid meet" role="group" aria-label="Cierres por hora FSM vs Fuera de Campo: ${total} cierres en ${escapeHtmlSafe(d.targetDate ? formatYmdToPe(d.targetDate) : '')}">
                         <line x1="${padLeft}" y1="${baselineY}" x2="${svgWidth - padRight}" y2="${baselineY}" stroke="var(--border-default, #dfe5ef)" stroke-width="1" />
                         ${barsSvg}
                     </svg>
@@ -12924,12 +13392,7 @@
                         </div>
                     </div>
                     <div class="contr-closure-controls">
-                        <label class="contr-closure-date-label">
-                            <span>Fecha:</span>
-                            <select class="contr-closure-date-select" data-action="select-closure-date" aria-label="Seleccionar fecha de cierres">
-                                ${dateOptionsHtml}
-                            </select>
-                        </label>
+                        <span class="contr-closed-outside-date-badge">${escapeHtmlSafe(activeDateBadgeText)}</span>
                     </div>
                 </header>
                 <div class="contr-chart-body contr-closure-body">
@@ -13346,7 +13809,6 @@
         const applyState = (collapsed) => {
             grid.classList.toggle('is-collapsed', collapsed);
             grid.hidden = collapsed;
-            grid.style.display = collapsed ? 'none' : '';
             btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
             btn.classList.toggle('is-collapsed', collapsed);
             btn.textContent = collapsed ? '📊 Mostrar gráficos' : '📊 Ocultar gráficos';
@@ -13394,7 +13856,9 @@
         renderFsmVsOutsideCardHtml,
         buildContractorChartsHtml,
         renderContractorCharts,
-        initChartsCollapseToggle
+        initChartsCollapseToggle,
+        formatYmdToPe,
+        getTodayLimaDateStr
     };
 }));
 
@@ -15464,7 +15928,7 @@
 /**
  * Charts Manager - Componente de Gráficos e Indicadores OMS
  * Gráficos SVG interactivos optimizados en O(n), reportes gráficos en Canvas 2D,
- * y resumen de KPIs operacionales (SLA / Plazos).
+ * y resumen de KPIs operacionales (Plazos).
  */
 (function (root, factory) {
     const api = factory(root);
@@ -15483,7 +15947,7 @@
 }(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this), function (root) {
 
     /**
-     * Resume el estado de cumplimiento de plazos / SLA de los registros sin solapamiento
+     * Resume el estado de cumplimiento de plazos de los registros sin solapamiento
      */
     function summarizeDeadlineStatus(records) {
         return (records || []).reduce((summary, record) => {
@@ -15642,138 +16106,437 @@
         }
     }
 
+    let currentChartMode = 'stacked';
+    let expandAllFallas = false;
+    let lastRenderedRecords = [];
+
+    function computeNiceChartMax(maxVal) {
+        const safeMax = Math.max(1, Number(maxVal) || 1);
+        const rawStep = safeMax / 4;
+        const magnitude = Math.pow(10, Math.floor(Math.log10(rawStep)));
+        const normalized = rawStep / magnitude;
+        let niceNormalized = 1;
+        if (normalized <= 1) niceNormalized = 1;
+        else if (normalized <= 1.5) niceNormalized = 1.5;
+        else if (normalized <= 2) niceNormalized = 2;
+        else if (normalized <= 2.5) niceNormalized = 2.5;
+        else if (normalized <= 3) niceNormalized = 3;
+        else if (normalized <= 4) niceNormalized = 4;
+        else if (normalized <= 5) niceNormalized = 5;
+        else if (normalized <= 7.5) niceNormalized = 7.5;
+        else niceNormalized = 10;
+        const step = Math.ceil(niceNormalized * magnitude);
+        return Math.max(4, step * 4);
+    }
+
+    function getIntervalLowerHours(label) {
+        const match = String(label || '').match(/(\d+)/);
+        return match ? Number(match[1]) : 0;
+    }
+
+    function getSegmentTextColor(stateName, fillColor) {
+        const hex = String(fillColor || '').toUpperCase();
+        if (hex === '#FBC140' || String(stateName || '').toLowerCase().includes('fuera')) {
+            return '#17213a';
+        }
+        return '#ffffff';
+    }
+
+    function setChartViewMode(mode) {
+        currentChartMode = (mode === 'grouped') ? 'grouped' : 'stacked';
+        if (lastRenderedRecords.length) {
+            renderModernCharts(lastRenderedRecords);
+        }
+    }
+
+    function toggleExpandAllFallas() {
+        expandAllFallas = !expandAllFallas;
+        if (lastRenderedRecords.length) {
+            renderModernCharts(lastRenderedRecords);
+        }
+    }
+
+    function handleLegendStateClick(stateValue) {
+        if (!stateValue) return;
+        const tdCtrlEst = (typeof tdCtrlEstado !== 'undefined') ? tdCtrlEstado : null;
+        const isAsignadoFuera = (stateValue === 'Asignado por fuera');
+        const isAsignadoFueraActive = Boolean(
+            (typeof window !== 'undefined' && window.tdFilterAsignadoPorFuera === true) ||
+            (typeof globalThis !== 'undefined' && globalThis.tdFilterAsignadoPorFuera === true)
+        );
+        const currStates = tdCtrlEst ? tdCtrlEst.getSelected() : [];
+        const isAlreadyActive = isAsignadoFuera
+            ? (isAsignadoFueraActive && (!tdCtrlEst || (currStates.length === 1 && currStates[0] === 'Pendiente')))
+            : (!isAsignadoFueraActive && currStates.length === 1 && currStates[0] === stateValue);
+
+        if (isAlreadyActive) {
+            if (tdCtrlEst) tdCtrlEst.reset();
+            if (typeof globalThis !== 'undefined') globalThis.tdFilterAsignadoPorFuera = false;
+            if (typeof window !== 'undefined') window.tdFilterAsignadoPorFuera = false;
+        } else if (isAsignadoFuera) {
+            if (typeof globalThis !== 'undefined') globalThis.tdFilterAsignadoPorFuera = true;
+            if (typeof window !== 'undefined') window.tdFilterAsignadoPorFuera = true;
+            if (tdCtrlEst) tdCtrlEst.setSelected(['Pendiente'], false);
+        } else {
+            if (typeof globalThis !== 'undefined') globalThis.tdFilterAsignadoPorFuera = false;
+            if (typeof window !== 'undefined') window.tdFilterAsignadoPorFuera = false;
+            if (tdCtrlEst) tdCtrlEst.setSelected([stateValue], false);
+        }
+
+        if (typeof applyDashboardFilters === 'function') {
+            applyDashboardFilters();
+        } else if (typeof refreshDashboard === 'function') {
+            refreshDashboard();
+        }
+    }
+
     /**
      * Renderiza los 4 gráficos interactivos SVG principales con complejidad O(n)
+     * Estética Impeccable (Pluz Energía) + micro-interacciones Emil Kowalski
      */
     function renderModernCharts(records) {
         if (typeof document === 'undefined') return;
         const target = document.getElementById("tdOmsCharts");
         if (!target) return;
 
+        const safeRecords = Array.isArray(records) ? records : [];
+        lastRenderedRecords = safeRecords;
+
         const chartDefs = [
-            ['Carga por contratista', 'empresa', true, 'Distribución de incidencias por empresa ejecutora'],
-            ['Composición por tipo de falla', 'falla', true, 'Volumen operativo según naturaleza de la incidencia'],
-            ['Antigüedad de los casos', 'intervalo', false, 'Distribución según intervalo transcurrido'],
-            ['Evolución diaria', 'dia', false, 'Comportamiento de incidencias en el periodo visible']
+            ['Carga por contratista', 'empresa', true, 'Distribución apilada por empresa ejecutora'],
+            ['Composición por tipo de falla', 'falla', true, 'Volumen operativo apilado por naturaleza de la falla'],
+            ['Antigüedad de los casos', 'intervalo', false, 'Distribución por intervalo transcurrido'],
+            ['Evolución diaria', 'dia', false, 'Comportamiento diario de incidencias en el periodo visible']
         ];
 
         const esc = (typeof escapeHtml === 'function') ? escapeHtml : (s => String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' })[c]));
-        const getStatusColor = (typeof getOmsStatusColor === 'function') ? getOmsStatusColor : (s => (typeof DomUtils !== 'undefined' && DomUtils.getOmsStatusColor) ? DomUtils.getOmsStatusColor(s) : '#3B599F');
+        const getStatusColor = (typeof getOmsStatusColor === 'function') ? getOmsStatusColor : (s => (typeof DomUtils !== 'undefined' && DomUtils.getOmsStatusColor) ? DomUtils.getOmsStatusColor(s) : '#3C5A9F');
+        const statusSortFn = (typeof sortOmsStatuses === 'function')
+            ? sortOmsStatuses
+            : ((typeof DomUtils !== 'undefined' && typeof DomUtils.sortOmsStatuses === 'function')
+                ? DomUtils.sortOmsStatuses
+                : (a, b) => String(a).localeCompare(String(b), 'es'));
 
-        target.innerHTML = chartDefs.map(([title, field, isHorizontal, description]) => {
+        const statusTotals = {};
+        safeRecords.forEach(r => {
+            const st = resolveChartStatusLabel(r);
+            statusTotals[st] = (statusTotals[st] || 0) + 1;
+        });
+        const allStates = Object.keys(statusTotals).sort(statusSortFn);
+        const isStacked = (currentChartMode !== 'grouped');
+
+        const tdCtrlEst = (typeof tdCtrlEstado !== 'undefined') ? tdCtrlEstado : null;
+        const activeStates = tdCtrlEst ? tdCtrlEst.getSelected() : [];
+        const isAsignadoFueraActive = Boolean(
+            (typeof window !== 'undefined' && window.tdFilterAsignadoPorFuera === true) ||
+            (typeof globalThis !== 'undefined' && globalThis.tdFilterAsignadoPorFuera === true)
+        );
+
+        const legendModMap = {
+            'Pendiente': 'pendiente',
+            'Asignado por fuera': 'asignado_fuera',
+            'Asignado': 'asignado',
+            'En Ejecución': 'ejecucion',
+            'Ejecutado': 'ejecutado'
+        };
+        const sharedLegendHtml = allStates.map((st) => {
+            const isSelected = (st === 'Asignado por fuera')
+                ? isAsignadoFueraActive
+                : (!isAsignadoFueraActive && activeStates.length === 1 && activeStates[0] === st);
+            const legendMod = legendModMap[st] || 'otros';
+            return `
+                <button type="button" class="chart-legend-item${isSelected ? ' is-selected' : ''}" data-legend-state="${esc(st)}" aria-pressed="${isSelected ? 'true' : 'false'}">
+                    <span class="legend-color legend-color--${legendMod}"></span>
+                    <span>${esc(st)}</span>
+                    <strong class="chart-legend-count">${(statusTotals[st] || 0).toLocaleString('es-PE')}</strong>
+                </button>
+            `;
+        }).join('');
+
+        const toolbarHtml = safeRecords.length ? `
+            <section class="charts-toolbar-card" aria-label="Leyenda interactiva y modo de visualización">
+                <div class="charts-toolbar__head">
+                    <div class="charts-toolbar__meta">
+                        <span class="charts-toolbar__label">Estados operativos</span>
+                        <span class="charts-toolbar__hint">Clic en estado o barra para filtrar</span>
+                    </div>
+                    <div class="chart-mode-toggle" role="group" aria-label="Modo de visualización">
+                        <button type="button" class="chart-mode-btn${isStacked ? ' is-active' : ''}" data-chart-mode="stacked" aria-pressed="${isStacked ? 'true' : 'false'}">Apilado</button>
+                        <button type="button" class="chart-mode-btn${!isStacked ? ' is-active' : ''}" data-chart-mode="grouped" aria-pressed="${!isStacked ? 'true' : 'false'}">Comparar</button>
+                    </div>
+                </div>
+                <div class="chart-legend">${sharedLegendHtml}</div>
+            </section>
+        ` : '';
+
+        const cardsHtml = chartDefs.map(([title, field, isHorizontal, description]) => {
             const sortFn = (field === 'intervalo')
                 ? ((typeof sortIntervals === 'function') ? sortIntervals : (a, b) => String(a).localeCompare(String(b), 'es'))
                 : (field === 'dia'
-                    ? ((a, b) => (typeof sortDias === 'function') ? sortDias(a, b, records) : String(a).localeCompare(String(b), 'es'))
+                    ? ((a, b) => (typeof sortDias === 'function') ? sortDias(a, b, safeRecords) : String(a).localeCompare(String(b), 'es'))
                     : (a, b) => String(a).localeCompare(String(b), 'es'));
 
-            const categories = [...new Set(records.map(r => r[field]))].sort(sortFn);
+            let categories = [...new Set(safeRecords.map(r => r[field]))].filter(v => v !== undefined && v !== null && String(v).trim() !== '').sort(sortFn);
             if (!categories.length) {
-                return `<section class="chart-card"><h3>${esc(title)}</h3><p style="color:#64748b; font-size:12px;">Sin registros para los filtros seleccionados.</p></section>`;
+                return `<section class="chart-card"><div class="chart-card__header"><div><h3>${esc(title)}</h3><p>${esc(description)}</p></div></div><p class="chart-card__empty">Sin registros para los filtros seleccionados.</p></section>`;
             }
 
-            const statusSortFn = (typeof sortOmsStatuses === 'function')
-                ? sortOmsStatuses
-                : ((typeof DomUtils !== 'undefined' && typeof DomUtils.sortOmsStatuses === 'function')
-                    ? DomUtils.sortOmsStatuses
-                    : (a, b) => String(a).localeCompare(String(b), 'es'));
-            const allStates = [...new Set(records.map(r => resolveChartStatusLabel(r)))].sort(statusSortFn);
             const matrixCounts = {};
+            const categoryTotals = {};
             allStates.forEach(st => { matrixCounts[st] = {}; categories.forEach(cat => { matrixCounts[st][cat] = 0; }); });
-            records.forEach(r => {
+            categories.forEach(cat => { categoryTotals[cat] = 0; });
+
+            safeRecords.forEach(r => {
                 const st = resolveChartStatusLabel(r);
                 const cat = r[field];
                 if (matrixCounts[st] && matrixCounts[st][cat] !== undefined) {
                     matrixCounts[st][cat]++;
+                    categoryTotals[cat]++;
                 }
             });
+
+            // Orden descendente por volumen total en contratistas y tipo de falla
+            if (isHorizontal) {
+                categories.sort((a, b) => (categoryTotals[b] - categoryTotals[a]) || String(a).localeCompare(String(b), 'es'));
+            }
+
+            // En Tipo de falla, mostrar Top 6 + fila "Otras N fallas" apilada por estado (expandible)
+            let hiddenFallasCount = 0;
+            const totalCategoriesCount = categories.length;
+            const OTHER_ROW_KEY = '__OTRAS_FALLAS__';
+            if (field === 'falla' && categories.length > 7 && !expandAllFallas) {
+                const topCats = categories.slice(0, 6);
+                const restCats = categories.slice(6);
+                hiddenFallasCount = restCats.length;
+                categoryTotals[OTHER_ROW_KEY] = 0;
+                allStates.forEach(st => {
+                    let sumRest = 0;
+                    restCats.forEach(rc => { sumRest += (matrixCounts[st][rc] || 0); });
+                    matrixCounts[st][OTHER_ROW_KEY] = sumRest;
+                    categoryTotals[OTHER_ROW_KEY] += sumRest;
+                });
+                categories = [...topCats, OTHER_ROW_KEY];
+            }
+
             const series = allStates.map(st => ({
                 name: st,
                 values: categories.map(cat => matrixCounts[st][cat] || 0)
             }));
 
-            const maxVal = Math.max(1, ...series.flatMap(s => s.values));
+            const rowTotals = categories.map(cat => categoryTotals[cat] || 0);
+            const rawMaxVal = isStacked
+                ? Math.max(1, ...rowTotals)
+                : Math.max(1, ...series.flatMap(s => s.values));
+            const maxVal = computeNiceChartMax(rawMaxVal);
+            const grandTotal = safeRecords.length || 1;
+
             const isIntervalo = (field === 'intervalo');
-            const isVerticalMany = !isHorizontal && (isIntervalo || categories.length > 6);
-            const W = isVerticalMany ? 580 : 500;
-            const H = 260;
+            const isDia = (field === 'dia');
+            const W = (!isHorizontal && (isIntervalo || categories.length > 6)) ? 580 : 520;
+            const H = isHorizontal
+                ? Math.max(210, 24 + categories.length * (isStacked ? 34 : Math.max(38, series.length * 10 + 12)))
+                : 256;
+
             let svgContent = '';
 
+            const buildBreakdownAttr = (cIdx) => {
+                return series
+                    .map(s => ({ name: s.name, val: s.values[cIdx] || 0 }))
+                    .filter(item => item.val > 0)
+                    .map(item => `${item.name}:${item.val}`)
+                    .join('|');
+            };
+
             if (isHorizontal) {
-                const leftMargin = 110, topMargin = 14, bottomMargin = 16, rightMargin = 26;
+                const leftMargin = 128;
+                const rightMargin = (field === 'falla') ? 68 : 48;
+                const topMargin = 10;
+                const bottomMargin = 14;
                 const plotW = W - leftMargin - rightMargin;
                 const plotH = H - topMargin - bottomMargin;
-                const groupH = plotH / Math.max(categories.length, 1);
-                const barH = Math.max(4, Math.min(20, (groupH * 0.8) / Math.max(series.length, 1)));
+                const rowH = plotH / Math.max(categories.length, 1);
 
-                categories.forEach((cat, cIdx) => {
-                    const y0 = topMargin + cIdx * groupH + (groupH - barH * series.length) / 2;
-                    series.forEach((s, sIdx) => {
-                        const val = s.values[cIdx] || 0;
-                        const barW = (val / maxVal) * plotW;
-                        const y = y0 + sIdx * barH;
-                        const color = getStatusColor(s.name);
-
-                        if (val > 0) {
-                            svgContent += `<rect class="chart-bar-interactive" data-field="${esc(field)}" data-value="${esc(String(cat))}" data-state="${esc(s.name)}" x="${leftMargin}" y="${y}" width="${Math.max(2, barW)}" height="${barH - 1}" fill="${color}" rx="3" ry="3" tabindex="0" role="button" aria-label="${esc(cat)}, ${esc(s.name)}: ${val} casos. Clic para filtrar."><title>${esc(cat)} - ${esc(s.name)}: ${val} casos (Clic para filtrar)</title></rect>`;
-                            svgContent += `<text x="${leftMargin + barW + 5}" y="${y + barH - 2}" font-size="12" font-weight="800" fill="#0f172a">${val}</text>`;
-                        }
-                    });
-                    const label = esc(String(cat));
-                    svgContent += `<text x="${leftMargin - 6}" y="${y0 + (groupH*0.45)}" text-anchor="end" font-size="13" font-weight="800" fill="#1e293b">${label.length > 15 ? label.substring(0,13)+'…' : label}</text>`;
-                });
-            } else {
-                const leftMargin = isIntervalo ? 20 : 26;
-                const rightMargin = isIntervalo ? 4 : 8;
-                const topMargin = 14, bottomMargin = 38;
-                const plotW = W - leftMargin - rightMargin;
-                const plotH = H - topMargin - bottomMargin;
-                const groupW = plotW / Math.max(categories.length, 1);
-                const barW = Math.max(4, Math.min(24, (groupW * 0.8) / Math.max(series.length, 1)));
-                const catFontSize = (categories.length > 6 || isIntervalo) ? 11 : 13;
-
-                for (let tick = 0; tick <= 4; tick++) {
-                    const val = Math.round(maxVal * tick / 4);
-                    const y = topMargin + plotH - (plotH * tick / 4);
-                    svgContent += `<line x1="${leftMargin}" y1="${y}" x2="${W - rightMargin}" y2="${y}" stroke="#e2e8f0" stroke-dasharray="3 3"/><text x="${leftMargin - 4}" y="${y + 4}" text-anchor="end" font-size="11" font-weight="700" fill="#64748b">${val}</text>`;
+                // Guías verticales muy sutiles en modo apilado
+                for (let tick = 1; tick <= 4; tick++) {
+                    const xTick = leftMargin + (plotW * tick) / 4;
+                    svgContent += `<line x1="${xTick}" y1="${topMargin}" x2="${xTick}" y2="${H - bottomMargin}" stroke="var(--border-subtle, #eef2f7)" stroke-dasharray="2 3"/>`;
                 }
 
                 categories.forEach((cat, cIdx) => {
-                    const x0 = leftMargin + cIdx * groupW + (groupW - barW * series.length) / 2;
-                    series.forEach((s, sIdx) => {
-                        const val = s.values[cIdx] || 0;
-                        const barH = (val / maxVal) * plotH;
-                        const x = x0 + sIdx * barW;
-                        const y = topMargin + plotH - barH;
-                        const color = getStatusColor(s.name);
+                    const isOtherRow = (cat === OTHER_ROW_KEY);
+                    const displayLabel = isOtherRow ? `Otras ${hiddenFallasCount} fallas` : String(cat);
+                    const totalVal = rowTotals[cIdx] || 0;
+                    const breakdown = buildBreakdownAttr(cIdx);
+                    const rowCenterY = topMargin + cIdx * rowH + rowH / 2;
 
-                        if (val > 0) {
-                            svgContent += `<rect class="chart-bar-interactive" data-field="${esc(field)}" data-value="${esc(String(cat))}" data-state="${esc(s.name)}" x="${x}" y="${y}" width="${Math.max(2, barW - 1)}" height="${barH}" fill="${color}" rx="3" ry="3" tabindex="0" role="button" aria-label="${esc(cat)}, ${esc(s.name)}: ${val} casos. Clic para filtrar."><title>${esc(cat)} - ${esc(s.name)}: ${val} casos (Clic para filtrar)</title></rect>`;
-                            svgContent += `<text x="${x + barW/2}" y="${Math.max(topMargin + 11, y - 4)}" text-anchor="middle" font-size="12" font-weight="800" fill="#0f172a">${val}</text>`;
+                    if (isStacked) {
+                        const barH = Math.min(20, Math.max(14, rowH * 0.58));
+                        const y = rowCenterY - barH / 2;
+                        let accX = leftMargin;
+                        const activeSegs = series.filter(s => (s.values[cIdx] || 0) > 0);
+                        const segGap = activeSegs.length > 1 ? 1.5 : 0;
+
+                        // Carril neutro sutil de fondo
+                        svgContent += `<rect x="${leftMargin}" y="${y}" width="${plotW}" height="${barH}" fill="var(--surface-muted, #f1f5f9)" rx="4" ry="4"/>`;
+
+                        series.forEach((s) => {
+                            const val = s.values[cIdx] || 0;
+                            if (val <= 0) return;
+                            const rawSegW = (val / maxVal) * plotW;
+                            const segW = Math.max(2, rawSegW - segGap);
+                            const color = getStatusColor(s.name);
+                            const txtColor = getSegmentTextColor(s.name, color);
+                            const extraAttrs = isOtherRow
+                                ? `data-expand-fallas="true"`
+                                : `data-field="${esc(field)}" data-value="${esc(String(cat))}" data-state="${esc(s.name)}"`;
+                            const actionHint = isOtherRow ? 'Clic para ver todas las fallas' : 'Clic para filtrar';
+
+                            svgContent += `<rect class="chart-bar-interactive${isOtherRow ? ' chart-bar-expand' : ''}" ${extraAttrs} data-category-label="${esc(displayLabel)}" data-total="${totalVal}" data-val="${val}" data-breakdown="${esc(breakdown)}" x="${accX}" y="${y}" width="${segW}" height="${barH}" fill="${color}" rx="4" ry="4" tabindex="0" role="button" aria-label="${esc(displayLabel)}, ${esc(s.name)}: ${val} de ${totalVal} casos. ${actionHint}."></rect>`;
+
+                            if (segW >= 26) {
+                                svgContent += `<text class="chart-seg-val" x="${accX + segW / 2}" y="${y + barH / 2 + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="${txtColor}" pointer-events="none">${val}</text>`;
+                            }
+                            accX += rawSegW;
+                        });
+
+                        const endX = Math.min(W - rightMargin + 6, leftMargin + (totalVal / maxVal) * plotW + 7);
+                        const sharePct = Math.round((totalVal / grandTotal) * 100);
+                        const rightText = (field === 'falla') ? `${totalVal} (${sharePct}%)` : `${totalVal}`;
+                        svgContent += `<text class="chart-total-label" x="${endX}" y="${rowCenterY + 4}" font-size="12" font-weight="800" fill="var(--ink-primary, #17213a)">${rightText}</text>`;
+                    } else {
+                        const barH = Math.max(4, Math.min(12, (rowH * 0.78) / Math.max(series.length, 1)));
+                        const y0 = rowCenterY - (barH * series.length) / 2;
+                        series.forEach((s, sIdx) => {
+                            const val = s.values[cIdx] || 0;
+                            if (val <= 0) return;
+                            const barW = (val / maxVal) * plotW;
+                            const y = y0 + sIdx * barH;
+                            const color = getStatusColor(s.name);
+                            const extraAttrs = isOtherRow
+                                ? `data-expand-fallas="true"`
+                                : `data-field="${esc(field)}" data-value="${esc(String(cat))}" data-state="${esc(s.name)}"`;
+                            svgContent += `<rect class="chart-bar-interactive${isOtherRow ? ' chart-bar-expand' : ''}" ${extraAttrs} data-category-label="${esc(displayLabel)}" data-total="${totalVal}" data-val="${val}" data-breakdown="${esc(breakdown)}" x="${leftMargin}" y="${y}" width="${Math.max(2, barW)}" height="${Math.max(2, barH - 1)}" fill="${color}" rx="2" ry="2" tabindex="0" role="button" aria-label="${esc(displayLabel)}, ${esc(s.name)}: ${val} casos. Clic para filtrar."></rect>`;
+                            svgContent += `<text x="${leftMargin + barW + 4}" y="${y + barH - 1}" font-size="11" font-weight="700" fill="var(--ink-primary, #17213a)">${val}</text>`;
+                        });
+                    }
+
+                    const truncated = displayLabel.length > 16 ? displayLabel.substring(0, 14) + '…' : displayLabel;
+                    svgContent += `<text class="chart-cat-label${isOtherRow ? ' chart-cat-label--other' : ''}" x="${leftMargin - 8}" y="${rowCenterY + 4}" text-anchor="end" font-size="12" font-weight="${isOtherRow ? '700' : '700'}" fill="${isOtherRow ? 'var(--pluz-blue, #3c5a9f)' : 'var(--ink-secondary, #334155)'}">${esc(truncated)}</text>`;
+                });
+            } else {
+                const leftMargin = 32;
+                const rightMargin = 10;
+                const topMargin = 26;
+                const bottomMargin = 34;
+                const plotW = W - leftMargin - rightMargin;
+                const plotH = H - topMargin - bottomMargin;
+                const groupW = plotW / Math.max(categories.length, 1);
+                const catFontSize = (categories.length > 6 || isIntervalo) ? 11 : 12;
+
+                // Banda sutil de zona crítica > 24h en Antigüedad de los casos
+                if (isIntervalo) {
+                    const riskStartIdx = categories.findIndex(cat => getIntervalLowerHours(cat) >= 24);
+                    if (riskStartIdx > 0) {
+                        const riskX = leftMargin + riskStartIdx * groupW;
+                        const riskW = (categories.length - riskStartIdx) * groupW;
+                        svgContent += `<rect x="${riskX}" y="${topMargin}" width="${riskW}" height="${plotH}" fill="var(--plazo-overdue-subtle, #fdecee)" fill-opacity="0.45" rx="4" ry="4"/>`;
+                        svgContent += `<line x1="${riskX}" y1="${topMargin - 4}" x2="${riskX}" y2="${topMargin + plotH}" stroke="var(--plazo-overdue, #e63946)" stroke-opacity="0.45" stroke-dasharray="3 3"/>`;
+                        svgContent += `<text x="${riskX + 5}" y="${topMargin + 10}" font-size="11" font-weight="700" fill="var(--plazo-overdue-text, #991b1b)">&gt; 24h</text>`;
+                    }
+                }
+
+                for (let tick = 0; tick <= 4; tick++) {
+                    const val = Math.round((maxVal * tick) / 4);
+                    const y = topMargin + plotH - (plotH * tick) / 4;
+                    svgContent += `<line x1="${leftMargin}" y1="${y}" x2="${W - rightMargin}" y2="${y}" stroke="${tick === 0 ? 'var(--border-strong, #cbd5e1)' : 'var(--border-subtle, #eef2f7)'}" stroke-dasharray="${tick === 0 ? '' : '3 3'}"/><text x="${leftMargin - 6}" y="${y + 4}" text-anchor="end" font-size="11" font-weight="600" fill="var(--ink-muted, #546377)">${val}</text>`;
+                }
+
+                categories.forEach((cat, cIdx) => {
+                    const totalVal = rowTotals[cIdx] || 0;
+                    const breakdown = buildBreakdownAttr(cIdx);
+                    const colCenterX = leftMargin + cIdx * groupW + groupW / 2;
+
+                    if (isStacked) {
+                        const barW = Math.min(isDia ? 44 : 30, Math.max(14, groupW * 0.56));
+                        const x = colCenterX - barW / 2;
+                        let currentBottomY = topMargin + plotH;
+                        const activeSegs = series.filter(s => (s.values[cIdx] || 0) > 0);
+                        const segGap = activeSegs.length > 1 ? 1.5 : 0;
+
+                        series.forEach((s) => {
+                            const val = s.values[cIdx] || 0;
+                            if (val <= 0) return;
+                            const rawSegH = (val / maxVal) * plotH;
+                            const segH = Math.max(2, rawSegH - segGap);
+                            const y = currentBottomY - rawSegH;
+                            const color = getStatusColor(s.name);
+                            const txtColor = getSegmentTextColor(s.name, color);
+
+                            svgContent += `<rect class="chart-bar-interactive" data-field="${esc(field)}" data-value="${esc(String(cat))}" data-state="${esc(s.name)}" data-category-label="${esc(String(cat))}" data-total="${totalVal}" data-val="${val}" data-breakdown="${esc(breakdown)}" x="${x}" y="${y}" width="${barW}" height="${segH}" fill="${color}" rx="4" ry="4" tabindex="0" role="button" aria-label="${esc(cat)}, ${esc(s.name)}: ${val} de ${totalVal} casos. Clic para filtrar."></rect>`;
+
+                            if (segH >= 18 && barW >= 24) {
+                                svgContent += `<text class="chart-seg-val" x="${colCenterX}" y="${y + segH / 2 + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="${txtColor}" pointer-events="none">${val}</text>`;
+                            }
+                            currentBottomY = y;
+                        });
+
+                        if (totalVal > 0) {
+                            const totalY = Math.max(13, currentBottomY - 6);
+                            svgContent += `<text class="chart-total-label" x="${colCenterX}" y="${totalY}" text-anchor="middle" font-size="12" font-weight="800" fill="var(--ink-primary, #17213a)">${totalVal}</text>`;
                         }
-                    });
-                    const label = esc(String(cat));
-                    svgContent += `<text x="${leftMargin + cIdx * groupW + groupW/2}" y="${topMargin + plotH + 19}" text-anchor="middle" font-size="${catFontSize}" font-weight="800" fill="#1e293b">${label}</text>`;
+                    } else {
+                        const barW = Math.max(4, Math.min(20, (groupW * 0.78) / Math.max(series.length, 1)));
+                        const x0 = colCenterX - (barW * series.length) / 2;
+                        series.forEach((s, sIdx) => {
+                            const val = s.values[cIdx] || 0;
+                            if (val <= 0) return;
+                            const barH = (val / maxVal) * plotH;
+                            const x = x0 + sIdx * barW;
+                            const y = topMargin + plotH - barH;
+                            const color = getStatusColor(s.name);
+                            svgContent += `<rect class="chart-bar-interactive" data-field="${esc(field)}" data-value="${esc(String(cat))}" data-state="${esc(s.name)}" data-category-label="${esc(String(cat))}" data-total="${totalVal}" data-val="${val}" data-breakdown="${esc(breakdown)}" x="${x}" y="${y}" width="${Math.max(2, barW - 1)}" height="${barH}" fill="${color}" rx="2" ry="2" tabindex="0" role="button" aria-label="${esc(cat)}, ${esc(s.name)}: ${val} casos. Clic para filtrar."></rect>`;
+                            svgContent += `<text x="${x + barW / 2}" y="${Math.max(12, y - 5)}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--ink-primary, #17213a)">${val}</text>`;
+                        });
+                    }
+
+                    svgContent += `<text x="${colCenterX}" y="${topMargin + plotH + 18}" text-anchor="middle" font-size="${catFontSize}" font-weight="700" fill="var(--ink-secondary, #334155)">${esc(String(cat))}</text>`;
                 });
             }
 
-            const legendHtml = series.map((s) => `
-                <div class="chart-legend-item">
-                    <span class="legend-color" style="background:${getStatusColor(s.name)}"></span>
-                    <span>${esc(s.name)}</span>
-                </div>
-            `).join('');
+            // Badge informativo contextual en el header de cada tarjeta
+            let headerRightHtml = '';
+            if (field === 'falla' && totalCategoriesCount > 7) {
+                headerRightHtml = `<button type="button" class="chart-card__action-btn" data-expand-fallas="true">${expandAllFallas ? 'Mostrar Top 6' : `Ver todas (${totalCategoriesCount})`}</button>`;
+            } else if (isDia && categories.length >= 2) {
+                const lastVal = rowTotals[rowTotals.length - 1] || 0;
+                const prevVal = rowTotals[rowTotals.length - 2] || 0;
+                const diffPct = prevVal > 0 ? Math.round(((lastVal - prevVal) / prevVal) * 100) : 0;
+                const sign = diffPct > 0 ? '+' : '';
+                const deltaCls = diffPct > 0 ? 'chart-delta--up' : (diffPct < 0 ? 'chart-delta--down' : '');
+                headerRightHtml = `<div class="chart-card__pill ${deltaCls}"><span>${esc(String(categories[categories.length - 1]))}</span> <strong>${lastVal}</strong> <small>(${sign}${diffPct}%)</small></div>`;
+            } else if (field === 'empresa') {
+                const pendTotal = statusTotals['Pendiente'] || 0;
+                const pendPct = Math.round((pendTotal / grandTotal) * 100);
+                headerRightHtml = `<div class="chart-card__pill"><span>Total</span> <strong>${safeRecords.length.toLocaleString('es-PE')}</strong>${pendTotal > 0 ? ` <small>· ${pendPct}% pend.</small>` : ''}</div>`;
+            } else if (isIntervalo) {
+                const over24 = categories.reduce((acc, cat, idx) => acc + (getIntervalLowerHours(cat) >= 24 ? (rowTotals[idx] || 0) : 0), 0);
+                if (over24 > 0) {
+                    headerRightHtml = `<div class="chart-card__pill chart-delta--up"><span>&gt; 24h</span> <strong>${over24}</strong> <small>(${Math.round((over24 / grandTotal) * 100)}%)</small></div>`;
+                }
+            }
 
             return `
-                <section class="chart-card">
+                <section class="chart-card" data-chart-field="${esc(field)}">
                     <div class="chart-card__header">
                         <div><h3>${esc(title)}</h3><p>${esc(description)}</p></div>
+                        ${headerRightHtml}
                     </div>
-                    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Gráfico: ${esc(title)}, ${records.length} casos" style="width:100%; height:250px; overflow:visible;">${svgContent}</svg>
-                    <div class="chart-legend">${legendHtml}</div>
+                    <svg class="chart-card__svg" viewBox="0 0 ${W} ${H}" height="${Math.min(H, 340)}" role="group" aria-label="Gráfico: ${esc(title)}, ${safeRecords.length} casos">${svgContent}</svg>
                 </section>
             `;
         }).join('');
+
+        target.innerHTML = toolbarHtml + cardsHtml;
     }
 
     /**
@@ -15787,8 +16550,8 @@
         const COLOR_EJECUCION = '#6cab5e';
         const COLOR_ASIGNADO = '#3c5a9f';
         const COLOR_PENDIENTE = '#e63946';
-        const COLOR_LINEA = '#e2e8f0';
-        const COLOR_TEXTO_MUTED = '#64748b';
+        const COLOR_LINEA = '#dfe5ef';
+        const COLOR_TEXTO_MUTED = '#546377';
 
         const { x, y, width, height, title, categories, seriesData } = opts;
 
@@ -15798,31 +16561,31 @@
         ctx.lineWidth = 1;
         ctx.strokeRect(x, y, width, height);
 
-        ctx.fillStyle = '#1d4ed8';
-        ctx.font = 'bold 15px system-ui, -apple-system, sans-serif';
+        ctx.fillStyle = COLOR_ASIGNADO;
+        ctx.font = 'bold 15px Inter, system-ui, -apple-system, sans-serif';
         ctx.textAlign = 'left';
         ctx.fillText(title, x + 12, y + 22);
 
-        const legendX = x + width - 210;
+        const legendX = x + width - 220;
         ctx.fillStyle = COLOR_EJECUCION;
         ctx.fillRect(legendX, y + 12, 9, 9);
-        ctx.fillStyle = '#475569';
-        ctx.font = 'bold 10px system-ui, sans-serif';
+        ctx.fillStyle = '#334155';
+        ctx.font = 'bold 11px Inter, system-ui, sans-serif';
         ctx.fillText('En Ejecución', legendX + 13, y + 20);
 
         ctx.fillStyle = COLOR_ASIGNADO;
-        ctx.fillRect(legendX + 78, y + 12, 9, 9);
-        ctx.fillStyle = '#475569';
-        ctx.fillText('Asignado', legendX + 91, y + 20);
+        ctx.fillRect(legendX + 82, y + 12, 9, 9);
+        ctx.fillStyle = '#334155';
+        ctx.fillText('Asignado', legendX + 95, y + 20);
 
         ctx.fillStyle = COLOR_PENDIENTE;
-        ctx.fillRect(legendX + 142, y + 12, 9, 9);
-        ctx.fillStyle = '#475569';
-        ctx.fillText('Pendiente', legendX + 155, y + 20);
+        ctx.fillRect(legendX + 150, y + 12, 9, 9);
+        ctx.fillStyle = '#334155';
+        ctx.fillText('Pendiente', legendX + 163, y + 20);
 
         if (!categories || categories.length === 0) {
             ctx.fillStyle = COLOR_TEXTO_MUTED;
-            ctx.font = 'italic 11px system-ui, sans-serif';
+            ctx.font = 'italic 11px Inter, system-ui, sans-serif';
             ctx.textAlign = 'center';
             ctx.fillText('Sin datos disponibles', x + width / 2, y + height / 2);
             return;
@@ -15844,7 +16607,7 @@
         });
 
         const numTicks = 3;
-        ctx.strokeStyle = '#f1f5f9';
+        ctx.strokeStyle = '#f3f5fa';
         ctx.lineWidth = 1;
         for (let i = 0; i <= numTicks; i++) {
             const val = Math.round((maxVal * i) / numTicks);
@@ -15854,8 +16617,8 @@
             ctx.lineTo(plotX + plotW, gy);
             ctx.stroke();
 
-            ctx.fillStyle = '#64748b';
-            ctx.font = 'bold 10px system-ui, sans-serif';
+            ctx.fillStyle = COLOR_TEXTO_MUTED;
+            ctx.font = 'bold 11px Inter, system-ui, sans-serif';
             ctx.textAlign = 'right';
             ctx.fillText(String(val), plotX - 4, gy + 3);
         }
@@ -15865,7 +16628,7 @@
         const barW = Math.max(4, Math.min(18, (groupW * 0.78) / 3));
         const barGap = 2;
         const totalBarsW = barW * 3 + barGap * 2;
-        const catFontSize = numGroups > 5 ? '9px' : '10px';
+        const catFontSize = '11px';
 
         categories.forEach((cat, idx) => {
             const ejecVal = (seriesData && seriesData.ejecucion && seriesData.ejecucion[idx]) || 0;
@@ -15935,6 +16698,10 @@
         updateKpiCards,
         resolveChartStatusLabel,
         handleChartBarClick,
+        handleLegendStateClick,
+        setChartViewMode,
+        toggleExpandAllFallas,
+        computeNiceChartMax,
         renderModernCharts,
         drawVerticalGroupedBarChart,
         renderContractorReportCanvas
@@ -16043,25 +16810,25 @@
         if (!card) return;
         const svc = getOperaLogSvc();
         if (!svc) {
-            card.style.display = 'none';
+            card.hidden = true;
             card.innerHTML = '';
             return;
         }
         const match = svc.findMatchByJcName(jcName, currentSupervisorEmpresa);
         if (!match) {
-            card.style.display = 'none';
+            card.hidden = true;
             card.innerHTML = '';
             return;
         }
         const esc = (typeof escapeHtml === 'function') ? escapeHtml : (s => String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' })[c]));
         const inner = buildJcContactMarkup(match, esc);
         if (!inner) {
-            card.style.display = 'none';
+            card.hidden = true;
             card.innerHTML = '';
             return;
         }
         card.innerHTML = `<span class="sup-jc-contact-name">👷 ${esc(match.nombres)}</span><div class="sup-jc-contact-meta">${inner}</div>`;
-        card.style.display = 'flex';
+        card.hidden = false;
     }
 
     function updateHeroJcOperaLogMeta() {
@@ -16194,7 +16961,7 @@
 
         if (history.length === 0) {
             container.innerHTML = `
-                <div style="text-align: center; padding: 25px 12px; color: #94a3b8; font-size: 11px; background: #fff; border-radius: 6px; border: 1px dashed #cbd5e1;">
+                <div class="sup-timeline-empty">
                     🛡️ Aún no hay registros de supervisión para el ticket #${esc(ticket)}.<br>
                     Selecciona un estado y escribe una novedad arriba para comenzar la bitácora.
                 </div>
@@ -16235,14 +17002,14 @@
                     const fInfo = getSupervisorFinEstimadoInfo(ticketRec);
                     if (fInfo && fInfo.isOverdue) {
                         finEstHtml = `
-                            <div style="font-size: 10.5px; color: #92400e; margin-bottom: 3px; font-weight: 700; background: #fef3c7; padding: 2px 7px; border-radius: 4px; border: 1px solid #fde68a; display: inline-flex; align-items: center; gap: 4px;">
+                            <div class="sup-timeline-eta sup-timeline-eta--overdue">
                                 <span>⚠️</span>
                                 <span>Fin Estimado VENCIDO: <b>${esc(fInfo.fullLabel)}</b> (${esc(fInfo.timeLabel)})</span>
                             </div>
                         `;
                     } else if (fInfo) {
                         finEstHtml = `
-                            <div style="font-size: 10.5px; color: #0369a1; margin-bottom: 3px; font-weight: 600;">
+                            <div class="sup-timeline-eta sup-timeline-eta--ok">
                                 ⏱️ Fin Estimado: <b>${esc(fInfo.fullLabel)}</b>
                             </div>
                         `;
@@ -16250,7 +17017,7 @@
                 }
                 if (!finEstHtml) {
                     finEstHtml = `
-                        <div style="font-size: 10.5px; color: #b45309; margin-bottom: 3px; font-weight: 600;">
+                        <div class="sup-timeline-eta sup-timeline-eta--warn">
                             ⏱️ Fin Estimado: <span>${esc(fmtShort(entry.finEstimado) || entry.finEstimado)}</span>
                         </div>
                     `;
@@ -16259,31 +17026,31 @@
 
             return `
                 <div class="sup-timeline-card ${cardModifier} ${isLatest ? 'is-latest-entry' : ''}">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-wrap: wrap; gap: 4px;">
-                        <div style="display: flex; align-items: center; gap: 4px; flex-wrap: wrap;">
+                    <div class="sup-timeline-card-head">
+                        <div class="sup-timeline-badges">
                             ${isLatest ? `<span class="sup-timeline-latest-badge">📌 ÚLTIMA</span>` : ''}
                             <span class="sup-status-badge ${opBadgeClass}">⚙️ ${esc(opEst)}</span>
                             ${critEst ? `<span class="sup-status-badge ${critBadgeClass}">⚡ ${esc(critEst)}</span>` : ''}
                         </div>
-                        <span style="font-size: 10px; color: #64748b; font-weight: 600;">🕒 ${esc(entry.fecha || '')}</span>
+                        <span class="sup-timeline-time">🕒 ${esc(entry.fecha || '')}</span>
                     </div>
                     ${jcVal ? `
-                        <div style="font-size: 11px; color: #0f172a; margin-bottom: 3px; font-weight: 700;">
-                            JC: <span style="font-weight: 600; color: #1e293b;">${esc(jcVal)}</span>
+                        <div class="sup-timeline-jc">
+                            JC: <span class="sup-timeline-jc-val">${esc(jcVal)}</span>
                         </div>
                     ` : ''}
                     ${finEstHtml}
                     ${opDet ? `
-                        <div style="font-size: 11px; color: #1e293b; line-height: 1.35; margin-bottom: 4px;">
+                        <div class="sup-timeline-det">
                             <b>Operativo:</b> ${esc(opDet)}
                         </div>
                     ` : ''}
                     ${critDet ? `
-                        <div style="font-size: 11px; color: #9d174d; line-height: 1.35; margin-bottom: 4px;">
+                        <div class="sup-timeline-det sup-timeline-det--crit">
                             <b>Criticidad:</b> ${esc(critDet)}
                         </div>
                     ` : ''}
-                    <div style="font-size: 9.5px; color: #94a3b8; text-align: right;">
+                    <div class="sup-timeline-author">
                         Registrado por: <b>${esc(entry.usuario || 'PLUZ')}</b>
                     </div>
                 </div>
@@ -16415,8 +17182,9 @@
         if (inLlave) inLlave.value = '';
         if (inDesc) inDesc.value = '';
         if (feedback) {
-            feedback.style.display = 'none';
+            feedback.hidden = true;
             feedback.textContent = '';
+            feedback.className = 'sup-bitacora-feedback';
         }
         chips.forEach(btn => {
             btn.classList.remove('active');
@@ -16475,14 +17243,18 @@
         if (sAli) sAli.textContent = currentSupervisorAlimentador || 'N/A';
         if (sFal) sFal.textContent = clean(rec.falla) || 'Sin falla especificada';
 
-        if (feedback) feedback.style.display = 'none';
+        if (feedback) {
+            feedback.hidden = true;
+            feedback.textContent = '';
+            feedback.className = 'sup-save-feedback';
+        }
         const fmtDateTimeLocal = (typeof formatForDateTimeLocal === 'function') ? formatForDateTimeLocal : (v => v);
         if (inFinEst) inFinEst.value = (supLatest && supLatest.finEstimado) ? fmtDateTimeLocal(supLatest.finEstimado) : '';
 
         // Hero Card oculto: la última novedad ahora se destaca directamente arriba de la Línea de Tiempo
         const heroEl = document.getElementById("supHeroLatestContainer");
         if (heroEl) {
-            heroEl.style.display = "none";
+            heroEl.hidden = true;
             heroEl.innerHTML = "";
         }
 
@@ -16492,7 +17264,7 @@
                 ? window.ContractorSupervisionService.renderPluzModalContractorCardHtml(cleanTicket)
                 : '';
             contractorCardEl.innerHTML = cardHtml;
-            contractorCardEl.style.display = cardHtml ? "block" : "none";
+            contractorCardEl.hidden = !cardHtml;
         }
 
         if (inJc) inJc.value = clean(supLatest ? supLatest.jefeCuadrilla : '');
@@ -16519,7 +17291,7 @@
         // Bitácora Permanente de SED (columna derecha)
         resetSedBitacoraForm();
         const bdConfigEl = document.getElementById('supBitacoraBdConfig');
-        if (bdConfigEl) bdConfigEl.style.display = 'none';
+        if (bdConfigEl) bdConfigEl.hidden = true;
         renderSedBitacoraPanel(currentSupervisorSed);
         const sedSvc = getSedBitacoraSvc();
         if (sedSvc && typeof sedSvc.isSedBitacoraLoaded === 'function' && !sedSvc.isSedBitacoraLoaded() && typeof sedSvc.loadSedBitacoraFromApi === 'function') {
@@ -16532,9 +17304,26 @@
 
         if (modal) {
             modal.style.display = "flex";
-            setTimeout(() => {
-                if (inDetOp) inDetOp.focus();
-            }, 100);
+            if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.openModal === 'function') {
+                ModalA11y.openModal(modal, {
+                    role: 'dialog',
+                    initialFocus: inDetOp,
+                    focusDelay: 100,
+                    canClose: () => {
+                        const dd = document.getElementById('supJcDropdown');
+                        if (dd && !dd.hidden) {
+                            hideJcDropdown();
+                            return false;
+                        }
+                        return true;
+                    },
+                    onClose: closeSupervisorModal
+                });
+            } else {
+                setTimeout(() => {
+                    if (inDetOp) inDetOp.focus();
+                }, 100);
+            }
         }
     }
 
@@ -16545,9 +17334,14 @@
         if (typeof document !== 'undefined') {
             hideJcDropdown();
             const bdConfigEl = document.getElementById('supBitacoraBdConfig');
-            if (bdConfigEl) bdConfigEl.style.display = 'none';
+            if (bdConfigEl) bdConfigEl.hidden = true;
             const modal = document.getElementById("supervisorModalOverlay");
-            if (modal) modal.style.display = "none";
+            if (modal) {
+                modal.style.display = "none";
+                if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.closeModal === 'function') {
+                    ModalA11y.closeModal(modal);
+                }
+            }
         }
         currentSupervisorTicket = null;
         currentSupervisorEmpresa = '';
@@ -16591,16 +17385,24 @@
 
         if (inputTickets) inputTickets.value = '';
         if (previewList) previewList.innerHTML = '';
-        if (previewContainer) previewContainer.style.display = 'none';
+        if (previewContainer) previewContainer.hidden = true;
         if (alertEl) {
-            alertEl.style.display = 'none';
+            alertEl.hidden = true;
             alertEl.textContent = '';
+            alertEl.className = 'ops-alert';
         }
 
         setBulkPluzSelectedEstado('EN EJECUCION');
         updateBulkPluzCounter();
         modal.style.display = 'flex';
-        if (inputTickets) {
+        if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.openModal === 'function') {
+            ModalA11y.openModal(modal, {
+                role: 'dialog',
+                initialFocus: inputTickets,
+                focusDelay: 80,
+                onClose: closeBulkPluzModal
+            });
+        } else if (inputTickets) {
             setTimeout(() => inputTickets.focus(), 80);
         }
     }
@@ -16611,7 +17413,12 @@
     function closeBulkPluzModal() {
         if (typeof document === 'undefined') return;
         const modal = document.getElementById('bulkPluzModalOverlay');
-        if (modal) modal.style.display = 'none';
+        if (modal) {
+            modal.style.display = 'none';
+            if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.closeModal === 'function') {
+                ModalA11y.closeModal(modal);
+            }
+        }
     }
 
     /**
@@ -16667,10 +17474,10 @@
 
         if (previewContainer && previewList) {
             if (total === 0) {
-                previewContainer.style.display = 'none';
+                previewContainer.hidden = true;
                 previewList.innerHTML = '';
             } else {
-                previewContainer.style.display = 'block';
+                previewContainer.hidden = false;
                 if (previewSummary) {
                     previewSummary.textContent = `${total} total | ${assignedJcCount} con JC | ${assignedFinCount} con Hora Límite | ${matched} en OMS`;
                 }
@@ -16678,13 +17485,13 @@
                 previewList.innerHTML = items.map(it => {
                     const inOms = activeSet.has(it.ticket.toLowerCase());
                     const omsBadge = inOms
-                        ? `<span style="display: inline-block; background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; border-radius: 3px; padding: 0 4px; font-size: 9px; font-weight: 700;">OMS ✓</span>`
-                        : `<span style="display: inline-block; background: #f1f5f9; color: #64748b; border: 1px solid #cbd5e1; border-radius: 3px; padding: 0 4px; font-size: 9px;">no en vista</span>`;
+                        ? `<span class="bulk-preview-oms bulk-preview-oms--in">OMS ✓</span>`
+                        : `<span class="bulk-preview-oms bulk-preview-oms--out">no en vista</span>`;
                     const jcBadge = it.jc
-                        ? `<span style="font-weight: 700; color: #0369a1; background: #e0f2fe; padding: 2px 6px; border-radius: 4px; border: 1px solid #bae6fd; font-size: 10px;">👷 ${it.jc}</span>`
-                        : `<span style="font-style: italic; color: #94a3b8; font-size: 10px;">(Sin JC)</span>`;
+                        ? `<span class="bulk-preview-jc">👷 ${it.jc}</span>`
+                        : `<span class="bulk-preview-muted">(Sin JC)</span>`;
                     
-                    let finBadge = `<span style="font-style: italic; color: #94a3b8; font-size: 10px;">(Sin hora límite)</span>`;
+                    let finBadge = `<span class="bulk-preview-muted">(Sin hora límite)</span>`;
                     if (it.finEstimado) {
                         let displayTime = '';
                         if (it.finEstimado.startsWith(limaToday)) {
@@ -16699,16 +17506,16 @@
                                 displayTime = it.finEstimado;
                             }
                         }
-                        finBadge = `<span style="color: #b45309; background: #fef3c7; border: 1px solid #fde68a; padding: 1px 6px; border-radius: 4px; font-weight: 700; font-size: 10px;">⏱️ Fin Est: ${displayTime}</span>`;
+                        finBadge = `<span class="bulk-preview-fin">⏱️ Fin Est: ${displayTime}</span>`;
                     }
 
                     return `
-                        <div style="display: flex; justify-content: space-between; align-items: center; background: #ffffff; padding: 4px 8px; border-radius: 4px; border: 1px solid #e2e8f0; gap: 8px;">
-                            <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
-                                <span style="font-weight: 700; color: #1e293b; font-family: monospace;">#${it.ticket}</span>
+                        <div class="bulk-preview-row">
+                            <div class="bulk-preview-left">
+                                <span class="bulk-preview-ticket">#${it.ticket}</span>
                                 ${omsBadge}
                             </div>
-                            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end;">
+                            <div class="bulk-preview-right">
                                 ${jcBadge}
                                 ${finBadge}
                             </div>
@@ -16745,6 +17552,9 @@
 
         if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
             window.addEventListener('keydown', (e) => {
+                if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.hasOpenModal === 'function' && ModalA11y.hasOpenModal()) {
+                    return;
+                }
                 const mBulk = document.getElementById('bulkPluzModalOverlay');
                 if (e.key === 'Escape' && mBulk && mBulk.style.display !== 'none') {
                     closeBulkPluzModal();
@@ -16972,8 +17782,8 @@
         const feedback = document.getElementById('supBitacoraFeedback');
         if (!feedback) return;
         feedback.textContent = msg;
-        feedback.style.color = isError ? '#b91c1c' : '#15803d';
-        feedback.style.display = msg ? 'inline-block' : 'none';
+        feedback.className = `sup-bitacora-feedback ${isError ? 'sup-feedback--error' : 'sup-feedback--success'}`;
+        feedback.hidden = !msg;
     }
 
     function initSedBitacoraEvents() {
@@ -17085,8 +17895,7 @@
 
         if (btnToggleBd && bdConfigBox) {
             btnToggleBd.addEventListener('click', () => {
-                const isHidden = bdConfigBox.style.display === 'none' || !bdConfigBox.style.display;
-                bdConfigBox.style.display = isHidden ? 'block' : 'none';
+                bdConfigBox.hidden = !bdConfigBox.hidden;
                 if (isHidden) {
                     const svc = getSedBitacoraSvc();
                     if (inScriptUrl && svc && typeof svc.getCustomBitacoraScriptUrl === 'function') {
@@ -17333,12 +18142,15 @@
         const tableHeaders = document.querySelectorAll("#tdOmsTable th[data-sort]");
         tableHeaders.forEach(th => {
             const key = th.getAttribute("data-sort");
-            const label = th.getAttribute("data-label");
+            const label = th.getAttribute("data-short-label") || th.getAttribute("data-label");
+            const target = th.querySelector('.td-sort-btn') || th;
             if (key === currentSortCol) {
-                const icon = currentSortDir === 'asc' ? ' ▲' : ' ▼';
-                th.innerHTML = `${label} <span style="color: #38bdf8; font-weight: bold;">${icon}</span>`;
+                const icon = currentSortDir === 'asc' ? '▲' : '▼';
+                th.setAttribute('aria-sort', currentSortDir === 'asc' ? 'ascending' : 'descending');
+                target.innerHTML = `${label} <span class="td-sort-icon td-sort-icon--active" aria-hidden="true">${icon}</span>`;
             } else {
-                th.innerHTML = `${label} <span style="opacity: 0.3; font-size: 9px;">↕</span>`;
+                th.setAttribute('aria-sort', 'none');
+                target.innerHTML = `${label} <span class="td-sort-icon" aria-hidden="true">↕</span>`;
             }
         });
     }
@@ -17364,9 +18176,9 @@
         const lblFilterQC = document.getElementById("lblFilterQuanticoCritico");
         const lblFilterOverdue = document.getElementById("lblFilterOverdue");
 
-        if (thSupOp) thSupOp.style.display = isPluz ? "" : "none";
-        if (thSupCrit) thSupCrit.style.display = isPluz ? "" : "none";
-        if (thContractorSup) thContractorSup.style.display = isContractorSup ? "" : "none";
+        if (thSupOp) thSupOp.hidden = !isPluz;
+        if (thSupCrit) thSupCrit.hidden = !isPluz;
+        if (thContractorSup) thContractorSup.hidden = !isContractorSup;
         if (lblFilterQC) lblFilterQC.style.display = isPluz ? "inline-flex" : "none";
         if (lblFilterOverdue) lblFilterOverdue.style.display = isPluz ? "inline-flex" : "none";
 
@@ -17388,13 +18200,16 @@
                     String(r.odm || '').toLowerCase().includes(query) ||
                     String(r.hora_inicio || r.fecha_inicio || '').toLowerCase().includes(query);
                 if (baseMatch) return true;
-                if (isPluz && typeof getSupervisorDataForTicket === 'function') {
-                    const sup = getSupervisorDataForTicket(r.ticket);
-                    if (sup && sup.latest) {
-                        return String(sup.latest.estadoOperativo || sup.latest.estado || '').toLowerCase().includes(query) ||
-                               String(sup.latest.detalleOperativo || sup.latest.detalle || '').toLowerCase().includes(query) ||
-                               String(sup.latest.estadoCritico || '').toLowerCase().includes(query) ||
-                               String(sup.latest.detalleCritico || '').toLowerCase().includes(query);
+                if (isPluz) {
+                    if (String(r.tecnico_fsm || '').toLowerCase().includes(query)) return true;
+                    if (typeof getSupervisorDataForTicket === 'function') {
+                        const sup = getSupervisorDataForTicket(r.ticket);
+                        if (sup && sup.latest) {
+                            return String(sup.latest.estadoOperativo || sup.latest.estado || '').toLowerCase().includes(query) ||
+                                   String(sup.latest.detalleOperativo || sup.latest.detalle || '').toLowerCase().includes(query) ||
+                                   String(sup.latest.estadoCritico || '').toLowerCase().includes(query) ||
+                                   String(sup.latest.detalleCritico || '').toLowerCase().includes(query);
+                        }
                     }
                 }
                 return false;
@@ -17459,7 +18274,7 @@
         if (filtered.length === 0) {
             const emptyMsg = query ? "No hay casos pendientes que coincidan con la búsqueda." : "No hay casos pendientes.";
             const colSpanCount = isPluz ? 13 : (isContractorSup ? 12 : 11);
-            tableBody.innerHTML = `<tr><td colspan="${colSpanCount}" style="text-align: center; padding: 20px; color: #64748b;">${emptyMsg}</td></tr>`;
+            tableBody.innerHTML = `<tr><td colspan="${colSpanCount}" class="td-empty-cell">${emptyMsg}</td></tr>`;
             return;
         }
 
@@ -17468,10 +18283,9 @@
         const getBadgeClass = (typeof getSupervisorBadgeClass === 'function') ? getSupervisorBadgeClass : (typeof SupervisorService !== 'undefined' ? SupervisorService.getSupervisorBadgeClass : () => 'sup-status-generic');
         const getCritBadge = (typeof getCriticoBadgeClass === 'function') ? getCriticoBadgeClass : (typeof SupervisorService !== 'undefined' ? SupervisorService.getCriticoBadgeClass : () => 'sup-status-normal');
 
-        tableBody.innerHTML = filtered.map((r, idx) => {
+        tableBody.innerHTML = filtered.map((r) => {
             const stateClass = getStatusClass(r.estado);
 
-            const bg = idx % 2 === 0 ? "#ffffff" : "#f8fafc";
             const overdueInfo = (isPluz && typeof getSupervisorFinEstimadoInfo === 'function') ? getSupervisorFinEstimadoInfo(r) : null;
             const isOverdue = !!(overdueInfo && overdueInfo.isOverdue);
             let hasFsmMismatch = false;
@@ -17487,8 +18301,6 @@
                     fsmMismatchNoteHtml = `<div class="td-fsm-mismatch-note" title="Técnico en SAP/FSM distinto al asignado en sistema">⚠️ FSM: ${esc(discrepancy.fsmTecnico)}</div>`;
                 }
             }
-            const rowBg = isOverdue ? "#fffbeb" : bg;
-            const rowBorderLeft = isOverdue ? "border-left: 4px solid #f59e0b;" : "";
             const rowClasses = [];
             if (isOverdue) rowClasses.push("row-sup-overdue");
             if (hasFsmMismatch) rowClasses.push("row-fsm-tech-mismatch");
@@ -17521,30 +18333,30 @@
                     const opSnippet = opDetalle ? esc(opDetalle.length > 40 ? opDetalle.slice(0, 37) + '...' : opDetalle) : '';
 
                     supOperativoTdHtml = `
-                        <td data-label="Estado (PLUZ)" style="padding: 6px 10px; min-width: 140px;">
-                            <div class="sup-cell-top" style="display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-bottom: 2px;">
+                        <td data-label="Estado (PLUZ)" class="td-cell-sup">
+                            <div class="sup-cell-top">
                                 <span class="sup-status-badge ${opBadgeClass}">${esc(opEstado)}</span>
                                 ${contractorIndicatorHtml}
                                 <button type="button" class="btn-sup-action" onclick="openSupervisorModal('${esc(r.ticket)}')" title="Historial (${countHist}) - Clic para actualizar" aria-label="Actualizar estado operativo">
                                     🔄
                                 </button>
                             </div>
-                            ${opJc ? `<div style="font-size: 10px; font-weight: 700; color: #1e293b; line-height: 1.2;">JC: ${esc(opJc)}</div>` : ''}
+                            ${opJc ? `<div class="sup-cell-jc">JC: ${esc(opJc)}</div>` : ''}
                             ${opJcPhone ? `<div class="sup-cell-jc-phone"><span>📞 ${esc(opJcPhone.display)}</span><button type="button" class="sup-jc-copy-btn sup-jc-copy-btn-xs" onclick="event.stopPropagation(); if(typeof OperaLogService!=='undefined') OperaLogService.copyPhoneNumber('${esc(opJcPhone.digits)}', this);" title="Copiar celular" aria-label="Copiar celular">📋</button></div>` : ''}
                             ${overdueInfo ? (
                                 overdueInfo.isOverdue ? `
-                                    <div class="sup-eta-tag overdue" style="margin-top: 3px;" title="Fin estimado: ${esc(overdueInfo.fullLabel)} (vencido hace ${esc(overdueInfo.timeLabel)})">
+                                    <div class="sup-eta-tag overdue" title="Fin estimado: ${esc(overdueInfo.fullLabel)} (vencido hace ${esc(overdueInfo.timeLabel)})">
                                         <span>⚠️</span>
                                         <span>VENCIDO (${esc(overdueInfo.timeLabel)})</span>
                                     </div>
                                 ` : (!overdueInfo.isDone ? `
-                                    <div class="sup-eta-tag pending" style="margin-top: 3px;" title="Fin estimado: ${esc(overdueInfo.fullLabel)}">
+                                    <div class="sup-eta-tag pending" title="Fin estimado: ${esc(overdueInfo.fullLabel)}">
                                         <span>⏱️</span>
                                         <span>Fin: ${esc(overdueInfo.shortTime)}</span>
                                     </div>
                                 ` : '')
                             ) : ''}
-                            ${opSnippet ? `<div style="font-size: 10px; color: #475569; font-style: italic; line-height: 1.2;" title="${esc(opDetalle)}">"${opSnippet}"</div>` : ''}
+                            ${opSnippet ? `<div class="sup-cell-snippet" title="${esc(opDetalle)}">"${opSnippet}"</div>` : ''}
                         </td>
                     `;
 
@@ -17555,20 +18367,20 @@
                     const critSnippet = !isNaCritDetalle ? esc(rawCritDetalle.length > 40 ? rawCritDetalle.slice(0, 37) + '...' : rawCritDetalle) : '';
 
                     supCriticoTdHtml = `
-                        <td data-label="Criticidad (PLUZ)" style="padding: 6px 10px; min-width: 130px;">
+                        <td data-label="Criticidad (PLUZ)" class="td-cell-crit">
                             ${critEstado ? `
-                                <div style="margin-bottom: 2px;">
+                                <div class="sup-cell-crit-wrap">
                                     <span class="sup-status-badge ${critBadgeClass}">${esc(critEstado)}</span>
                                 </div>
-                                ${critSnippet ? `<div style="font-size: 10px; color: #831843; font-style: italic; line-height: 1.2;" title="${esc(rawCritDetalle)}">"${critSnippet}"</div>` : ''}
+                                ${critSnippet ? `<div class="sup-cell-crit-snippet" title="${esc(rawCritDetalle)}">"${critSnippet}"</div>` : ''}
                             ` : `
-                                <span style="font-size: 10px; color: #94a3b8;">NORMAL</span>
+                                <span class="sup-cell-muted">NORMAL</span>
                             `}
                         </td>
                     `;
                 } else {
                     supOperativoTdHtml = `
-                        <td data-label="Estado (PLUZ)" style="padding: 6px 10px; white-space: nowrap;">
+                        <td data-label="Estado (PLUZ)" class="td-cell-sup">
                             <div class="sup-cell-top">
                                 <button type="button" class="btn-sup-new" onclick="openSupervisorModal('${esc(r.ticket)}')" title="Registrar novedad de supervisión PLUZ">
                                     ➕ Registrar
@@ -17578,8 +18390,8 @@
                         </td>
                     `;
                     supCriticoTdHtml = `
-                        <td data-label="Criticidad (PLUZ)" style="padding: 6px 10px; white-space: nowrap;">
-                            <span style="font-size: 10px; color: #94a3b8;">--</span>
+                        <td data-label="Criticidad (PLUZ)" class="td-cell-crit">
+                            <span class="sup-cell-muted">--</span>
                         </td>
                     `;
                 }
@@ -17603,8 +18415,8 @@
                             </div>` : '';
 
             return `
-                <tr class="${rowClass}" style="background: ${rowBg}; border-bottom: 1px solid #e2e8f0; ${rowBorderLeft}">
-                    <td data-label="Ticket" style="padding: 7px 10px; white-space: nowrap;">
+                <tr class="${rowClass}">
+                    <td data-label="Ticket" class="td-cell-mono">
                         <div class="ticket-cell ticket-cell--stacked">
                             <div class="ticket-cell-main">
                                 <span class="ticket-number">${esc(r.ticket)}</span>
@@ -17612,18 +18424,21 @@
                             </div>${ticketAlertsHtml}
                         </div>
                     </td>
-                    <td data-label="ODM" style="padding: 7px 10px; white-space: nowrap;">${odmCellHtml}</td>
-                    <td data-label="Hora de inicio" style="padding: 7px 10px; white-space: nowrap;" title="${esc(horaIni)}">${esc(horaIniShort)}</td>
-                    <td data-label="SED" style="padding: 7px 10px; white-space: nowrap;">
+                    <td data-label="ODM" class="td-cell-mono">${odmCellHtml}</td>
+                    <td data-label="Hora de inicio" class="td-cell-mono" title="${esc(horaIni)}">${esc(horaIniShort)}</td>
+                    <td data-label="SED" class="td-cell-mono">
                         ${r.es_sed_critica ? `<button type="button" class="sed-critical-link" onclick="if(typeof openCriticalSedPanel==='function') openCriticalSedPanel('${esc(r.sed)}')" title="Ver historial y análisis de la SED Crítica ${esc(r.sed)}">${esc(r.sed)}</button>` : esc(r.sed)}
                     </td>
-                    <td data-label="Falla" style="padding: 7px 10px; white-space: nowrap;">${esc(r.falla)}</td>
-                    <td data-label="Llamadas" style="padding: 7px 10px; text-align: center; white-space: nowrap;">${esc(r.llamadas)}</td>
-                    <td data-label="Estado" style="padding: 7px 10px; white-space: nowrap;"><span class="status-badge ${stateClass}">${esc(r.estado)}</span></td>
-                    <td data-label="Empresa" style="padding: 7px 10px; white-space: nowrap;">${esc(r.empresa)}</td>
-                    <td data-label="Intervalo" style="padding: 7px 10px; white-space: nowrap;">${esc(r.intervalo)}</td>
-                    <td data-label="Alimentador" style="padding: 7px 10px; font-weight: 600; color: #475569; white-space: nowrap;">${esc(r.alimentador || 'N/A')}</td>
-                    <td data-label="Afectación" style="padding: 7px 10px; text-align: center; white-space: nowrap;">${esc(r.afectacion)}</td>
+                    <td data-label="Falla" class="td-cell-falla">${esc(r.falla)}</td>
+                    <td data-label="Llamadas" class="td-cell-mono td-cell-center">${esc(r.llamadas)}</td>
+                    <td data-label="Estado">
+                        <span class="status-badge ${stateClass}">${esc(r.estado)}</span>
+                        ${isPluz && r.tecnico_fsm && String(r.tecnico_fsm).trim() && String(r.tecnico_fsm).trim() !== 'N/A' && String(r.tecnico_fsm).trim() !== '-' ? `<div class="td-estado-fsm-tech" title="Técnico asignado por FSM: ${esc(r.tecnico_fsm)}">👷 ${esc(r.tecnico_fsm)}</div>` : ''}
+                    </td>
+                    <td data-label="Empresa">${esc(r.empresa)}</td>
+                    <td data-label="Intervalo" class="td-cell-mono">${esc(r.intervalo)}</td>
+                    <td data-label="Alimentador" class="td-cell-feed">${esc(r.alimentador || 'N/A')}</td>
+                    <td data-label="Afectación" class="td-cell-mono td-cell-center">${esc(r.afectacion)}</td>
                     ${supOperativoTdHtml}
                     ${supCriticoTdHtml}
                     ${contractorSupTdHtml}
@@ -17840,6 +18655,10 @@
         const filterInput = typeof document !== 'undefined' ? document.getElementById("inputFilterTable") : null;
         const query = filterInput ? filterInput.value.trim().toLowerCase() : "";
         const isPluz = typeof isCurrentUserAdmin === 'function' && isCurrentUserAdmin();
+        const contrSvc = (typeof window !== 'undefined' && window.ContractorSupervisionService)
+            ? window.ContractorSupervisionService
+            : (typeof ContractorSupervisionService !== 'undefined' ? ContractorSupervisionService : null);
+        const isContractorSup = Boolean(contrSvc && typeof contrSvc.canEditContractorSupervision === 'function' && contrSvc.canEditContractorSupervision());
 
         let visibleRecords = currentFiltered;
         if (query) {
@@ -17857,13 +18676,16 @@
                     String(r.odm || '').toLowerCase().includes(query) ||
                     String(r.hora_inicio || r.fecha_inicio || '').toLowerCase().includes(query);
                 if (baseMatch) return true;
-                if (isPluz && typeof getSupervisorDataForTicket === 'function') {
-                    const sup = getSupervisorDataForTicket(r.ticket);
-                    if (sup && sup.latest) {
-                        return String(sup.latest.estadoOperativo || sup.latest.estado || '').toLowerCase().includes(query) ||
-                               String(sup.latest.detalleOperativo || sup.latest.detalle || '').toLowerCase().includes(query) ||
-                               String(sup.latest.estadoCritico || '').toLowerCase().includes(query) ||
-                               String(sup.latest.detalleCritico || '').toLowerCase().includes(query);
+                if (isPluz) {
+                    if (String(r.tecnico_fsm || '').toLowerCase().includes(query)) return true;
+                    if (typeof getSupervisorDataForTicket === 'function') {
+                        const sup = getSupervisorDataForTicket(r.ticket);
+                        if (sup && sup.latest) {
+                            return String(sup.latest.estadoOperativo || sup.latest.estado || '').toLowerCase().includes(query) ||
+                                   String(sup.latest.detalleOperativo || sup.latest.detalle || '').toLowerCase().includes(query) ||
+                                   String(sup.latest.estadoCritico || '').toLowerCase().includes(query) ||
+                                   String(sup.latest.detalleCritico || '').toLowerCase().includes(query);
+                        }
                     }
                 }
                 return false;
@@ -17896,12 +18718,34 @@
             };
 
             if (isPluz) {
+                row["Técnico FSM"] = (r.tecnico_fsm && r.tecnico_fsm !== 'N/A' && r.tecnico_fsm !== '-') ? r.tecnico_fsm : "";
                 row["Estado Operativo (PLUZ)"] = latest ? (latest.estadoOperativo || latest.estado || "") : "";
                 row["JC"] = latest ? (latest.jefeCuadrilla || "") : "";
                 row["Fin Estimado (PLUZ)"] = latest ? (latest.finEstimado || "") : "";
                 row["Detalle Operativo (PLUZ)"] = latest ? (latest.detalleOperativo || latest.detalle || "") : "";
                 row["Criticidad (PLUZ)"] = latest ? (latest.estadoCritico || "") : "";
                 row["Detalle Criticidad (PLUZ)"] = latest ? (latest.detalleCritico || "") : "";
+            }
+
+            if (isContractorSup) {
+                const contrData = (contrSvc && typeof contrSvc.getContractorDataForTicket === 'function')
+                    ? contrSvc.getContractorDataForTicket(r.ticket)
+                    : null;
+                const contrLatest = contrData ? contrData.latest : null;
+                const contrEstado = contrLatest && contrLatest.estado ? String(contrLatest.estado).trim() : '';
+                const contrTecnico = contrLatest && contrLatest.tecnico ? String(contrLatest.tecnico).trim() : '';
+                let supSummary = 'Sin asignar';
+                if (contrLatest) {
+                    if (contrEstado && contrTecnico) {
+                        supSummary = `${contrEstado} — JC: ${contrTecnico}`;
+                    } else if (contrEstado) {
+                        supSummary = `${contrEstado} — Sin JC`;
+                    } else if (contrTecnico) {
+                        supSummary = `JC: ${contrTecnico}`;
+                    }
+                }
+                row["Sup. Contratista"] = supSummary;
+                row["Técnico (JC)"] = contrTecnico || "Sin asignar";
             }
 
             row["Día"] = r.dia || "";

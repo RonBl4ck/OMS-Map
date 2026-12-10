@@ -224,126 +224,388 @@
             document.getElementById("kpiDeadlineOverduePct").innerText = pct(summary.overdue);
         }
 
+        let tdChartViewMode = 'stacked';
+        let tdExpandAllFallas = false;
+        let tdLastChartRecords = [];
+
+        function computeNiceChartMax(maxVal) {
+            const safeMax = Math.max(1, Number(maxVal) || 1);
+            const rawStep = safeMax / 4;
+            const magnitude = Math.pow(10, Math.floor(Math.log10(rawStep)));
+            const normalized = rawStep / magnitude;
+            let niceNormalized = 1;
+            if (normalized <= 1) niceNormalized = 1;
+            else if (normalized <= 1.5) niceNormalized = 1.5;
+            else if (normalized <= 2) niceNormalized = 2;
+            else if (normalized <= 2.5) niceNormalized = 2.5;
+            else if (normalized <= 3) niceNormalized = 3;
+            else if (normalized <= 4) niceNormalized = 4;
+            else if (normalized <= 5) niceNormalized = 5;
+            else if (normalized <= 7.5) niceNormalized = 7.5;
+            else niceNormalized = 10;
+            const step = Math.ceil(niceNormalized * magnitude);
+            return Math.max(4, step * 4);
+        }
+
+        function getIntervalLowerHours(label) {
+            const match = String(label || '').match(/(\d+)/);
+            return match ? Number(match[1]) : 0;
+        }
+
+        function getChartSegmentTextColor(stateName, fillColor) {
+            const hex = String(fillColor || '').toUpperCase();
+            if (hex === '#FBC140' || String(stateName || '').toLowerCase().includes('fuera')) {
+                return '#17213a';
+            }
+            return '#ffffff';
+        }
+
+        function handleChartLegendStateClick(stateValue) {
+            if (!stateValue) return;
+            const isAsignadoFuera = (stateValue === 'Asignado por fuera');
+            const isAsignadoFueraActive = Boolean(typeof window !== 'undefined' && window.tdFilterAsignadoPorFuera === true);
+            const currStates = tdCtrlEstado ? tdCtrlEstado.getSelected() : [];
+            const isAlreadyActive = isAsignadoFuera
+                ? (isAsignadoFueraActive && (!tdCtrlEstado || (currStates.length === 1 && currStates[0] === 'Pendiente')))
+                : (!isAsignadoFueraActive && currStates.length === 1 && currStates[0] === stateValue);
+
+            if (isAlreadyActive) {
+                if (tdCtrlEstado) tdCtrlEstado.reset();
+                if (typeof window !== 'undefined') window.tdFilterAsignadoPorFuera = false;
+            } else if (isAsignadoFuera) {
+                if (typeof window !== 'undefined') window.tdFilterAsignadoPorFuera = true;
+                if (tdCtrlEstado) tdCtrlEstado.setSelected(['Pendiente'], false);
+            } else {
+                if (typeof window !== 'undefined') window.tdFilterAsignadoPorFuera = false;
+                if (tdCtrlEstado) tdCtrlEstado.setSelected([stateValue], false);
+            }
+
+            if (typeof applyDashboardFilters === 'function') {
+                applyDashboardFilters();
+            } else {
+                refreshDashboard();
+            }
+        }
+
         function renderModernCharts(records) {
             const target = document.getElementById("tdOmsCharts");
             if (!target) return;
 
+            const safeRecords = Array.isArray(records) ? records : [];
+            tdLastChartRecords = safeRecords;
+
             const chartDefs = [
-                ['Carga por contratista', 'empresa', true, 'Distribución de incidencias por empresa ejecutora'],
-                ['Composición por tipo de falla', 'falla', true, 'Volumen operativo según naturaleza de la incidencia'],
-                ['Antigüedad de los casos', 'intervalo', false, 'Distribución según intervalo transcurrido'],
-                ['Evolución diaria', 'dia', false, 'Comportamiento de incidencias en el periodo visible']
+                ['Carga por contratista', 'empresa', true, 'Distribución apilada por empresa ejecutora'],
+                ['Composición por tipo de falla', 'falla', true, 'Volumen operativo apilado por naturaleza de la falla'],
+                ['Antigüedad de los casos', 'intervalo', false, 'Distribución por intervalo transcurrido'],
+                ['Evolución diaria', 'dia', false, 'Comportamiento diario de incidencias en el periodo visible']
             ];
 
-            target.innerHTML = chartDefs.map(([title, field, isHorizontal, description]) => {
-                const sortFn = (field === 'intervalo') ? sortIntervals : (field === 'dia' ? ((a, b) => sortDias(a, b, records)) : (a,b) => String(a).localeCompare(String(b), 'es'));
-                const categories = [...new Set(records.map(r => r[field]))].sort(sortFn);
+            const statusSortFn = (typeof sortOmsStatuses === 'function')
+                ? sortOmsStatuses
+                : ((typeof DomUtils !== 'undefined' && typeof DomUtils.sortOmsStatuses === 'function')
+                    ? DomUtils.sortOmsStatuses
+                    : (a, b) => String(a).localeCompare(String(b), 'es'));
+
+            const statusTotals = {};
+            safeRecords.forEach(r => {
+                const st = resolveChartStatusLabel(r);
+                statusTotals[st] = (statusTotals[st] || 0) + 1;
+            });
+            const allStates = Object.keys(statusTotals).sort(statusSortFn);
+            const isStacked = (tdChartViewMode !== 'grouped');
+
+            const activeStates = tdCtrlEstado ? tdCtrlEstado.getSelected() : [];
+            const isAsignadoFueraActive = Boolean(typeof window !== 'undefined' && window.tdFilterAsignadoPorFuera === true);
+
+            const sharedLegendHtml = allStates.map((st) => {
+                const isSelected = (st === 'Asignado por fuera')
+                    ? isAsignadoFueraActive
+                    : (!isAsignadoFueraActive && activeStates.length === 1 && activeStates[0] === st);
+                const statusCls = (typeof getOmsStatusClass === 'function')
+                    ? getOmsStatusClass(st)
+                    : ((typeof DomUtils !== 'undefined' && typeof DomUtils.getOmsStatusClass === 'function') ? DomUtils.getOmsStatusClass(st) : 'otros');
+                const legendMod = (st === 'Asignado por fuera') ? 'asignado_fuera' : statusCls;
+                return `
+                    <button type="button" class="chart-legend-item${isSelected ? ' is-selected' : ''}" data-legend-state="${escapeHtml(st)}" aria-pressed="${isSelected ? 'true' : 'false'}">
+                        <span class="legend-color legend-color--${escapeHtml(legendMod)}"></span>
+                        <span>${escapeHtml(st)}</span>
+                        <strong class="chart-legend-count">${(statusTotals[st] || 0).toLocaleString('es-PE')}</strong>
+                    </button>
+                `;
+            }).join('');
+
+            const toolbarHtml = safeRecords.length ? `
+                <section class="charts-toolbar-card" aria-label="Leyenda interactiva y modo de visualización">
+                    <div class="charts-toolbar__head">
+                        <div class="charts-toolbar__meta">
+                            <span class="charts-toolbar__label">Estados operativos</span>
+                            <span class="charts-toolbar__hint">Clic en estado o barra para filtrar</span>
+                        </div>
+                        <div class="chart-mode-toggle" role="group" aria-label="Modo de visualización">
+                            <button type="button" class="chart-mode-btn${isStacked ? ' is-active' : ''}" data-chart-mode="stacked" aria-pressed="${isStacked ? 'true' : 'false'}">Apilado</button>
+                            <button type="button" class="chart-mode-btn${!isStacked ? ' is-active' : ''}" data-chart-mode="grouped" aria-pressed="${!isStacked ? 'true' : 'false'}">Comparar</button>
+                        </div>
+                    </div>
+                    <div class="chart-legend">${sharedLegendHtml}</div>
+                </section>
+            ` : '';
+
+            const cardsHtml = chartDefs.map(([title, field, isHorizontal, description]) => {
+                const sortFn = (field === 'intervalo') ? sortIntervals : (field === 'dia' ? ((a, b) => sortDias(a, b, safeRecords)) : (a, b) => String(a).localeCompare(String(b), 'es'));
+                let categories = [...new Set(safeRecords.map(r => r[field]))].filter(v => v !== undefined && v !== null && String(v).trim() !== '').sort(sortFn);
                 if (!categories.length) {
-                    return `<section class="chart-card"><h3>${escapeHtml(title)}</h3><p class="chart-card__empty">Sin registros para los filtros seleccionados.</p></section>`;
+                    return `<section class="chart-card"><div class="chart-card__header"><div><h3>${escapeHtml(title)}</h3><p>${escapeHtml(description)}</p></div></div><p class="chart-card__empty">Sin registros para los filtros seleccionados.</p></section>`;
                 }
 
-                const statusSortFn = (typeof sortOmsStatuses === 'function')
-                    ? sortOmsStatuses
-                    : ((typeof DomUtils !== 'undefined' && typeof DomUtils.sortOmsStatuses === 'function')
-                        ? DomUtils.sortOmsStatuses
-                        : (a, b) => String(a).localeCompare(String(b), 'es'));
-                const allStates = [...new Set(records.map(r => resolveChartStatusLabel(r)))].sort(statusSortFn);
                 const matrixCounts = {};
+                const categoryTotals = {};
                 allStates.forEach(st => { matrixCounts[st] = {}; categories.forEach(cat => { matrixCounts[st][cat] = 0; }); });
-                records.forEach(r => {
+                categories.forEach(cat => { categoryTotals[cat] = 0; });
+                safeRecords.forEach(r => {
                     const st = resolveChartStatusLabel(r);
                     const cat = r[field];
                     if (matrixCounts[st] && matrixCounts[st][cat] !== undefined) {
                         matrixCounts[st][cat]++;
+                        categoryTotals[cat]++;
                     }
                 });
+
+                if (isHorizontal) {
+                    categories.sort((a, b) => (categoryTotals[b] - categoryTotals[a]) || String(a).localeCompare(String(b), 'es'));
+                }
+
+                let hiddenFallasCount = 0;
+                const totalCategoriesCount = categories.length;
+                const OTHER_ROW_KEY = '__OTRAS_FALLAS__';
+                if (field === 'falla' && categories.length > 7 && !tdExpandAllFallas) {
+                    const topCats = categories.slice(0, 6);
+                    const restCats = categories.slice(6);
+                    hiddenFallasCount = restCats.length;
+                    categoryTotals[OTHER_ROW_KEY] = 0;
+                    allStates.forEach(st => {
+                        let sumRest = 0;
+                        restCats.forEach(rc => { sumRest += (matrixCounts[st][rc] || 0); });
+                        matrixCounts[st][OTHER_ROW_KEY] = sumRest;
+                        categoryTotals[OTHER_ROW_KEY] += sumRest;
+                    });
+                    categories = [...topCats, OTHER_ROW_KEY];
+                }
+
                 const series = allStates.map(st => ({
                     name: st,
                     values: categories.map(cat => matrixCounts[st][cat] || 0)
                 }));
 
-                const maxVal = Math.max(1, ...series.flatMap(s => s.values));
+                const rowTotals = categories.map(cat => categoryTotals[cat] || 0);
+                const rawMaxVal = isStacked
+                    ? Math.max(1, ...rowTotals)
+                    : Math.max(1, ...series.flatMap(s => s.values));
+                const maxVal = computeNiceChartMax(rawMaxVal);
+                const grandTotal = safeRecords.length || 1;
+
                 const isIntervalo = (field === 'intervalo');
-                const isVerticalMany = !isHorizontal && (isIntervalo || categories.length > 6);
-                const W = isVerticalMany ? 580 : 500;
-                const H = 260;
+                const isDia = (field === 'dia');
+                const W = (!isHorizontal && (isIntervalo || categories.length > 6)) ? 580 : 520;
+                const H = isHorizontal
+                    ? Math.max(210, 24 + categories.length * (isStacked ? 34 : Math.max(38, series.length * 10 + 12)))
+                    : 256;
                 let svgContent = '';
 
+                const buildBreakdownAttr = (cIdx) => {
+                    return series
+                        .map(s => ({ name: s.name, val: s.values[cIdx] || 0 }))
+                        .filter(item => item.val > 0)
+                        .map(item => `${item.name}:${item.val}`)
+                        .join('|');
+                };
+
                 if (isHorizontal) {
-                    const leftMargin = 110, topMargin = 14, bottomMargin = 16, rightMargin = 26;
+                    const leftMargin = 128;
+                    const rightMargin = (field === 'falla') ? 68 : 48;
+                    const topMargin = 10;
+                    const bottomMargin = 14;
                     const plotW = W - leftMargin - rightMargin;
                     const plotH = H - topMargin - bottomMargin;
-                    const groupH = plotH / Math.max(categories.length, 1);
-                    const barH = Math.max(4, Math.min(20, (groupH * 0.8) / Math.max(series.length, 1)));
+                    const rowH = plotH / Math.max(categories.length, 1);
 
-                    categories.forEach((cat, cIdx) => {
-                        const y0 = topMargin + cIdx * groupH + (groupH - barH * series.length) / 2;
-                        series.forEach((s, sIdx) => {
-                            const val = s.values[cIdx] || 0;
-                            const barW = (val / maxVal) * plotW;
-                            const y = y0 + sIdx * barH;
-                            const color = getOmsStatusColor(s.name);
-
-                            if (val > 0) {
-                                svgContent += `<rect class="chart-bar-interactive" data-field="${escapeHtml(field)}" data-value="${escapeHtml(String(cat))}" data-state="${escapeHtml(s.name)}" x="${leftMargin}" y="${y}" width="${Math.max(2, barW)}" height="${barH - 1}" fill="${color}" rx="3" ry="3" tabindex="0" role="button" aria-label="${escapeHtml(cat)}, ${escapeHtml(s.name)}: ${val} casos. Clic para filtrar."><title>${escapeHtml(cat)} - ${escapeHtml(s.name)}: ${val} casos (Clic para filtrar)</title></rect>`;
-                                svgContent += `<text x="${leftMargin + barW + 5}" y="${y + barH - 2}" font-size="12" font-weight="800" fill="#17213a">${val}</text>`;
-                            }
-                        });
-                        const label = escapeHtml(String(cat));
-                        svgContent += `<text x="${leftMargin - 6}" y="${y0 + (groupH*0.45)}" text-anchor="end" font-size="13" font-weight="800" fill="#475569">${label.length > 15 ? label.substring(0,13)+'…' : label}</text>`;
-                    });
-                } else {
-                    const leftMargin = isIntervalo ? 20 : 26;
-                    const rightMargin = isIntervalo ? 4 : 8;
-                    const topMargin = 14, bottomMargin = 38;
-                    const plotW = W - leftMargin - rightMargin;
-                    const plotH = H - topMargin - bottomMargin;
-                    const groupW = plotW / Math.max(categories.length, 1);
-                    const barW = Math.max(4, Math.min(24, (groupW * 0.8) / Math.max(series.length, 1)));
-                    const catFontSize = (categories.length > 6 || isIntervalo) ? 11 : 13;
-
-                    for (let tick = 0; tick <= 4; tick++) {
-                        const val = Math.round(maxVal * tick / 4);
-                        const y = topMargin + plotH - (plotH * tick / 4);
-                        svgContent += `<line x1="${leftMargin}" y1="${y}" x2="${W - rightMargin}" y2="${y}" stroke="#dfe5ef" stroke-dasharray="3 3"/><text x="${leftMargin - 4}" y="${y + 4}" text-anchor="end" font-size="11" font-weight="700" fill="#64748b">${val}</text>`;
+                    for (let tick = 1; tick <= 4; tick++) {
+                        const xTick = leftMargin + (plotW * tick) / 4;
+                        svgContent += `<line x1="${xTick}" y1="${topMargin}" x2="${xTick}" y2="${H - bottomMargin}" stroke="var(--border-subtle, #edf0f5)" stroke-dasharray="2 3"/>`;
                     }
 
                     categories.forEach((cat, cIdx) => {
-                        const x0 = leftMargin + cIdx * groupW + (groupW - barW * series.length) / 2;
-                        series.forEach((s, sIdx) => {
-                            const val = s.values[cIdx] || 0;
-                            const barH = (val / maxVal) * plotH;
-                            const x = x0 + sIdx * barW;
-                            const y = topMargin + plotH - barH;
-                            const color = getOmsStatusColor(s.name);
+                        const isOtherRow = (cat === OTHER_ROW_KEY);
+                        const displayLabel = isOtherRow ? `Otras ${hiddenFallasCount} fallas` : String(cat);
+                        const totalVal = rowTotals[cIdx] || 0;
+                        const breakdown = buildBreakdownAttr(cIdx);
+                        const rowCenterY = topMargin + cIdx * rowH + rowH / 2;
 
-                            if (val > 0) {
-                                svgContent += `<rect class="chart-bar-interactive" data-field="${escapeHtml(field)}" data-value="${escapeHtml(String(cat))}" data-state="${escapeHtml(s.name)}" x="${x}" y="${y}" width="${Math.max(2, barW - 1)}" height="${barH}" fill="${color}" rx="3" ry="3" tabindex="0" role="button" aria-label="${escapeHtml(cat)}, ${escapeHtml(s.name)}: ${val} casos. Clic para filtrar."><title>${escapeHtml(cat)} - ${escapeHtml(s.name)}: ${val} casos (Clic para filtrar)</title></rect>`;
-                                svgContent += `<text x="${x + barW/2}" y="${Math.max(topMargin + 11, y - 4)}" text-anchor="middle" font-size="12" font-weight="800" fill="#17213a">${val}</text>`;
+                        if (isStacked) {
+                            const barH = Math.min(20, Math.max(14, rowH * 0.58));
+                            const y = rowCenterY - barH / 2;
+                            let accX = leftMargin;
+                            const activeSegs = series.filter(s => (s.values[cIdx] || 0) > 0);
+                            const segGap = activeSegs.length > 1 ? 1.5 : 0;
+
+                            svgContent += `<rect x="${leftMargin}" y="${y}" width="${plotW}" height="${barH}" fill="var(--surface-subtle, #f1f5f9)" rx="4" ry="4"/>`;
+
+                            series.forEach((s) => {
+                                const val = s.values[cIdx] || 0;
+                                if (val <= 0) return;
+                                const rawSegW = (val / maxVal) * plotW;
+                                const segW = Math.max(2, rawSegW - segGap);
+                                const color = getOmsStatusColor(s.name);
+                                const txtColor = getChartSegmentTextColor(s.name, color);
+                                const extraAttrs = isOtherRow
+                                    ? `data-expand-fallas="true"`
+                                    : `data-field="${escapeHtml(field)}" data-value="${escapeHtml(String(cat))}" data-state="${escapeHtml(s.name)}"`;
+                                const actionHint = isOtherRow ? 'Clic para ver todas las fallas' : 'Clic para filtrar';
+
+                                svgContent += `<rect class="chart-bar-interactive${isOtherRow ? ' chart-bar-expand' : ''}" ${extraAttrs} data-category-label="${escapeHtml(displayLabel)}" data-total="${totalVal}" data-val="${val}" data-breakdown="${escapeHtml(breakdown)}" x="${accX}" y="${y}" width="${segW}" height="${barH}" fill="${color}" rx="4" ry="4" tabindex="0" role="button" aria-label="${escapeHtml(displayLabel)}, ${escapeHtml(s.name)}: ${val} de ${totalVal} casos. ${actionHint}."></rect>`;
+
+                                if (segW >= 26) {
+                                    svgContent += `<text class="chart-seg-val" x="${accX + segW / 2}" y="${y + barH / 2 + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="${txtColor}" pointer-events="none">${val}</text>`;
+                                }
+                                accX += rawSegW;
+                            });
+
+                            const endX = Math.min(W - rightMargin + 6, leftMargin + (totalVal / maxVal) * plotW + 7);
+                            const sharePct = Math.round((totalVal / grandTotal) * 100);
+                            const rightText = (field === 'falla') ? `${totalVal} (${sharePct}%)` : `${totalVal}`;
+                            svgContent += `<text class="chart-total-label" x="${endX}" y="${rowCenterY + 4}" font-size="12" font-weight="800" fill="var(--ink-primary, #17213a)">${rightText}</text>`;
+                        } else {
+                            const barH = Math.max(4, Math.min(12, (rowH * 0.78) / Math.max(series.length, 1)));
+                            const y0 = rowCenterY - (barH * series.length) / 2;
+                            series.forEach((s, sIdx) => {
+                                const val = s.values[cIdx] || 0;
+                                if (val <= 0) return;
+                                const barW = (val / maxVal) * plotW;
+                                const y = y0 + sIdx * barH;
+                                const color = getOmsStatusColor(s.name);
+                                const extraAttrs = isOtherRow
+                                    ? `data-expand-fallas="true"`
+                                    : `data-field="${escapeHtml(field)}" data-value="${escapeHtml(String(cat))}" data-state="${escapeHtml(s.name)}"`;
+                                svgContent += `<rect class="chart-bar-interactive${isOtherRow ? ' chart-bar-expand' : ''}" ${extraAttrs} data-category-label="${escapeHtml(displayLabel)}" data-total="${totalVal}" data-val="${val}" data-breakdown="${escapeHtml(breakdown)}" x="${leftMargin}" y="${y}" width="${Math.max(2, barW)}" height="${Math.max(2, barH - 1)}" fill="${color}" rx="4" ry="4" tabindex="0" role="button" aria-label="${escapeHtml(displayLabel)}, ${escapeHtml(s.name)}: ${val} casos. Clic para filtrar."></rect>`;
+                                svgContent += `<text x="${leftMargin + barW + 4}" y="${y + barH - 1}" font-size="11" font-weight="700" fill="var(--ink-primary, #17213a)">${val}</text>`;
+                            });
+                        }
+
+                        const truncated = displayLabel.length > 16 ? displayLabel.substring(0, 14) + '…' : displayLabel;
+                        svgContent += `<text class="chart-cat-label${isOtherRow ? ' chart-cat-label--other' : ''}" x="${leftMargin - 8}" y="${rowCenterY + 4}" text-anchor="end" font-size="12" font-weight="700" fill="${isOtherRow ? 'var(--pluz-blue, #3c5a9f)' : 'var(--ink-secondary, #475569)'}">${escapeHtml(truncated)}</text>`;
+                    });
+                } else {
+                    const leftMargin = 32;
+                    const rightMargin = 10;
+                    const topMargin = 26;
+                    const bottomMargin = 34;
+                    const plotW = W - leftMargin - rightMargin;
+                    const plotH = H - topMargin - bottomMargin;
+                    const groupW = plotW / Math.max(categories.length, 1);
+                    const catFontSize = (categories.length > 6 || isIntervalo) ? 11 : 12;
+
+                    if (isIntervalo) {
+                        const riskStartIdx = categories.findIndex(cat => getIntervalLowerHours(cat) >= 24);
+                        if (riskStartIdx > 0) {
+                            const riskX = leftMargin + riskStartIdx * groupW;
+                            const riskW = (categories.length - riskStartIdx) * groupW;
+                            svgContent += `<rect x="${riskX}" y="${topMargin}" width="${riskW}" height="${plotH}" fill="var(--plazo-overdue-subtle, #fdecee)" fill-opacity="0.45" rx="4" ry="4"/>`;
+                            svgContent += `<line x1="${riskX}" y1="${topMargin - 4}" x2="${riskX}" y2="${topMargin + plotH}" stroke="var(--plazo-overdue, #e63946)" stroke-opacity="0.45" stroke-dasharray="3 3"/>`;
+                            svgContent += `<text x="${riskX + 5}" y="${topMargin + 10}" font-size="11" font-weight="700" fill="var(--plazo-overdue-text, #991b1b)">&gt; 24h</text>`;
+                        }
+                    }
+
+                    for (let tick = 0; tick <= 4; tick++) {
+                        const val = Math.round((maxVal * tick) / 4);
+                        const y = topMargin + plotH - (plotH * tick) / 4;
+                        svgContent += `<line x1="${leftMargin}" y1="${y}" x2="${W - rightMargin}" y2="${y}" stroke="${tick === 0 ? 'var(--border-strong, #cbd5e1)' : 'var(--border-subtle, #edf0f5)'}" stroke-dasharray="${tick === 0 ? '' : '3 3'}"/><text x="${leftMargin - 6}" y="${y + 4}" text-anchor="end" font-size="11" font-weight="600" fill="var(--ink-muted, #546377)">${val}</text>`;
+                    }
+
+                    categories.forEach((cat, cIdx) => {
+                        const totalVal = rowTotals[cIdx] || 0;
+                        const breakdown = buildBreakdownAttr(cIdx);
+                        const colCenterX = leftMargin + cIdx * groupW + groupW / 2;
+
+                        if (isStacked) {
+                            const barW = Math.min(isDia ? 44 : 30, Math.max(14, groupW * 0.56));
+                            const x = colCenterX - barW / 2;
+                            let currentBottomY = topMargin + plotH;
+                            const activeSegs = series.filter(s => (s.values[cIdx] || 0) > 0);
+                            const segGap = activeSegs.length > 1 ? 1.5 : 0;
+
+                            series.forEach((s) => {
+                                const val = s.values[cIdx] || 0;
+                                if (val <= 0) return;
+                                const rawSegH = (val / maxVal) * plotH;
+                                const segH = Math.max(2, rawSegH - segGap);
+                                const y = currentBottomY - rawSegH;
+                                const color = getOmsStatusColor(s.name);
+                                const txtColor = getChartSegmentTextColor(s.name, color);
+
+                                svgContent += `<rect class="chart-bar-interactive" data-field="${escapeHtml(field)}" data-value="${escapeHtml(String(cat))}" data-state="${escapeHtml(s.name)}" data-category-label="${escapeHtml(String(cat))}" data-total="${totalVal}" data-val="${val}" data-breakdown="${escapeHtml(breakdown)}" x="${x}" y="${y}" width="${barW}" height="${segH}" fill="${color}" rx="4" ry="4" tabindex="0" role="button" aria-label="${escapeHtml(cat)}, ${escapeHtml(s.name)}: ${val} de ${totalVal} casos. Clic para filtrar."></rect>`;
+
+                                if (segH >= 18 && barW >= 24) {
+                                    svgContent += `<text class="chart-seg-val" x="${colCenterX}" y="${y + segH / 2 + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="${txtColor}" pointer-events="none">${val}</text>`;
+                                }
+                                currentBottomY = y;
+                            });
+
+                            if (totalVal > 0) {
+                                const totalY = Math.max(13, currentBottomY - 6);
+                                svgContent += `<text class="chart-total-label" x="${colCenterX}" y="${totalY}" text-anchor="middle" font-size="12" font-weight="800" fill="var(--ink-primary, #17213a)">${totalVal}</text>`;
                             }
-                        });
-                        const label = escapeHtml(String(cat));
-                        svgContent += `<text x="${leftMargin + cIdx * groupW + groupW/2}" y="${topMargin + plotH + 19}" text-anchor="middle" font-size="${catFontSize}" font-weight="800" fill="#475569">${label}</text>`;
+                        } else {
+                            const barW = Math.max(4, Math.min(20, (groupW * 0.78) / Math.max(series.length, 1)));
+                            const x0 = colCenterX - (barW * series.length) / 2;
+                            series.forEach((s, sIdx) => {
+                                const val = s.values[cIdx] || 0;
+                                if (val <= 0) return;
+                                const barH = (val / maxVal) * plotH;
+                                const x = x0 + sIdx * barW;
+                                const y = topMargin + plotH - barH;
+                                const color = getOmsStatusColor(s.name);
+                                svgContent += `<rect class="chart-bar-interactive" data-field="${escapeHtml(field)}" data-value="${escapeHtml(String(cat))}" data-state="${escapeHtml(s.name)}" data-category-label="${escapeHtml(String(cat))}" data-total="${totalVal}" data-val="${val}" data-breakdown="${escapeHtml(breakdown)}" x="${x}" y="${y}" width="${Math.max(2, barW - 1)}" height="${barH}" fill="${color}" rx="4" ry="4" tabindex="0" role="button" aria-label="${escapeHtml(cat)}, ${escapeHtml(s.name)}: ${val} casos. Clic para filtrar."></rect>`;
+                                svgContent += `<text x="${x + barW / 2}" y="${Math.max(12, y - 5)}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--ink-primary, #17213a)">${val}</text>`;
+                            });
+                        }
+
+                        svgContent += `<text x="${colCenterX}" y="${topMargin + plotH + 18}" text-anchor="middle" font-size="${catFontSize}" font-weight="700" fill="var(--ink-secondary, #475569)">${escapeHtml(String(cat))}</text>`;
                     });
                 }
 
-                const legendHtml = series.map((s, idx) => `
-                    <div class="chart-legend-item">
-                        <span class="legend-color" style="background:${getOmsStatusColor(s.name)}"></span>
-                        <span>${escapeHtml(s.name)}</span>
-                    </div>
-                `).join('');
+                let headerRightHtml = '';
+                if (field === 'falla' && totalCategoriesCount > 7) {
+                    headerRightHtml = `<button type="button" class="chart-card__action-btn" data-expand-fallas="true">${tdExpandAllFallas ? 'Mostrar Top 6' : `Ver todas (${totalCategoriesCount})`}</button>`;
+                } else if (isDia && categories.length >= 2) {
+                    const lastVal = rowTotals[rowTotals.length - 1] || 0;
+                    const prevVal = rowTotals[rowTotals.length - 2] || 0;
+                    const diffPct = prevVal > 0 ? Math.round(((lastVal - prevVal) / prevVal) * 100) : 0;
+                    const sign = diffPct > 0 ? '+' : '';
+                    const deltaCls = diffPct > 0 ? 'chart-delta--up' : (diffPct < 0 ? 'chart-delta--down' : '');
+                    headerRightHtml = `<div class="chart-card__pill ${deltaCls}"><span>${escapeHtml(String(categories[categories.length - 1]))}</span> <strong>${lastVal}</strong> <small>(${sign}${diffPct}%)</small></div>`;
+                } else if (field === 'empresa') {
+                    const pendTotal = statusTotals['Pendiente'] || 0;
+                    const pendPct = Math.round((pendTotal / grandTotal) * 100);
+                    headerRightHtml = `<div class="chart-card__pill"><span>Total</span> <strong>${safeRecords.length.toLocaleString('es-PE')}</strong>${pendTotal > 0 ? ` <small>· ${pendPct}% pend.</small>` : ''}</div>`;
+                } else if (isIntervalo) {
+                    const over24 = categories.reduce((acc, cat, idx) => acc + (getIntervalLowerHours(cat) >= 24 ? (rowTotals[idx] || 0) : 0), 0);
+                    if (over24 > 0) {
+                        headerRightHtml = `<div class="chart-card__pill chart-delta--up"><span>&gt; 24h</span> <strong>${over24}</strong> <small>(${Math.round((over24 / grandTotal) * 100)}%)</small></div>`;
+                    }
+                }
 
                 return `
-                    <section class="chart-card">
+                    <section class="chart-card" data-chart-field="${escapeHtml(field)}">
                         <div class="chart-card__header">
                             <div><h3>${escapeHtml(title)}</h3><p>${escapeHtml(description)}</p></div>
+                            ${headerRightHtml}
                         </div>
-                        <svg class="chart-card__svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gráfico: ${escapeHtml(title)}, ${records.length} casos">${svgContent}</svg>
-                        <div class="chart-legend">${legendHtml}</div>
+                        <svg class="chart-card__svg" viewBox="0 0 ${W} ${H}" height="${Math.min(H, 340)}" role="group" aria-label="Gráfico: ${escapeHtml(title)}, ${safeRecords.length} casos">${svgContent}</svg>
                     </section>
                 `;
             }).join('');
+
+            target.innerHTML = toolbarHtml + cardsHtml;
         }
 
         let currentSortCol = null;
@@ -479,13 +741,14 @@
             tableHeaders.forEach(th => {
                 const key = th.getAttribute("data-sort");
                 const label = th.getAttribute("data-short-label") || th.getAttribute("data-label");
+                const target = th.querySelector('.td-sort-btn') || th;
                 if (key === currentSortCol) {
                     const icon = currentSortDir === 'asc' ? '▲' : '▼';
                     th.setAttribute('aria-sort', currentSortDir === 'asc' ? 'ascending' : 'descending');
-                    th.innerHTML = `${label} <span class="td-sort-icon td-sort-icon--active" aria-hidden="true">${icon}</span>`;
+                    target.innerHTML = `${label} <span class="td-sort-icon td-sort-icon--active" aria-hidden="true">${icon}</span>`;
                 } else {
                     th.setAttribute('aria-sort', 'none');
-                    th.innerHTML = `${label} <span class="td-sort-icon" aria-hidden="true">↕</span>`;
+                    target.innerHTML = `${label} <span class="td-sort-icon" aria-hidden="true">↕</span>`;
                 }
             });
         }
@@ -496,7 +759,10 @@
             const filterInput = document.getElementById("inputFilterTable");
             const query = filterInput ? filterInput.value.trim().toLowerCase() : "";
             const isPluz = typeof isCurrentUserAdmin === 'function' && isCurrentUserAdmin();
-            const isContractorSup = Boolean(window.ContractorSupervisionService && typeof window.ContractorSupervisionService.canEditContractorSupervision === 'function' && window.ContractorSupervisionService.canEditContractorSupervision());
+            const contrSvc = (typeof window !== 'undefined' && window.ContractorSupervisionService)
+                ? window.ContractorSupervisionService
+                : (typeof ContractorSupervisionService !== 'undefined' ? ContractorSupervisionService : null);
+            const isContractorSup = Boolean(contrSvc && typeof contrSvc.canEditContractorSupervision === 'function' && contrSvc.canEditContractorSupervision());
 
             const thSupOp = document.getElementById("thSupervisorOperativoCol");
             const thSupCrit = document.getElementById("thSupervisorCriticoCol");
@@ -504,9 +770,9 @@
             const lblFilterQC = document.getElementById("lblFilterQuanticoCritico");
             const lblFilterOverdue = document.getElementById("lblFilterOverdue");
 
-            if (thSupOp) thSupOp.style.display = isPluz ? "" : "none";
-            if (thSupCrit) thSupCrit.style.display = isPluz ? "" : "none";
-            if (thContractorSup) thContractorSup.style.display = isContractorSup ? "" : "none";
+            if (thSupOp) thSupOp.hidden = !isPluz;
+            if (thSupCrit) thSupCrit.hidden = !isPluz;
+            if (thContractorSup) thContractorSup.hidden = !isContractorSup;
             if (lblFilterQC) lblFilterQC.style.display = isPluz ? "inline-flex" : "none";
             if (lblFilterOverdue) lblFilterOverdue.style.display = isPluz ? "inline-flex" : "none";
 
@@ -528,13 +794,16 @@
                         String(r.odm || '').toLowerCase().includes(query) ||
                         String(r.hora_inicio || r.fecha_inicio || '').toLowerCase().includes(query);
                     if (baseMatch) return true;
-                    if (isPluz && typeof getSupervisorDataForTicket === 'function') {
-                        const sup = getSupervisorDataForTicket(r.ticket);
-                        if (sup && sup.latest) {
-                            return String(sup.latest.estadoOperativo || sup.latest.estado || '').toLowerCase().includes(query) ||
-                                   String(sup.latest.detalleOperativo || sup.latest.detalle || '').toLowerCase().includes(query) ||
-                                   String(sup.latest.estadoCritico || '').toLowerCase().includes(query) ||
-                                   String(sup.latest.detalleCritico || '').toLowerCase().includes(query);
+                    if (isPluz) {
+                        if (String(r.tecnico_fsm || '').toLowerCase().includes(query)) return true;
+                        if (typeof getSupervisorDataForTicket === 'function') {
+                            const sup = getSupervisorDataForTicket(r.ticket);
+                            if (sup && sup.latest) {
+                                return String(sup.latest.estadoOperativo || sup.latest.estado || '').toLowerCase().includes(query) ||
+                                       String(sup.latest.detalleOperativo || sup.latest.detalle || '').toLowerCase().includes(query) ||
+                                       String(sup.latest.estadoCritico || '').toLowerCase().includes(query) ||
+                                       String(sup.latest.detalleCritico || '').toLowerCase().includes(query);
+                            }
                         }
                     }
                     return false;
@@ -758,7 +1027,10 @@
                         </td>
                         <td data-label="Falla" class="td-cell-falla">${escapeHtml(r.falla)}</td>
                         <td data-label="Llamadas" class="td-cell-mono td-cell-center">${escapeHtml(r.llamadas)}</td>
-                        <td data-label="Estado"><span class="status-badge ${stateClass}">${escapeHtml(r.estado)}</span></td>
+                        <td data-label="Estado">
+                            <span class="status-badge ${stateClass}">${escapeHtml(r.estado)}</span>
+                            ${isPluz && r.tecnico_fsm && String(r.tecnico_fsm).trim() && String(r.tecnico_fsm).trim() !== 'N/A' && String(r.tecnico_fsm).trim() !== '-' ? `<div class="td-estado-fsm-tech" title="Técnico asignado por FSM: ${escapeHtml(r.tecnico_fsm)}">👷 ${escapeHtml(r.tecnico_fsm)}</div>` : ''}
+                        </td>
                         <td data-label="Empresa">${escapeHtml(r.empresa)}</td>
                         <td data-label="Intervalo" class="td-cell-mono">${escapeHtml(r.intervalo)}</td>
                         <td data-label="Alimentador" class="td-cell-feed">${escapeHtml(r.alimentador || 'N/A')}</td>
@@ -1024,7 +1296,14 @@
 
             panel.classList.toggle('is-expanded', expanded);
             if (toggleBtn) toggleBtn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-            if (bodyEl) bodyEl.setAttribute('aria-hidden', expanded ? 'false' : 'true');
+            if (bodyEl) {
+                if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.setHiddenInert === 'function') {
+                    ModalA11y.setHiddenInert(bodyEl, !expanded);
+                } else {
+                    bodyEl.setAttribute('aria-hidden', expanded ? 'false' : 'true');
+                    if (typeof bodyEl.toggleAttribute === 'function') bodyEl.toggleAttribute('inert', !expanded);
+                }
+            }
         }
 
         function initPluz24hPanelEvents() {
@@ -1157,13 +1436,13 @@
                 : (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('oms_user_role') === 'admin');
 
             if (!isAdmin || !window.Pluz24hMatrix || typeof window.Pluz24hMatrix.buildPluz24hSummary !== 'function') {
-                panel.style.display = 'none';
+                panel.hidden = true;
                 currentPluz24hSummary = null;
                 return;
             }
 
             initPluz24hPanelEvents();
-            panel.style.display = '';
+            panel.hidden = false;
 
             if (!panel.dataset.pluz24hInit) {
                 panel.dataset.pluz24hInit = '1';
@@ -1259,6 +1538,7 @@
                     : '<td></td>';
 
                 const over24Cls = (!isOver24Scope && ivObj.isOver24h) ? ' is-over24h' : '';
+                const over24Tag = (!isOver24Scope && ivObj.isOver24h) ? '<span class="pluz24h-over24-tag">+24h</span>' : '';
                 const parentRow = `
                     <tr class="pluz24h-row-interval${isCollapsed ? ' is-collapsed' : ''}${over24Cls}" data-interval="${escIv}">
                         <td>
@@ -1267,6 +1547,7 @@
                                     <polyline points="9 18 15 12 9 6"></polyline>
                                 </svg>
                                 <span>${escIv}</span>
+                                ${over24Tag}
                             </button>
                         </td>
                         ${parentStateCells}
@@ -1421,19 +1702,110 @@
 
         const chartsContainerEl = document.getElementById("tdOmsCharts");
         if (chartsContainerEl) {
+            const supportsFineHover = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+                ? () => window.matchMedia('(hover: hover) and (pointer: fine)').matches
+                : () => false;
+
+            let chartTooltipEl = null;
+            let lastTooltipCloseTs = 0;
+
+            const ensureChartTooltip = () => {
+                if (chartTooltipEl) return chartTooltipEl;
+                chartTooltipEl = document.getElementById("tdChartTooltip");
+                if (!chartTooltipEl) {
+                    chartTooltipEl = document.createElement("div");
+                    chartTooltipEl.id = "tdChartTooltip";
+                    chartTooltipEl.className = "td-chart-tooltip";
+                    chartTooltipEl.setAttribute("role", "tooltip");
+                    document.body.appendChild(chartTooltipEl);
+                }
+                return chartTooltipEl;
+            };
+
+            const positionChartTooltip = (tip, clientX, clientY) => {
+                const offset = 14;
+                const vw = window.innerWidth || 1280;
+                const vh = window.innerHeight || 720;
+                const rect = tip.getBoundingClientRect();
+                let left = clientX + offset;
+                let top = clientY - rect.height - offset;
+                if (left + rect.width > vw - 12) left = Math.max(12, clientX - rect.width - offset);
+                if (top < 12) top = Math.min(vh - rect.height - 12, clientY + offset);
+                tip.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`;
+            };
+
+            const hideChartTooltip = () => {
+                if (!chartTooltipEl || !chartTooltipEl.classList.contains("is-visible")) return;
+                chartTooltipEl.classList.remove("is-visible");
+                chartTooltipEl.removeAttribute("data-instant");
+                lastTooltipCloseTs = Date.now();
+            };
+
+            const clearChartHighlight = () => {
+                chartsContainerEl.removeAttribute("data-highlight-state");
+                chartsContainerEl.querySelectorAll(".chart-bar-interactive.is-dimmed").forEach(el => el.classList.remove("is-dimmed"));
+            };
+
+            const applyChartHighlight = (stateName) => {
+                if (!stateName || !supportsFineHover()) return;
+                chartsContainerEl.setAttribute("data-highlight-state", stateName);
+                chartsContainerEl.querySelectorAll(".chart-bar-interactive").forEach(el => {
+                    const st = el.getAttribute("data-state");
+                    if (st && st !== stateName) el.classList.add("is-dimmed");
+                    else el.classList.remove("is-dimmed");
+                });
+            };
+
             chartsContainerEl.addEventListener("click", (e) => {
+                const modeBtn = e.target.closest(".chart-mode-btn[data-chart-mode]");
+                if (modeBtn) {
+                    const nextMode = modeBtn.getAttribute("data-chart-mode");
+                    if (nextMode && nextMode !== tdChartViewMode) {
+                        tdChartViewMode = nextMode;
+                        hideChartTooltip();
+                        renderModernCharts(tdLastChartRecords);
+                    }
+                    return;
+                }
+
+                const expandTrigger = e.target.closest("[data-expand-fallas]");
+                if (expandTrigger) {
+                    tdExpandAllFallas = !tdExpandAllFallas;
+                    hideChartTooltip();
+                    renderModernCharts(tdLastChartRecords);
+                    return;
+                }
+
+                const legendBtn = e.target.closest(".chart-legend-item[data-legend-state]");
+                if (legendBtn) {
+                    const st = legendBtn.getAttribute("data-legend-state");
+                    hideChartTooltip();
+                    clearChartHighlight();
+                    handleChartLegendStateClick(st);
+                    return;
+                }
+
                 const bar = e.target.closest(".chart-bar-interactive");
                 if (!bar) return;
                 const field = bar.getAttribute("data-field");
                 const val = bar.getAttribute("data-value");
                 const state = bar.getAttribute("data-state");
                 if (field && val && state) {
+                    hideChartTooltip();
+                    clearChartHighlight();
                     handleChartBarClick(field, val, state);
                 }
             });
 
             chartsContainerEl.addEventListener("keydown", (e) => {
                 if (e.key === "Enter" || e.key === " ") {
+                    const expandTrigger = e.target.closest("[data-expand-fallas]");
+                    if (expandTrigger) {
+                        e.preventDefault();
+                        tdExpandAllFallas = !tdExpandAllFallas;
+                        renderModernCharts(tdLastChartRecords);
+                        return;
+                    }
                     const bar = e.target.closest(".chart-bar-interactive");
                     if (!bar) return;
                     e.preventDefault();
@@ -1443,6 +1815,81 @@
                     if (field && val && state) {
                         handleChartBarClick(field, val, state);
                     }
+                }
+            });
+
+            chartsContainerEl.addEventListener("mouseover", (e) => {
+                if (!supportsFineHover()) return;
+                const legendBtn = e.target.closest(".chart-legend-item[data-legend-state]");
+                if (legendBtn) {
+                    hideChartTooltip();
+                    applyChartHighlight(legendBtn.getAttribute("data-legend-state"));
+                    return;
+                }
+
+                const bar = e.target.closest(".chart-bar-interactive");
+                if (!bar) return;
+                const activeState = bar.getAttribute("data-state") || '';
+                if (activeState) applyChartHighlight(activeState);
+
+                const catLabel = bar.getAttribute("data-category-label") || bar.getAttribute("data-value") || '';
+                const total = bar.getAttribute("data-total") || '0';
+                const breakdownRaw = bar.getAttribute("data-breakdown") || '';
+                const isExpand = bar.hasAttribute("data-expand-fallas");
+
+                const rowsHtml = breakdownRaw.split('|').filter(Boolean).map(pair => {
+                    const idx = pair.lastIndexOf(':');
+                    if (idx === -1) return '';
+                    const stName = pair.slice(0, idx);
+                    const stVal = pair.slice(idx + 1);
+                    const isFocused = activeState && stName === activeState;
+                    return `<div class="td-chart-tooltip__row${isFocused ? ' is-focused' : ''}">
+                        <span class="td-chart-tooltip__dot" style="background:${getOmsStatusColor(stName)}"></span>
+                        <span class="td-chart-tooltip__name">${escapeHtml(stName)}</span>
+                        <strong class="td-chart-tooltip__val">${escapeHtml(stVal)}</strong>
+                    </div>`;
+                }).join('');
+
+                const tip = ensureChartTooltip();
+                const wasRecentlyOpen = tip.classList.contains("is-visible") || (Date.now() - lastTooltipCloseTs < 350);
+                if (wasRecentlyOpen) tip.setAttribute("data-instant", "true");
+                else tip.removeAttribute("data-instant");
+
+                tip.innerHTML = `
+                    <div class="td-chart-tooltip__head">
+                        <span>${escapeHtml(catLabel)}</span>
+                        <strong>${escapeHtml(total)}</strong>
+                    </div>
+                    <div class="td-chart-tooltip__rows">${rowsHtml}</div>
+                    <div class="td-chart-tooltip__hint">${isExpand ? 'Clic para desplegar todas las fallas' : 'Clic para filtrar en tabla'}</div>
+                `;
+                tip.classList.add("is-visible");
+                positionChartTooltip(tip, e.clientX, e.clientY);
+            });
+
+            chartsContainerEl.addEventListener("mousemove", (e) => {
+                if (!chartTooltipEl || !chartTooltipEl.classList.contains("is-visible")) return;
+                if (!e.target.closest(".chart-bar-interactive")) {
+                    hideChartTooltip();
+                    return;
+                }
+                positionChartTooltip(chartTooltipEl, e.clientX, e.clientY);
+            });
+
+            chartsContainerEl.addEventListener("mouseout", (e) => {
+                const related = e.relatedTarget;
+                if (!related || !chartsContainerEl.contains(related)) {
+                    hideChartTooltip();
+                    clearChartHighlight();
+                    return;
+                }
+                const fromBar = e.target.closest(".chart-bar-interactive");
+                const toBar = related.closest && related.closest(".chart-bar-interactive");
+                const fromLegend = e.target.closest(".chart-legend-item");
+                const toLegend = related.closest && related.closest(".chart-legend-item");
+                if ((fromBar && !toBar) || (fromLegend && !toLegend)) {
+                    hideChartTooltip();
+                    clearChartHighlight();
                 }
             });
         }
@@ -1592,6 +2039,10 @@
             const filterInput = document.getElementById("inputFilterTable");
             const query = filterInput ? filterInput.value.trim().toLowerCase() : "";
             const isPluz = typeof isCurrentUserAdmin === 'function' && isCurrentUserAdmin();
+            const contrSvc = (typeof window !== 'undefined' && window.ContractorSupervisionService)
+                ? window.ContractorSupervisionService
+                : (typeof ContractorSupervisionService !== 'undefined' ? ContractorSupervisionService : null);
+            const isContractorSup = Boolean(contrSvc && typeof contrSvc.canEditContractorSupervision === 'function' && contrSvc.canEditContractorSupervision());
 
             let visibleRecords = currentFiltered;
             if (query) {
@@ -1609,13 +2060,16 @@
                         String(r.odm || '').toLowerCase().includes(query) ||
                         String(r.hora_inicio || r.fecha_inicio || '').toLowerCase().includes(query);
                     if (baseMatch) return true;
-                    if (isPluz && typeof getSupervisorDataForTicket === 'function') {
-                        const sup = getSupervisorDataForTicket(r.ticket);
-                        if (sup && sup.latest) {
-                            return String(sup.latest.estadoOperativo || sup.latest.estado || '').toLowerCase().includes(query) ||
-                                   String(sup.latest.detalleOperativo || sup.latest.detalle || '').toLowerCase().includes(query) ||
-                                   String(sup.latest.estadoCritico || '').toLowerCase().includes(query) ||
-                                   String(sup.latest.detalleCritico || '').toLowerCase().includes(query);
+                    if (isPluz) {
+                        if (String(r.tecnico_fsm || '').toLowerCase().includes(query)) return true;
+                        if (typeof getSupervisorDataForTicket === 'function') {
+                            const sup = getSupervisorDataForTicket(r.ticket);
+                            if (sup && sup.latest) {
+                                return String(sup.latest.estadoOperativo || sup.latest.estado || '').toLowerCase().includes(query) ||
+                                       String(sup.latest.detalleOperativo || sup.latest.detalle || '').toLowerCase().includes(query) ||
+                                       String(sup.latest.estadoCritico || '').toLowerCase().includes(query) ||
+                                       String(sup.latest.detalleCritico || '').toLowerCase().includes(query);
+                            }
                         }
                     }
                     return false;
@@ -1662,12 +2116,34 @@
                 };
 
                 if (isPluz) {
+                    row["Técnico FSM"] = (r.tecnico_fsm && r.tecnico_fsm !== 'N/A' && r.tecnico_fsm !== '-') ? r.tecnico_fsm : "";
                     row["Estado Operativo (PLUZ)"] = latest ? (latest.estadoOperativo || latest.estado || "") : "";
                     row["JC"] = latest ? (latest.jefeCuadrilla || "") : "";
                     row["Fin Estimado (PLUZ)"] = latest ? (latest.finEstimado || "") : "";
                     row["Detalle Operativo (PLUZ)"] = latest ? (latest.detalleOperativo || latest.detalle || "") : "";
                     row["Criticidad (PLUZ)"] = latest ? (latest.estadoCritico || "") : "";
                     row["Detalle Criticidad (PLUZ)"] = latest ? (latest.detalleCritico || "") : "";
+                }
+
+                if (isContractorSup) {
+                    const contrData = (contrSvc && typeof contrSvc.getContractorDataForTicket === 'function')
+                        ? contrSvc.getContractorDataForTicket(r.ticket)
+                        : null;
+                    const contrLatest = contrData ? contrData.latest : null;
+                    const contrEstado = contrLatest && contrLatest.estado ? String(contrLatest.estado).trim() : '';
+                    const contrTecnico = contrLatest && contrLatest.tecnico ? String(contrLatest.tecnico).trim() : '';
+                    let supSummary = 'Sin asignar';
+                    if (contrLatest) {
+                        if (contrEstado && contrTecnico) {
+                            supSummary = `${contrEstado} — JC: ${contrTecnico}`;
+                        } else if (contrEstado) {
+                            supSummary = `${contrEstado} — Sin JC`;
+                        } else if (contrTecnico) {
+                            supSummary = `JC: ${contrTecnico}`;
+                        }
+                    }
+                    row["Sup. Contratista"] = supSummary;
+                    row["Técnico (JC)"] = contrTecnico || "Sin asignar";
                 }
 
                 row["Día"] = r.dia || "";
@@ -1854,9 +2330,28 @@
 
             if (modal) {
                 modal.style.display = "flex";
-                setTimeout(() => {
-                    if (inDetOp) inDetOp.focus();
-                }, 100);
+                if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.openModal === 'function') {
+                    ModalA11y.openModal(modal, {
+                        role: 'dialog',
+                        initialFocus: inDetOp,
+                        focusDelay: 100,
+                        canClose: () => {
+                            const dd = document.getElementById('supJcDropdown');
+                            if (dd && !dd.hidden) {
+                                if (typeof ModalsManager !== 'undefined' && typeof ModalsManager.hideJcDropdown === 'function') {
+                                    ModalsManager.hideJcDropdown();
+                                }
+                                return false;
+                            }
+                            return true;
+                        },
+                        onClose: closeSupervisorModal
+                    });
+                } else {
+                    setTimeout(() => {
+                        if (inDetOp) inDetOp.focus();
+                    }, 100);
+                }
             }
         }
 
@@ -1865,7 +2360,12 @@
                 ModalsManager.hideJcDropdown();
             }
             const modal = document.getElementById("supervisorModalOverlay");
-            if (modal) modal.style.display = "none";
+            if (modal) {
+                modal.style.display = "none";
+                if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.closeModal === 'function') {
+                    ModalA11y.closeModal(modal);
+                }
+            }
             currentSupervisorTicket = null;
         }
 
@@ -2380,11 +2880,9 @@
             const chips = document.querySelectorAll('#bulkPluzEstadoChips .sup-chip-btn');
             chips.forEach(btn => {
                 const val = String(btn.getAttribute('data-val') || '').trim().toUpperCase();
-                if (val === target) {
-                    btn.classList.add('active');
-                } else {
-                    btn.classList.remove('active');
-                }
+                const isActive = (val === target);
+                btn.classList.toggle('active', isActive);
+                btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
             });
         }
 
@@ -2470,14 +2968,26 @@
                     if (modal.style.display !== 'none') updateBulkPluzCounter();
                 }).catch(() => {});
             }
-            if (inputTickets) {
+            if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.openModal === 'function') {
+                ModalA11y.openModal(modal, {
+                    role: 'dialog',
+                    initialFocus: inputTickets,
+                    focusDelay: 80,
+                    onClose: closeBulkPluzModal
+                });
+            } else if (inputTickets) {
                 setTimeout(() => inputTickets.focus(), 80);
             }
         }
 
         function closeBulkPluzModal() {
             const modal = document.getElementById('bulkPluzModalOverlay');
-            if (modal) modal.style.display = 'none';
+            if (modal) {
+                modal.style.display = 'none';
+                if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.closeModal === 'function') {
+                    ModalA11y.closeModal(modal);
+                }
+            }
             bulkJcUserOverrides.clear();
         }
 
@@ -2607,11 +3117,11 @@
                             `;
                         } else {
                             jcControlHtml = it.jc
-                                ? `<span style="font-weight: 700; color: #0369a1; background: #e0f2fe; padding: 2px 6px; border-radius: 4px; border: 1px solid #bae6fd; font-size: 10px;">👷 ${escapeHtml(it.jc)}</span>`
-                                : `<span style="font-style: italic; color: #94a3b8; font-size: 10px;">(Sin JC)</span>`;
+                                ? `<span class="bulk-jc-pill">👷 ${escapeHtml(it.jc)}</span>`
+                                : `<span class="bulk-muted-tag">(Sin JC)</span>`;
                         }
                         
-                        let finBadge = `<span style="font-style: italic; color: #94a3b8; font-size: 10px;">(Sin hora límite)</span>`;
+                        let finBadge = `<span class="bulk-muted-tag">(Sin hora límite)</span>`;
                         if (it.finEstimado) {
                             let displayTime = '';
                             if (it.finEstimado.startsWith(limaToday)) {
@@ -2626,17 +3136,17 @@
                                     displayTime = it.finEstimado;
                                 }
                             }
-                            finBadge = `<span style="color: #b45309; background: #fef3c7; border: 1px solid #fde68a; padding: 1px 6px; border-radius: 4px; font-weight: 700; font-size: 10px;">⏱️ Fin Est: ${displayTime}</span>`;
+                            finBadge = `<span class="bulk-fin-pill">⏱️ Fin Est: ${displayTime}</span>`;
                         }
 
                         return `
-                            <div style="display: flex; justify-content: space-between; align-items: center; background: #ffffff; padding: 5px 8px; border-radius: 4px; border: 1px solid #e2e8f0; gap: 8px;">
-                                <div style="display: flex; align-items: center; gap: 5px; flex-shrink: 0;">
-                                    <span style="font-weight: 700; color: #1e293b; font-family: monospace;">#${escapeHtml(it.ticket)}</span>
+                            <div class="bulk-preview-row">
+                                <div class="bulk-preview-left">
+                                    <span class="bulk-preview-ticket">#${escapeHtml(it.ticket)}</span>
                                     ${omsBadge}
                                     ${empBadge}
                                 </div>
-                                <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; min-width: 0;">
+                                <div class="bulk-preview-right">
                                     ${jcControlHtml}
                                     ${finBadge}
                                 </div>
@@ -2652,6 +3162,19 @@
             }
         }
 
+        function setBulkPluzAlertState(alertEl, variant, message) {
+            if (!alertEl) return;
+            alertEl.classList.remove('ops-alert--error', 'ops-alert--info', 'ops-alert--success');
+            if (!variant) {
+                alertEl.style.display = 'none';
+                alertEl.textContent = '';
+                return;
+            }
+            alertEl.classList.add(`ops-alert--${variant}`);
+            alertEl.style.display = 'block';
+            alertEl.textContent = message;
+        }
+
         async function executeBulkPluzEnEjecucion() {
             const inputTickets = document.getElementById('bulkPluzTicketsInput');
             const alertEl = document.getElementById('bulkPluzAlert');
@@ -2663,13 +3186,7 @@
             const items = parseBulkTicketsWithJc(rawText);
 
             if (items.length === 0) {
-                if (alertEl) {
-                    alertEl.style.display = 'block';
-                    alertEl.style.background = '#fef2f2';
-                    alertEl.style.color = '#991b1b';
-                    alertEl.style.border = '1px solid #fecaca';
-                    alertEl.textContent = '⚠️ Ingresa o pega al menos un número de ticket válido con o sin JC.';
-                }
+                setBulkPluzAlertState(alertEl, 'error', '⚠️ Ingresa o pega al menos un número de ticket válido con o sin JC.');
                 return;
             }
 
@@ -2731,13 +3248,7 @@
             if (btnSubmit) btnSubmit.disabled = true;
             if (spinner) spinner.style.display = 'inline-block';
             if (textEl) textEl.textContent = 'Sincronizando con Google Sheets...';
-            if (alertEl) {
-                alertEl.style.display = 'block';
-                alertEl.style.background = '#eff6ff';
-                alertEl.style.color = '#1e40af';
-                alertEl.style.border = '1px solid #bfdbfe';
-                alertEl.textContent = `⏳ Sincronizando ${entries.length} tickets con Google Sheets...`;
-            }
+            setBulkPluzAlertState(alertEl, 'info', `⏳ Sincronizando ${entries.length} tickets con Google Sheets...`);
 
             try {
                 const userRole = (typeof sessionStorage !== 'undefined') ? sessionStorage.getItem('oms_user_role') : 'admin';
@@ -2757,12 +3268,7 @@
                 const data = await resp.json();
 
                 if (resp.ok && data.success) {
-                    if (alertEl) {
-                        alertEl.style.background = '#ecfdf5';
-                        alertEl.style.color = '#065f46';
-                        alertEl.style.border = '1px solid #a7f3d0';
-                        alertEl.textContent = `✅ ${data.message || `${entries.length} tickets guardados exitosamente.`}`;
-                    }
+                    setBulkPluzAlertState(alertEl, 'success', `✅ ${data.message || `${entries.length} tickets guardados exitosamente.`}`);
                     if (typeof showAppNotification === 'function') {
                         showAppNotification(`Se registraron ${entries.length} tickets en ${selectedEstado} (PLUZ)`, 'success');
                     }
@@ -2770,21 +3276,11 @@
                         closeBulkPluzModal();
                     }, 1200);
                 } else {
-                    if (alertEl) {
-                        alertEl.style.background = '#fef2f2';
-                        alertEl.style.color = '#991b1b';
-                        alertEl.style.border = '1px solid #fecaca';
-                        alertEl.textContent = `⚠️ Guardado en memoria. Sincronización: ${data.message || 'Error desconocido'}`;
-                    }
+                    setBulkPluzAlertState(alertEl, 'error', `⚠️ Guardado en memoria. Sincronización: ${data.message || 'Error desconocido'}`);
                 }
             } catch (err) {
                 console.error('Error sincronizando lote:', err);
-                if (alertEl) {
-                    alertEl.style.background = '#fef2f2';
-                    alertEl.style.color = '#991b1b';
-                    alertEl.style.border = '1px solid #fecaca';
-                    alertEl.textContent = `⚠️ Guardado en memoria. Error de red: ${err.message}`;
-                }
+                setBulkPluzAlertState(alertEl, 'error', `⚠️ Guardado en memoria. Error de red: ${err.message}`);
             } finally {
                 if (btnSubmit) btnSubmit.disabled = false;
                 if (spinner) spinner.style.display = 'none';
@@ -2815,6 +3311,9 @@
 
             if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
                 window.addEventListener('keydown', (e) => {
+                    if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.hasOpenModal === 'function' && ModalA11y.hasOpenModal()) {
+                        return;
+                    }
                     const mBulk = document.getElementById('bulkPluzModalOverlay');
                     if (e.key === 'Escape' && mBulk && mBulk.style.display !== 'none') {
                         closeBulkPluzModal();
@@ -2944,270 +3443,6 @@
                 });
             });
 
-            // Eventos del Modal de Capas SED
-            const sedModal = document.getElementById('sedLayersModalOverlay');
-            const sedSedsInput = document.getElementById('sedLayerSedsInput');
-            const btnSaveLayer = document.getElementById('btnSaveSedLayer');
-            const btnClearLayerForm = document.getElementById('btnClearSedLayerForm');
-            if (sedModal) {
-                sedModal.addEventListener('click', (e) => {
-                    if (e.target === sedModal) closeSedLayersModal();
-                });
-            }
-            if (sedSedsInput) {
-                sedSedsInput.addEventListener('input', updateSedLayerLiveCounter);
-                sedSedsInput.addEventListener('paste', () => setTimeout(updateSedLayerLiveCounter, 50));
-            }
-            if (btnSaveLayer) {
-                btnSaveLayer.addEventListener('click', saveSedLayerForm);
-            }
-            if (btnClearLayerForm) {
-                btnClearLayerForm.addEventListener('click', () => {
-                    const nameInp = document.getElementById('sedLayerNameInput');
-                    const sedsInp = document.getElementById('sedLayerSedsInput');
-                    const alertEl = document.getElementById('sedLayerModalAlert');
-                    const titleEl = document.getElementById('sedLayerFormTitle');
-                    if (nameInp) nameInp.value = '';
-                    if (sedsInp) sedsInp.value = '';
-                    if (alertEl) alertEl.style.display = 'none';
-                    if (titleEl) titleEl.textContent = '➕ Nueva / Editar Capa';
-                    updateSedLayerLiveCounter();
-                });
-            }
-        }
-
-        function countActiveTicketsForSedList(sedsArray) {
-            if (!Array.isArray(sedsArray) || sedsArray.length === 0) return 0;
-            const matchSet = typeof buildSedMatchSet === 'function' ? buildSedMatchSet(sedsArray) : new Set(sedsArray);
-            const records = (typeof tdOmsRecords !== 'undefined' && Array.isArray(tdOmsRecords)) ? tdOmsRecords : [];
-            let count = 0;
-            records.forEach(r => {
-                if (typeof sedMatchesSet === 'function' && sedMatchesSet(r.sed, matchSet)) {
-                    count++;
-                }
-            });
-            return count;
-        }
-
-        function updateSedLayerLiveCounter() {
-            const sedsInp = typeof document !== 'undefined' ? document.getElementById('sedLayerSedsInput') : null;
-            const counterEl = typeof document !== 'undefined' ? document.getElementById('sedLayerLiveCounter') : null;
-            if (!counterEl) return;
-            const parsed = (typeof parseSedListInput === 'function' && sedsInp) ? parseSedListInput(sedsInp.value) : [];
-            const activeTickets = countActiveTicketsForSedList(parsed);
-            counterEl.textContent = `${parsed.length} SEDs · ${activeTickets} tickets activos`;
-        }
-
-        function renderSedLayersSavedList() {
-            const listContainer = typeof document !== 'undefined' ? document.getElementById('sedLayersSavedList') : null;
-            const totalCountEl = typeof document !== 'undefined' ? document.getElementById('sedLayersTotalCount') : null;
-            if (!listContainer) return;
-
-            const layers = (typeof getSedLayersList === 'function') ? getSedLayersList() : [];
-            if (totalCountEl) totalCountEl.textContent = String(layers.length);
-
-            if (layers.length === 0) {
-                listContainer.innerHTML = `<div class="sed-layers-empty">No hay capas registradas aún. Crea una a la izquierda (ej. <b>DAN</b>).</div>`;
-                return;
-            }
-
-            listContainer.innerHTML = layers.map(layer => {
-                const activeCount = countActiveTicketsForSedList(layer.seds);
-                const previewSeds = layer.seds.slice(0, 6).join(', ') + (layer.seds.length > 6 ? ` (+${layer.seds.length - 6} más)` : '');
-                const safeName = escapeHtml(layer.name);
-                const ticketBadgeCls = activeCount > 0 ? 'sed-layer-badge sed-layer-badge--active' : 'sed-layer-badge sed-layer-badge--muted';
-                return `
-                    <div class="sed-layer-item">
-                        <div class="sed-layer-item-top">
-                            <div class="sed-layer-meta">
-                                <span class="sed-layer-name">🗂️ ${safeName}</span>
-                                <span class="sed-layer-badge">${layer.seds.length} SEDs</span>
-                                <span class="${ticketBadgeCls}">🎫 ${activeCount} tickets</span>
-                            </div>
-                            <div class="sed-layer-actions">
-                                <button type="button" class="ops-btn ops-btn-primary ops-btn-sm" onclick="applySedLayerFilterQuick('${safeName}')" title="Aplicar filtro con esta capa">🔍 Filtrar</button>
-                                <button type="button" class="ops-btn ops-btn-secondary ops-btn-sm" onclick="editSedLayerByName('${safeName}')" title="Editar lista de SEDs">✏️ Editar</button>
-                                <button type="button" class="ops-btn ops-btn-danger ops-btn-sm" onclick="deleteSedLayerByName('${safeName}')" title="Eliminar capa">🗑️</button>
-                            </div>
-                        </div>
-                        <div class="sed-layer-seds-preview">${escapeHtml(previewSeds)}</div>
-                    </div>
-                `;
-            }).join('');
-        }
-
-        function openSedLayersModal() {
-            const isAdmin = typeof isCurrentUserAdmin === 'function' ? isCurrentUserAdmin() : (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('oms_user_role') === 'admin');
-            if (!isAdmin) return;
-            const modal = typeof document !== 'undefined' ? document.getElementById('sedLayersModalOverlay') : null;
-            if (!modal) return;
-            const alertEl = document.getElementById('sedLayerModalAlert');
-            if (alertEl) alertEl.style.display = 'none';
-            updateSedLayerLiveCounter();
-            renderSedLayersSavedList();
-            modal.style.display = 'flex';
-        }
-
-        function closeSedLayersModal() {
-            const modal = typeof document !== 'undefined' ? document.getElementById('sedLayersModalOverlay') : null;
-            if (modal) modal.style.display = 'none';
-        }
-
-        async function syncSedLayersToBackend(layersList) {
-            const cleanPayload = (Array.isArray(layersList) ? layersList : []).map(l => ({
-                name: l.name,
-                seds: l.seds,
-                updatedAt: l.updatedAt || new Date().toISOString().slice(0, 19).replace('T', ' '),
-                updatedBy: l.updatedBy || 'PLUZ'
-            }));
-
-            if (typeof setSessionCache === 'function') {
-                setSessionCache('oms_config_data_sed_layers', cleanPayload);
-            }
-            if (typeof localStorage !== 'undefined') {
-                try {
-                    localStorage.setItem('oms_sed_layers_backup', JSON.stringify(cleanPayload));
-                } catch (_) {}
-            }
-
-            const token = (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('oms_auth_token') : '') || '';
-            const role = (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('oms_user_role') : 'admin') || 'admin';
-            const resp = await fetch('/api/sed-layers', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${token}`,
-                    'x-user-role': role
-                },
-                body: JSON.stringify({
-                    action: 'save_sed_layers',
-                    role: role,
-                    usuario: 'PLUZ',
-                    layers: cleanPayload
-                })
-            });
-            return resp.json();
-        }
-
-        async function saveSedLayerForm() {
-            const nameInp = document.getElementById('sedLayerNameInput');
-            const sedsInp = document.getElementById('sedLayerSedsInput');
-            const alertEl = document.getElementById('sedLayerModalAlert');
-            const btnSave = document.getElementById('btnSaveSedLayer');
-            const btnText = document.getElementById('btnSaveSedLayerText');
-
-            const name = String(nameInp ? nameInp.value : '').trim().toUpperCase();
-            const parsedSeds = (typeof parseSedListInput === 'function' && sedsInp) ? parseSedListInput(sedsInp.value) : [];
-
-            if (!name) {
-                if (alertEl) {
-                    alertEl.style.display = 'block';
-                    alertEl.style.background = '#fef2f2';
-                    alertEl.style.color = '#991b1b';
-                    alertEl.textContent = '⚠️ Ingresa un nombre para la capa (por ejemplo: DAN).';
-                }
-                return;
-            }
-
-            if (parsedSeds.length === 0) {
-                if (alertEl) {
-                    alertEl.style.display = 'block';
-                    alertEl.style.background = '#fef2f2';
-                    alertEl.style.color = '#991b1b';
-                    alertEl.textContent = '⚠️ Pega al menos un código de SED válido en la lista.';
-                }
-                return;
-            }
-
-            const current = (typeof getSedLayersList === 'function') ? [...getSedLayersList()] : [];
-            const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ');
-            const existingIdx = current.findIndex(l => l.name === name);
-            if (existingIdx !== -1) {
-                current[existingIdx] = { name, seds: parsedSeds, updatedAt: nowStr, updatedBy: 'PLUZ' };
-            } else {
-                current.push({ name, seds: parsedSeds, updatedAt: nowStr, updatedBy: 'PLUZ' });
-            }
-
-            if (typeof setSedLayersList === 'function') {
-                setSedLayersList(current);
-            }
-            renderSedLayersSavedList();
-            if (typeof filterMapMarkers === 'function') filterMapMarkers();
-            if (typeof refreshDashboard === 'function') refreshDashboard();
-
-            if (btnSave) btnSave.disabled = true;
-            if (btnText) btnText.textContent = 'Sincronizando con Google Sheets...';
-
-            try {
-                const res = await syncSedLayersToBackend(getSedLayersList());
-                if (alertEl) {
-                    alertEl.style.display = 'block';
-                    alertEl.style.background = '#ecfdf5';
-                    alertEl.style.color = '#065f46';
-                    alertEl.textContent = `✅ Capa "${name}" (${parsedSeds.length} SEDs) guardada. ${res && res.message ? res.message : ''}`;
-                }
-                if (typeof showAppNotification === 'function') {
-                    showAppNotification(`Capa SED "${name}" guardada (${parsedSeds.length} SEDs)`, 'success');
-                }
-            } catch (err) {
-                if (alertEl) {
-                    alertEl.style.display = 'block';
-                    alertEl.style.background = '#fffbeb';
-                    alertEl.style.color = '#b45309';
-                    alertEl.textContent = `⚠️ Capa "${name}" activa en este navegador, pero falló la sincronización remota: ${err.message}`;
-                }
-            } finally {
-                if (btnSave) btnSave.disabled = false;
-                if (btnText) btnText.textContent = 'Guardar Capa y Sincronizar con Sheets';
-            }
-        }
-
-        function editSedLayerByName(layerName) {
-            const targetName = String(layerName || '').trim().toUpperCase();
-            const layers = (typeof getSedLayersList === 'function') ? getSedLayersList() : [];
-            const found = layers.find(l => l.name === targetName);
-            if (!found) return;
-            const nameInp = document.getElementById('sedLayerNameInput');
-            const sedsInp = document.getElementById('sedLayerSedsInput');
-            const titleEl = document.getElementById('sedLayerFormTitle');
-            if (nameInp) nameInp.value = found.name;
-            if (sedsInp) sedsInp.value = found.seds.join('\n');
-            if (titleEl) titleEl.textContent = `✏️ Editando Capa: ${found.name}`;
-            updateSedLayerLiveCounter();
-        }
-
-        async function deleteSedLayerByName(layerName) {
-            const targetName = String(layerName || '').trim().toUpperCase();
-            const current = (typeof getSedLayersList === 'function') ? getSedLayersList() : [];
-            const next = current.filter(l => l.name !== targetName);
-            if (typeof setSedLayersList === 'function') {
-                setSedLayersList(next);
-            }
-            renderSedLayersSavedList();
-            if (typeof filterMapMarkers === 'function') filterMapMarkers();
-            if (typeof refreshDashboard === 'function') refreshDashboard();
-            try {
-                await syncSedLayersToBackend(getSedLayersList());
-                if (typeof showAppNotification === 'function') {
-                    showAppNotification(`Capa SED "${targetName}" eliminada`, 'info');
-                }
-            } catch (_) {}
-        }
-
-        function applySedLayerFilterQuick(layerName) {
-            const targetName = String(layerName || '').trim().toUpperCase();
-            if (typeof window !== 'undefined') {
-                if (window.mapCtrlCapaSed && typeof window.mapCtrlCapaSed.setSelected === 'function') {
-                    window.mapCtrlCapaSed.setSelected([targetName], true);
-                }
-                if (window.tdCtrlCapaSed && typeof window.tdCtrlCapaSed.setSelected === 'function') {
-                    window.tdCtrlCapaSed.setSelected([targetName], true);
-                }
-            }
-            closeSedLayersModal();
-            if (typeof showAppNotification === 'function') {
-                showAppNotification(`Filtro de Capa SED "${targetName}" aplicado en Mapa y Plazos & Reportes`, 'success');
-            }
         }
 
         if (typeof window !== 'undefined' && typeof document !== 'undefined') {
@@ -3227,12 +3462,6 @@
             window.closeSupervisorModal = closeSupervisorModal;
             window.openBulkPluzModal = openBulkPluzModal;
             window.closeBulkPluzModal = closeBulkPluzModal;
-            window.openSedLayersModal = openSedLayersModal;
-            window.closeSedLayersModal = closeSedLayersModal;
-            window.saveSedLayerForm = saveSedLayerForm;
-            window.editSedLayerByName = editSedLayerByName;
-            window.deleteSedLayerByName = deleteSedLayerByName;
-            window.applySedLayerFilterQuick = applySedLayerFilterQuick;
             window.parseBulkTickets = parseBulkTickets;
             window.parseBulkTicketsWithJc = parseBulkTicketsWithJc;
             window.parseDateTimeCandidate = parseDateTimeCandidate;
@@ -3397,19 +3626,30 @@
                 }
             };
 
-            const onEsc = (e) => {
-                if (e.key === 'Escape') {
-                    closeSuministroHistoryModal();
-                    document.removeEventListener('keydown', onEsc);
-                }
-            };
-            document.addEventListener('keydown', onEsc);
+            if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.openModal === 'function') {
+                ModalA11y.openModal(modalEl, {
+                    role: 'dialog',
+                    initialFocus: () => modalEl.querySelector('.modal-suministro-close-btn'),
+                    onClose: closeSuministroHistoryModal
+                });
+            } else {
+                const onEsc = (e) => {
+                    if (e.key === 'Escape') {
+                        closeSuministroHistoryModal();
+                        document.removeEventListener('keydown', onEsc);
+                    }
+                };
+                document.addEventListener('keydown', onEsc);
+            }
         }
 
         function closeSuministroHistoryModal() {
             const modalEl = document.getElementById('modal-suministro-historial');
             if (modalEl) {
                 modalEl.style.display = 'none';
+                if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.closeModal === 'function') {
+                    ModalA11y.closeModal(modalEl);
+                }
             }
             if (typeof document !== 'undefined' && document.body) {
                 document.body.style.overflow = '';

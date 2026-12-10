@@ -155,10 +155,18 @@
             document.querySelectorAll('th[data-call-sort]').forEach(header => {
                 const key = header.dataset.callSort;
                 const label = header.dataset.label;
-                const icon = key === currentLlamadasSortCol
+                const isActive = key === currentLlamadasSortCol;
+                const sortState = isActive ? (currentLlamadasSortDir === 'asc' ? 'ascending' : 'descending') : 'none';
+                header.setAttribute('aria-sort', sortState);
+                const icon = isActive
                     ? ` <span class="calls-sort-icon calls-sort-icon--active" aria-hidden="true">${currentLlamadasSortDir === 'asc' ? '▲' : '▼'}</span>`
                     : ' <span class="calls-sort-icon" aria-hidden="true">↕</span>';
-                header.innerHTML = `${label}${icon}`;
+                const btn = header.querySelector('.calls-sort-btn');
+                if (btn) {
+                    btn.innerHTML = `${label}${icon}`;
+                } else {
+                    header.innerHTML = `<button type="button" class="calls-sort-btn" onclick="sortLlamadasTable('${escapeHtml(key)}')" title="Ordenar por ${escapeHtml(label)}">${label}${icon}</button>`;
+                }
             });
         }
         function renderLlamadasTable(records) {
@@ -207,8 +215,9 @@
                 const hasValidOdm = isValidCallEntityId(row.odm);
                 const odmDisplay = hasValidOdm ? row.odm : 'Sin ODM';
 
-                return `<tr class="calls-row calls-row--${pressure.key}" tabindex="0" role="button" aria-label="Ver detalle de llamadas de ${hasValidTicket ? `Ticket ${escapeHtml(row.ticket)}` : `Aviso ${escapeHtml(row.aviso || 'sin dato')}`}" onclick="openCallDetail(${index})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openCallDetail(${index});}">
-                    <td data-label="Aviso"><strong>${escapeHtml(row.aviso || 'Sin dato')}</strong></td>
+                const detailLabel = `Ver detalle de llamadas de ${hasValidTicket ? `Ticket ${escapeHtml(row.ticket)}` : `Aviso ${escapeHtml(row.aviso || 'sin dato')}`}`;
+                return `<tr class="calls-row calls-row--${pressure.key}" onclick="if(event.target.closest('button'))return;openCallDetail(${index})">
+                    <td data-label="Aviso"><button type="button" class="calls-detail-trigger" onclick="openCallDetail(${index})" aria-label="${detailLabel}">${escapeHtml(row.aviso || 'Sin dato')}</button></td>
                     <td data-label="Ticket">${hasValidTicket ? `<div class="ticket-cell"><span class="ticket-number">${escapeHtml(row.ticket)}</span><button type="button" class="btn-ticket-pin" onclick="event.stopPropagation(); navigateToTicketOnMap('${escapeHtml(row.ticket)}')" title="Localizar ticket #${escapeHtml(row.ticket)} en el mapa" aria-label="Localizar ticket #${escapeHtml(row.ticket)} en el mapa">📍</button></div>` : 'Sin dato'}</td>
                     <td data-label="Suministro">${escapeHtml(row.suministro || 'Sin dato')}${(() => {
                         const imp = (typeof getSuministroImportante === 'function') ? getSuministroImportante(row.suministro) : null;
@@ -339,12 +348,21 @@
             `;
 
             // Animación fluida de apertura del drawer
-            overlay.style.display = 'flex';
+            overlay.hidden = false;
             overlay.setAttribute('aria-hidden', 'false');
+            if (typeof overlay.removeAttribute === 'function') overlay.removeAttribute('inert');
             requestAnimationFrame(() => {
                 overlay.classList.add('open');
             });
-            document.getElementById('btnCloseCallDetail')?.focus();
+            if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.openModal === 'function') {
+                ModalA11y.openModal(overlay, {
+                    role: 'dialog',
+                    initialFocus: document.getElementById('btnCloseCallDetail'),
+                    onClose: closeCallDetail
+                });
+            } else {
+                document.getElementById('btnCloseCallDetail')?.focus();
+            }
         }
 
         function closeCallDetail() {
@@ -352,9 +370,13 @@
             if (!overlay) return;
             overlay.classList.remove('open');
             overlay.setAttribute('aria-hidden', 'true');
+            overlay.setAttribute('inert', '');
+            if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.closeModal === 'function') {
+                ModalA11y.closeModal(overlay, { setInertOnClose: true });
+            }
             setTimeout(() => {
                 if (!overlay.classList.contains('open')) {
-                    overlay.style.display = 'none';
+                    overlay.hidden = true;
                 }
             }, 220);
         }
@@ -363,6 +385,10 @@
             const frequencyLabels = { normal: 'Contacto único', repeated: '2 o más llamadas', critical: '7 o más llamadas' };
             callsRepeatCtrl = initMultiSelect("callsRepeatFilter", "Frecuencia", ['normal', 'repeated', 'critical'], applyCallsFilters, value => frequencyLabels[value] || value);
             callsStatusCtrl = initMultiSelect("callsStatusFilter", "Estado", states, applyCallsFilters);
+            const repeatBtn = document.querySelector('#callsRepeatFilter .multiselect-btn');
+            if (repeatBtn) repeatBtn.setAttribute('aria-labelledby', 'callsRepeatFilterLabel');
+            const statusBtn = document.querySelector('#callsStatusFilter .multiselect-btn');
+            if (statusBtn) statusBtn.setAttribute('aria-labelledby', 'callsStatusFilterLabel');
         }
         function refreshCallsFacets() {
             const counts = getCallCounts(llamadasRecords);

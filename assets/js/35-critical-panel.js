@@ -72,7 +72,7 @@ function ensureCriticalPanelDom() {
 
     const drawerHtml = `
         <div id="criticalSedDrawerOverlay" class="critical-drawer-overlay" onclick="closeCriticalSedPanel()"></div>
-        <div id="criticalSedDrawer" class="critical-drawer" aria-hidden="true">
+        <div id="criticalSedDrawer" class="critical-drawer" role="dialog" aria-modal="true" aria-labelledby="criticalSedTitle" aria-hidden="true" inert>
             <!-- Header -->
             <div class="critical-drawer-header">
                 <div class="critical-drawer-title-box">
@@ -81,11 +81,11 @@ function ensureCriticalPanelDom() {
                     <p id="criticalSedSubtitle" class="critical-drawer-subtitle">Alimentador: N/A | Total Fallas: 0</p>
                 </div>
                 <div class="critical-header-actions">
-                    <button id="criticalLocateMapBtn" class="critical-header-btn" onclick="focusCriticalSedOnMap()" title="Ubicar y centrar en el Mapa">📍 Ver en Mapa</button>
-                    <button id="criticalExpandBtn" class="critical-drawer-expand-btn" onclick="toggleCriticalPanelExpand()" title="Expandir vista amplia (F)">
-                        <svg class="icon-expand-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+                    <button id="criticalLocateMapBtn" type="button" class="critical-header-btn" onclick="focusCriticalSedOnMap()" title="Ubicar y centrar en el Mapa">📍 Ver en Mapa</button>
+                    <button id="criticalExpandBtn" type="button" class="critical-drawer-expand-btn" onclick="toggleCriticalPanelExpand()" title="Expandir vista amplia (F)" aria-label="Expandir vista amplia" aria-expanded="false">
+                        <svg class="icon-expand-svg" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
                     </button>
-                    <button class="critical-drawer-close" onclick="closeCriticalSedPanel()" title="Cerrar panel (Esc)">✕</button>
+                    <button type="button" class="critical-drawer-close" onclick="closeCriticalSedPanel()" title="Cerrar panel (Esc)" aria-label="Cerrar panel de SED crítica">✕</button>
                 </div>
             </div>
 
@@ -98,13 +98,13 @@ function ensureCriticalPanelDom() {
                         <!-- Filtros Interactivos -->
                         <div class="critical-filters-container">
                             <div class="critical-range-selector">
-                                <label class="critical-filter-label">Rango Temporal:</label>
-                                <div class="critical-range-pills" id="criticalRangePills">
-                                    <button class="range-pill active" data-range="1Y" onclick="setCriticalRange('1Y')">1 Año</button>
-                                    <button class="range-pill" data-range="6M" onclick="setCriticalRange('6M')">6 Meses</button>
-                                    <button class="range-pill" data-range="3M" onclick="setCriticalRange('3M')">3 Meses</button>
-                                    <button class="range-pill" data-range="1M" onclick="setCriticalRange('1M')">1 Mes</button>
-                                    <button class="range-pill" data-range="7D" onclick="setCriticalRange('7D')">7 Días</button>
+                                <span id="criticalRangeLabel" class="critical-filter-label">Rango Temporal:</span>
+                                <div class="critical-range-pills" id="criticalRangePills" role="group" aria-labelledby="criticalRangeLabel">
+                                    <button type="button" class="range-pill active" data-range="1Y" aria-pressed="true" onclick="setCriticalRange('1Y')">1 Año</button>
+                                    <button type="button" class="range-pill" data-range="6M" aria-pressed="false" onclick="setCriticalRange('6M')">6 Meses</button>
+                                    <button type="button" class="range-pill" data-range="3M" aria-pressed="false" onclick="setCriticalRange('3M')">3 Meses</button>
+                                    <button type="button" class="range-pill" data-range="1M" aria-pressed="false" onclick="setCriticalRange('1M')">1 Mes</button>
+                                    <button type="button" class="range-pill" data-range="7D" aria-pressed="false" onclick="setCriticalRange('7D')">7 Días</button>
                                 </div>
                             </div>
 
@@ -123,9 +123,9 @@ function ensureCriticalPanelDom() {
                         </div>
 
                         <!-- Gráfico Chart.js -->
-                        <div class="critical-chart-section" style="margin-top: 14px;">
+                        <div class="critical-chart-section">
                             <div class="critical-chart-header">
-                                <h4 class="critical-section-title">📊 Historial de Eventos por Llave</h4>
+                                <h3 class="critical-section-title">📊 Historial de Eventos por Llave</h3>
                                 <span id="criticalChartSummaryBadge" class="critical-count-badge">0 eventos</span>
                             </div>
                             <div class="critical-chart-wrapper">
@@ -141,17 +141,17 @@ function ensureCriticalPanelDom() {
                     <div class="critical-col-keys">
                         <!-- Tarjeta de Análisis Inteligente -->
                         <div class="critical-insights-section">
-                            <h4 class="critical-section-title">🧠 Diagnóstico & Análisis Inteligente</h4>
+                            <h3 class="critical-section-title">🧠 Diagnóstico & Análisis Inteligente</h3>
                             <div class="critical-insights-grid" id="criticalInsightsGrid">
                                 <!-- Generado dinámicamente -->
                             </div>
                         </div>
 
                         <!-- Detalle de Llaves Interactivo -->
-                        <div class="critical-keys-section" style="margin-top: 14px;">
+                        <div class="critical-keys-section">
                             <div class="critical-keys-header">
-                                <h4 class="critical-section-title">🔑 Desglose por Llaves / Circuitos</h4>
-                                <button id="criticalKeysResetBtn" class="critical-keys-reset-btn" onclick="setCriticalKeyFilter('ALL')" style="display:none;" title="Restablecer y ver todas las llaves">⚡ Ver Todas</button>
+                                <h3 class="critical-section-title">🔑 Desglose por Llaves / Circuitos</h3>
+                                <button type="button" id="criticalKeysResetBtn" class="critical-keys-reset-btn" onclick="setCriticalKeyFilter('ALL')" style="display:none;" title="Restablecer y ver todas las llaves">⚡ Ver Todas</button>
                             </div>
                             <div id="criticalKeysList" class="critical-keys-list">
                                 <!-- Generado dinámicamente -->
@@ -164,18 +164,18 @@ function ensureCriticalPanelDom() {
                 <div class="critical-events-section">
                     <div class="critical-events-header">
                         <div class="critical-events-title-box">
-                            <h4 class="critical-section-title">🕒 Historial de Intervenciones</h4>
-                            <div id="criticalKeyFilterTag" class="critical-filter-tag" style="display: none;" onclick="setCriticalKeyFilter('ALL')" title="Clic para quitar este filtro">
+                            <h3 class="critical-section-title">🕒 Historial de Intervenciones</h3>
+                            <button type="button" id="criticalKeyFilterTag" class="critical-filter-tag" style="display: none;" onclick="setCriticalKeyFilter('ALL')" title="Clic para quitar este filtro">
                                 <span>Filtro Llave: <strong id="criticalActiveKeyName">ALL</strong></span>
-                                <span class="filter-tag-close">✕</span>
-                            </div>
+                                <span class="filter-tag-close" aria-hidden="true">✕</span>
+                            </button>
                         </div>
                         <div class="critical-table-search-box">
-                            <span class="critical-search-icon">🔍</span>
-                            <input type="text" id="criticalTableSearchInput" class="critical-table-search" placeholder="Buscar ticket, cuadrilla o falla..." oninput="onCriticalTableSearch(this.value)">
+                            <span class="critical-search-icon" aria-hidden="true">🔍</span>
+                            <input type="text" id="criticalTableSearchInput" class="critical-table-search" aria-label="Buscar ticket, cuadrilla o falla en el historial" placeholder="Buscar ticket, cuadrilla o falla..." oninput="onCriticalTableSearch(this.value)">
                         </div>
                     </div>
-                    <div class="critical-table-wrapper">
+                    <div class="critical-table-wrapper" tabindex="0" role="region" aria-label="Historial de intervenciones de la SED">
                         <table class="critical-table">
                             <thead>
                                 <tr>
@@ -187,7 +187,7 @@ function ensureCriticalPanelDom() {
                                 </tr>
                             </thead>
                             <tbody id="criticalEventsTableBody">
-                                <!-- Filas dinámicas -->
+                                <tr><td colspan="5" class="critical-empty-state">Selecciona una SED crítica para ver su historial.</td></tr>
                             </tbody>
                         </table>
                     </div>
@@ -196,33 +196,36 @@ function ensureCriticalPanelDom() {
         </div>
 
         <!-- Toast de Notificación Inicial de SED Crítica -->
-        <div id="criticalToastNotification" class="critical-toast-banner" style="display: none;">
+        <div id="criticalToastNotification" class="critical-toast-banner" role="region" aria-label="Alerta de SED crítica" style="display: none;">
             <div class="critical-toast-icon">🚨</div>
             <div class="critical-toast-content">
                 <div class="critical-toast-title">Alerta de Guardia: SED Crítica Detectada</div>
                 <div class="critical-toast-desc" id="criticalToastDesc">Hay subestaciones recurrentes con falla activa.</div>
             </div>
             <div class="critical-toast-actions">
-                <button class="critical-toast-btn-action" id="criticalToastBtnAction">Ver en Mapa</button>
-                <button class="critical-toast-btn-close" onclick="closeCriticalToast()">✕</button>
+                <button type="button" class="critical-toast-btn-action" id="criticalToastBtnAction">Ver en Mapa</button>
+                <button type="button" class="critical-toast-btn-close" onclick="closeCriticalToast()" aria-label="Cerrar alerta de SED crítica">✕</button>
             </div>
         </div>
     `;
 
     document.body.insertAdjacentHTML('beforeend', drawerHtml);
 
-    // Atajos de teclado: Escape y F
+    // Atajos de teclado: Escape (si ModalA11y no está activo) y F
     document.addEventListener('keydown', (e) => {
         const drawer = document.getElementById('criticalSedDrawer');
         if (!drawer || !drawer.classList.contains('open')) return;
 
         // Si el usuario escribe en un campo de texto, ignorar 'f'
         if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA')) {
-            if (e.key === 'Escape') e.target.blur();
+            if (e.key === 'Escape' && (typeof ModalA11y === 'undefined' || !ModalA11y.hasOpenModal())) e.target.blur();
             return;
         }
 
         if (e.key === 'Escape') {
+            if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.hasOpenModal === 'function' && ModalA11y.hasOpenModal()) {
+                return;
+            }
             if (drawer.classList.contains('is-expanded')) {
                 toggleCriticalPanelExpand();
             } else {
@@ -462,7 +465,9 @@ function openCriticalSedPanel(sedCode) {
     if (tag) tag.style.display = 'none';
 
     document.querySelectorAll('#criticalRangePills .range-pill').forEach(p => {
-        p.classList.toggle('active', p.dataset.range === '1Y');
+        const isActive = p.dataset.range === '1Y';
+        p.classList.toggle('active', isActive);
+        p.setAttribute('aria-pressed', String(isActive));
     });
     const select = document.getElementById('criticalFaultTypeSelect');
     if (select) select.value = 'ALL_RED';
@@ -475,7 +480,26 @@ function openCriticalSedPanel(sedCode) {
     const overlay = document.getElementById('criticalSedDrawerOverlay');
     drawer.classList.add('open');
     drawer.setAttribute('aria-hidden', 'false');
+    if (typeof drawer.removeAttribute === 'function') drawer.removeAttribute('inert');
     overlay.classList.add('open');
+    if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.openModal === 'function') {
+        ModalA11y.openModal(drawer, {
+            role: 'dialog',
+            initialFocus: () => drawer.querySelector('.critical-drawer-close'),
+            canClose: (e) => {
+                if (e && e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA')) {
+                    e.target.blur();
+                    return false;
+                }
+                if (drawer.classList.contains('is-expanded')) {
+                    toggleCriticalPanelExpand();
+                    return false;
+                }
+                return true;
+            },
+            onClose: closeCriticalSedPanel
+        });
+    }
 }
 
 /**
@@ -488,11 +512,17 @@ function closeCriticalSedPanel() {
         drawer.classList.remove('open');
         drawer.classList.remove('is-expanded');
         drawer.setAttribute('aria-hidden', 'true');
+        drawer.setAttribute('inert', '');
         isCriticalPanelExpanded = false;
         const btn = document.getElementById('criticalExpandBtn');
         if (btn) {
-            btn.innerHTML = `<svg class="icon-expand-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>`;
+            btn.innerHTML = `<svg class="icon-expand-svg" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>`;
             btn.setAttribute('title', 'Expandir vista amplia (F)');
+            btn.setAttribute('aria-label', 'Expandir vista amplia');
+            btn.setAttribute('aria-expanded', 'false');
+        }
+        if (typeof ModalA11y !== 'undefined' && typeof ModalA11y.closeModal === 'function') {
+            ModalA11y.closeModal(drawer, { setInertOnClose: true });
         }
     }
     if (overlay) {
@@ -510,7 +540,9 @@ function closeCriticalSedPanel() {
 function setCriticalRange(range) {
     currentActiveRange = range;
     document.querySelectorAll('#criticalRangePills .range-pill').forEach(p => {
-        p.classList.toggle('active', p.dataset.range === range);
+        const isActive = p.dataset.range === range;
+        p.classList.toggle('active', isActive);
+        p.setAttribute('aria-pressed', String(isActive));
     });
     refreshCriticalPanelViews();
 }
@@ -890,12 +922,12 @@ function renderCriticalChart(events) {
                 x: {
                     stacked: true,
                     grid: { display: false },
-                    ticks: { font: { size: 11, weight: '600' }, color: '#64748b', maxRotation: 45 }
+                    ticks: { font: { size: 11, weight: '600' }, color: '#546377', maxRotation: 45 }
                 },
                 y: {
                     stacked: true,
                     beginAtZero: true,
-                    ticks: { stepSize: 1, font: { size: 11 }, color: '#64748b', precision: 0 },
+                    ticks: { stepSize: 1, font: { size: 11 }, color: '#546377', precision: 0 },
                     grid: { color: 'rgba(241, 245, 249, 0.8)' }
                 }
             }
@@ -906,8 +938,8 @@ function renderCriticalChart(events) {
     const legendEl = document.getElementById('criticalChartLegendCustom');
     if (legendEl) {
         legendEl.innerHTML = `
-            <span><i class="legend-dot dot-duckdb" style="background:#3c5a9f;"></i> Resuelto / Ejecutado (${totalEjecutados})</span>
-            <span><i class="legend-dot dot-pend" style="background:#e63946;"></i> Pendiente Actual OMS (${totalPendientes})</span>
+            <span><i class="legend-dot dot-duckdb" aria-hidden="true"></i> Resuelto / Ejecutado (${totalEjecutados})</span>
+            <span><i class="legend-dot dot-pend" aria-hidden="true"></i> Pendiente Actual OMS (${totalPendientes})</span>
         `;
     }
 }
@@ -1056,7 +1088,7 @@ function renderCriticalKeys(events) {
     const total = contextEvents.length;
 
     if (total === 0) {
-        container.innerHTML = `<div style="font-size:12px; color:#94a3b8; padding:8px;">Sin datos de llaves en este rango.</div>`;
+        container.innerHTML = `<div class="critical-empty-state">Sin datos de llaves en este rango.</div>`;
         return;
     }
 
@@ -1086,7 +1118,7 @@ function renderCriticalKeys(events) {
         const rowClass = `critical-key-row ${isSelected ? 'is-selected' : ''} ${isDimmed ? 'is-dimmed' : ''}`;
 
         return `
-            <div class="${rowClass}" onclick="toggleCriticalKeyFilter('${item.key}')" role="button" tabindex="0" title="Clic para filtrar por ${escapeHtml(item.name)}">
+            <button type="button" class="${rowClass}" onclick="toggleCriticalKeyFilter('${item.key}')" aria-pressed="${isSelected}" title="Clic para filtrar por ${escapeHtml(item.name)}">
                 <div class="key-info">
                     <span class="key-name">${item.name} ${isSelected ? '✓' : ''}</span>
                     <span class="key-count">${item.count} fallas (${pct}%)</span>
@@ -1094,7 +1126,7 @@ function renderCriticalKeys(events) {
                 <div class="key-progress-bar">
                     <div class="key-progress-fill ${item.isMulti ? 'fill-multi' : ''}" style="width: ${pct}%;"></div>
                 </div>
-            </div>
+            </button>
         `;
     }).join('');
 }
@@ -1110,7 +1142,7 @@ function renderCriticalEventsTable(events) {
         const filterHint = (currentActiveKey !== 'ALL' || currentSearchQuery) 
             ? 'No hay intervenciones que coincidan con la llave o búsqueda activa.' 
             : 'No hay intervenciones que coincidan con los filtros.';
-        tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding:18px; color:#94a3b8; font-size:12px;">${escapeHtml(filterHint)}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="5" class="critical-empty-state">${escapeHtml(filterHint)}</td></tr>`;
         return;
     }
 
@@ -1137,9 +1169,9 @@ function renderCriticalEventsTable(events) {
                 <td>
                     <div class="ticket-cell">
                         <span class="source-dot ${dotClass}" title="${srcTitle}"></span>
-                        <button class="ticket-copy-btn" onclick="copyCriticalTicket('${escapeHtml(displayTicket)}', this)" title="Copiar número de ticket">
+                        <button type="button" class="ticket-copy-btn" onclick="copyCriticalTicket('${escapeHtml(displayTicket)}', this)" title="Copiar número de ticket" aria-label="Copiar ticket ${escapeHtml(displayTicket)}">
                             <span>${escapeHtml(displayTicket)}</span>
-                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                            <svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
                         </button>
                     </div>
                 </td>
@@ -1187,9 +1219,11 @@ function toggleCriticalPanelExpand() {
     const btn = document.getElementById('criticalExpandBtn');
     if (btn) {
         btn.innerHTML = isCriticalPanelExpanded 
-            ? `<svg class="icon-expand-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M10 14L3 21"/></svg>`
-            : `<svg class="icon-expand-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>`;
+            ? `<svg class="icon-expand-svg" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M10 14L3 21"/></svg>`
+            : `<svg class="icon-expand-svg" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>`;
         btn.setAttribute('title', isCriticalPanelExpanded ? 'Restaurar vista lateral (F)' : 'Expandir vista amplia (F)');
+        btn.setAttribute('aria-label', isCriticalPanelExpanded ? 'Restaurar vista lateral' : 'Expandir vista amplia');
+        btn.setAttribute('aria-expanded', String(isCriticalPanelExpanded));
     }
 
     setTimeout(() => {
