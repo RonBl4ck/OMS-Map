@@ -4,21 +4,14 @@
 const fs = require('fs');
 const path = require('path');
 const { verifyAuthToken } = require('./_lib/auth-token');
+const { readLocalConfig } = require('./_lib/local-config');
+const { getPeruDateTimeString } = require('./_lib/lima-time');
+const { fetchUpstream, coalesceInFlight } = require('./_lib/upstream-fetch');
 
 const DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyUkkCUBRkPU6q0mM36l43LPWc5vUiKVlB2uz0d8p942T37B7YEz75w2YIl8K_O9X__/exec';
-
-function getPeruDateTimeString() {
-    const now = new Date();
-    const limaDate = new Date(now.toLocaleString('en-US', { timeZone: 'America/Lima' }));
-    const pad = (n) => String(n).padStart(2, '0');
-    const yyyy = limaDate.getFullYear();
-    const mm = pad(limaDate.getMonth() + 1);
-    const dd = pad(limaDate.getDate());
-    const hh = pad(limaDate.getHours());
-    const min = pad(limaDate.getMinutes());
-    const ss = pad(limaDate.getSeconds());
-    return `${yyyy}-${mm}-${dd} ${hh}:${min}:${ss}`;
-}
+const SED_BITACORA_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutos
+const sedBitacoraCache = new Map(); // webhookUrl -> { entries, serializedAll, fetchedAt }
+let localBackupMemo = { backupPath: '', mtimeMs: -1, entries: [] };
 
 function normalizeSedCode(val) {
     if (!val) return '';
@@ -63,9 +56,10 @@ function normalizeEntry(raw, fallbackDate) {
 
 function normalizeEntriesArray(rawEntries) {
     if (!Array.isArray(rawEntries)) return [];
+    const fallbackDate = getPeruDateTimeString();
     const out = [];
     for (const item of rawEntries) {
-        const norm = normalizeEntry(item, '');
+        const norm = normalizeEntry(item, fallbackDate);
         if (norm) out.push(norm);
     }
     return out;
@@ -84,6 +78,12 @@ function parseQueryParam(req, name) {
     return '';
 }
 
+function isForceRefreshRequested(req, body) {
+    if (body && (body.force === true || body.force === '1' || body.force === 'true')) return true;
+    const forceParam = parseQueryParam(req, 'force').toLowerCase();
+    return forceParam === '1' || forceParam === 'true';
+}
+
 function resolveWebhookUrl(scriptUrlOverride) {
     let webhookUrl = String(scriptUrlOverride || '').trim() ||
                      process.env.GOOGLE_SCRIPT_BITACORA_SED_URL ||
@@ -91,16 +91,13 @@ function resolveWebhookUrl(scriptUrlOverride) {
                      process.env.GOOGLE_SCRIPT_USERS_URL || '';
 
     if (!webhookUrl) {
-        try {
-            const configPath = path.join(process.cwd(), 'config.json');
-            if (fs.existsSync(configPath)) {
-                const cfg = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
-                webhookUrl = cfg.google_script_bitacora_sed_url ||
-                             cfg.google_script_supervisor_url ||
-                             cfg.google_script_url ||
-                             cfg.sheets_webhook_url || '';
-            }
-        } catch (_) {}
+        const cfg = readLocalConfig();
+        if (cfg) {
+            webhookUrl = cfg.google_script_bitacora_sed_url ||
+                         cfg.google_script_supervisor_url ||
+                         cfg.google_script_url ||
+                         cfg.sheets_webhook_url || '';
+        }
     }
 
     if (!webhookUrl) {
@@ -112,10 +109,18 @@ function resolveWebhookUrl(scriptUrlOverride) {
 function readLocalBackupEntries() {
     try {
         const backupPath = path.join(process.cwd(), 'data_sed_bitacora.json');
-        if (fs.existsSync(backupPath)) {
-            const parsed = JSON.parse(fs.readFileSync(backupPath, 'utf-8'));
-            return normalizeEntriesArray(parsed);
+        if (!fs.existsSync(backupPath)) {
+            localBackupMemo = { backupPath, mtimeMs: -1, entries: [] };
+            return [];
         }
+        const stat = fs.statSync(backupPath);
+        if (localBackupMemo.backupPath === backupPath && localBackupMemo.mtimeMs === stat.mtimeMs) {
+            return localBackupMemo.entries;
+        }
+        const parsed = JSON.parse(fs.readFileSync(backupPath, 'utf-8'));
+        const entries = normalizeEntriesArray(parsed);
+        localBackupMemo = { backupPath, mtimeMs: stat.mtimeMs, entries };
+        return entries;
     } catch (_) {}
     return [];
 }
@@ -125,6 +130,8 @@ function writeLocalBackupEntries(entries) {
     try {
         const backupPath = path.join(process.cwd(), 'data_sed_bitacora.json');
         fs.writeFileSync(backupPath, JSON.stringify(entries, null, 2), 'utf-8');
+        const stat = fs.statSync(backupPath);
+        localBackupMemo = { backupPath, mtimeMs: stat.mtimeMs, entries };
     } catch (_) {}
 }
 
@@ -165,14 +172,17 @@ function resolveEffectiveRole(req, body) {
     return role;
 }
 
-function sendJson(res, statusCode, obj) {
-    const payload = JSON.stringify(obj);
+function sendRawJson(res, statusCode, payload) {
     if (typeof res.status === 'function') return res.status(statusCode).send(payload);
     res.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8' });
     return res.end(payload);
 }
 
-module.exports = async (req, res) => {
+function sendJson(res, statusCode, obj) {
+    return sendRawJson(res, statusCode, JSON.stringify(obj));
+}
+
+const handler = async (req, res) => {
     res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,POST');
@@ -206,42 +216,84 @@ module.exports = async (req, res) => {
     if (isGetAction) {
         const webhookUrl = resolveWebhookUrl(scriptUrlOverride);
         const sedFilter = normalizeSedCode(parseQueryParam(req, 'sed') || body.sed);
-        let entries = [];
-        let source = 'local';
-        let sheetsSucceeded = false;
+        const forceRefresh = isForceRefreshRequested(req, body);
 
-        if (webhookUrl && webhookUrl.startsWith('http')) {
-            try {
-                const sep = webhookUrl.includes('?') ? '&' : '?';
-                const gasResp = await fetch(`${webhookUrl}${sep}action=get_sed_bitacora`, {
-                    method: 'GET',
-                    redirect: 'follow'
-                });
-                if (gasResp && gasResp.ok) {
-                    const data = await gasResp.json().catch(() => null);
-                    if (data && data.success && Array.isArray(data.entries)) {
-                        entries = normalizeEntriesArray(data.entries);
-                        source = 'sheets';
-                        sheetsSucceeded = true;
-                        writeLocalBackupEntries(entries);
-                    }
+        if (!forceRefresh && webhookUrl) {
+            const cached = sedBitacoraCache.get(webhookUrl);
+            if (cached && (Date.now() - cached.fetchedAt) < SED_BITACORA_CACHE_TTL_MS) {
+                if (!sedFilter && cached.serializedAll) {
+                    return sendRawJson(res, 200, cached.serializedAll);
                 }
-            } catch (_) {}
+                const filteredCached = sedFilter
+                    ? cached.entries.filter(e => normalizeSedCode(e.sed) === sedFilter)
+                    : cached.entries;
+                return sendJson(res, 200, {
+                    success: true,
+                    entries: filteredCached,
+                    source: 'sheets'
+                });
+            }
         }
 
-        if (!sheetsSucceeded) {
-            entries = readLocalBackupEntries();
-            source = 'local';
+        const flightKey = `sed-bitacora:${webhookUrl}:${forceRefresh ? 'force' : 'normal'}`;
+        const result = await coalesceInFlight(flightKey, async () => {
+            if (!forceRefresh && webhookUrl) {
+                const warm = sedBitacoraCache.get(webhookUrl);
+                if (warm && (Date.now() - warm.fetchedAt) < SED_BITACORA_CACHE_TTL_MS) {
+                    return { entries: warm.entries, source: 'sheets', serializedAll: warm.serializedAll };
+                }
+            }
+
+            if (webhookUrl && webhookUrl.startsWith('http')) {
+                try {
+                    const sep = webhookUrl.includes('?') ? '&' : '?';
+                    const gasResp = await fetchUpstream(`${webhookUrl}${sep}action=get_sed_bitacora`, {
+                        method: 'GET',
+                        redirect: 'follow'
+                    }, 10000);
+                    if (gasResp && gasResp.ok) {
+                        const data = await gasResp.json().catch(() => null);
+                        if (data && data.success && Array.isArray(data.entries)) {
+                            const entries = normalizeEntriesArray(data.entries);
+                            writeLocalBackupEntries(entries);
+                            const serializedAll = JSON.stringify({
+                                success: true,
+                                entries,
+                                source: 'sheets'
+                            });
+                            sedBitacoraCache.set(webhookUrl, {
+                                entries,
+                                serializedAll,
+                                fetchedAt: Date.now()
+                            });
+                            return { entries, source: 'sheets', serializedAll };
+                        }
+                    }
+                } catch (_) {}
+            }
+
+            // Si falla GAS pero tenemos caché previo en memoria, preferir stale-if-error antes de disco vacío en Vercel
+            const stale = webhookUrl ? sedBitacoraCache.get(webhookUrl) : null;
+            if (!forceRefresh && stale && Array.isArray(stale.entries)) {
+                return { entries: stale.entries, source: 'sheets', serializedAll: stale.serializedAll };
+            }
+
+            const localEntries = readLocalBackupEntries();
+            return { entries: localEntries, source: 'local', serializedAll: null };
+        });
+
+        if (!sedFilter && result.serializedAll) {
+            return sendRawJson(res, 200, result.serializedAll);
         }
 
         const filteredEntries = sedFilter
-            ? entries.filter(e => normalizeSedCode(e.sed) === sedFilter)
-            : entries;
+            ? result.entries.filter(e => normalizeSedCode(e.sed) === sedFilter)
+            : result.entries;
 
         return sendJson(res, 200, {
             success: true,
             entries: filteredEntries,
-            source
+            source: result.source
         });
     }
 
@@ -289,7 +341,7 @@ module.exports = async (req, res) => {
 
         if (webhookUrl && webhookUrl.startsWith('http')) {
             try {
-                const gasResp = await fetch(webhookUrl, {
+                const gasResp = await fetchUpstream(webhookUrl, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -297,7 +349,7 @@ module.exports = async (req, res) => {
                         entry
                     }),
                     redirect: 'follow'
-                });
+                }, 15000);
                 if (gasResp && gasResp.ok) {
                     const gasData = await gasResp.json().catch(() => ({}));
                     if (gasData && gasData.success !== false) {
@@ -313,6 +365,7 @@ module.exports = async (req, res) => {
         const existingEntries = readLocalBackupEntries();
         const updatedEntries = existingEntries.concat([entry]);
         writeLocalBackupEntries(updatedEntries);
+        sedBitacoraCache.clear();
 
         return sendJson(res, 200, {
             success: true,
@@ -328,3 +381,10 @@ module.exports = async (req, res) => {
         });
     }
 };
+
+handler._clearSedBitacoraCache = () => {
+    sedBitacoraCache.clear();
+    localBackupMemo = { backupPath: '', mtimeMs: -1, entries: [] };
+};
+
+module.exports = handler;

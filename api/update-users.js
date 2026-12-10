@@ -3,6 +3,7 @@
 
 const { invalidateUsersCache } = require('./_lib/users-cache');
 const { _clearLocalConfigCache } = require('./_lib/local-config');
+const { fetchUpstream } = require('./_lib/upstream-fetch');
 
 module.exports = async (req, res) => {
     res.setHeader('Access-Control-Allow-Credentials', 'true');
@@ -79,12 +80,12 @@ module.exports = async (req, res) => {
         // 1. Si tenemos URL de Google Apps Script Webhook, enviamos los datos para escribir en Google Sheets
         if (webhookUrl && webhookUrl.startsWith('http')) {
             try {
-                const gasResp = await fetch(webhookUrl, {
+                const gasResp = await fetchUpstream(webhookUrl, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ users: cleanUsers }),
                     redirect: 'follow'
-                });
+                }, 15000);
 
                 if (gasResp.ok) {
                     syncSuccess = true;

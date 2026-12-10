@@ -3,6 +3,7 @@
 // ==========================================
 
 const OMS_CACHE_TTL_MS = 5 * 60 * 1000;
+const CONFIG_DATA_CACHE_TTL_MS = 60 * 60 * 1000;
 const SED_LAYERS_CACHE_TTL_MS = 45 * 60 * 1000;
 const CONTRACTOR_CLOSURES_CACHE_TTL_MS = 10 * 60 * 1000;
 const PERSISTED_SESSION_KEY = 'oms_persisted_session_v1';
@@ -723,7 +724,9 @@ async function loadData(options = {}) {
         if (reloadStorage) {
             try {
                 reloadStorage.removeItem('oms_contractor_supervisor_csv');
+                reloadStorage.removeItem('oms_contractor_live_logs_v1');
                 reloadStorage.removeItem('oms_supervisor_csv');
+                reloadStorage.removeItem('oms_sed_bitacora_cache_v1');
             } catch (_) {}
         }
     }
@@ -731,10 +734,21 @@ async function loadData(options = {}) {
     const userRole = (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('oms_user_role') : null) || 'contractor';
     const isAdmin = userRole === 'admin';
     try {
-        // 1. Revisar si config-data está en caché (TTL 15 min), evitando invocar Serverless si es reciente
-        let cfg = getSessionCache('oms_config_data_' + userRole, 15 * 60 * 1000);
-        if (cfg && (cfg.contractor_supervision_active === undefined || (cfg.contractor_supervision_active && !cfg.sheets_url_contractor_supervisor))) {
+        // 1. Revisar si config-data está en caché (TTL 60 min), evitando invocar Serverless si es reciente
+        const assignedContractorUpper = String((typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('oms_assigned_contractor') : '') || '').trim().toUpperCase();
+        let cfg = getSessionCache('oms_config_data_' + userRole, CONFIG_DATA_CACHE_TTL_MS);
+        if (cfg && (cfg.contractor_supervision_active === undefined || (cfg.contractor_supervision_active && cfg.sheets_url_contractor_supervisor === undefined))) {
             cfg = null;
+        }
+        if (!isAdmin && cfg && assignedContractorUpper && assignedContractorUpper !== '*') {
+            const enabledInCfg = Array.isArray(cfg.contractor_supervision_enabled)
+                ? cfg.contractor_supervision_enabled.map(c => String(c || '').trim().toUpperCase())
+                : [];
+            const assignedList = assignedContractorUpper.split(',').map(c => c.trim()).filter(Boolean);
+            const hasOverlap = assignedList.some(c => enabledInCfg.includes(c));
+            if (Boolean(cfg.contractor_supervision_active) !== hasOverlap && enabledInCfg.length > 0) {
+                cfg = null;
+            }
         }
         if (isAdmin && cfg && (!cfg.sheets_url_suministros_importantes || cfg.operalog_gas_url === undefined || cfg.sheets_url_creacion_odm === undefined)) {
             cfg = null;
@@ -1001,7 +1015,7 @@ async function loadData(options = {}) {
 
         // Precarga paralela y no bloqueante de Bitácora Permanente por SED (exclusivo PLUZ / admin)
         if (isAdmin && !isSilent && typeof SedBitacoraService !== 'undefined' && typeof SedBitacoraService.loadSedBitacoraFromApi === 'function') {
-            SedBitacoraService.loadSedBitacoraFromApi().catch((e) => {
+            SedBitacoraService.loadSedBitacoraFromApi(forceApiRefresh).catch((e) => {
                 console.warn("⚠️ No se pudo precargar BITACORA_SED desde /api/sed-bitacora:", e);
             });
         } else if (!isAdmin && typeof SedBitacoraService !== 'undefined' && typeof SedBitacoraService.setSedBitacoraEntries === 'function') {
@@ -1347,6 +1361,8 @@ async function refreshLiveOmsData(options = {}) {
             storage.removeItem('oms_supervisor_csv');
             storage.removeItem('oms_contractor_supervisor_csv');
             if (!options.silent) {
+                storage.removeItem('oms_contractor_live_logs_v1');
+                storage.removeItem('oms_sed_bitacora_cache_v1');
                 storage.removeItem('oms_config_data_sed_layers');
                 storage.removeItem('oms_contractor_closures_v1');
             }

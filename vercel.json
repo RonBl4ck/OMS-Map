@@ -1,4 +1,10 @@
 {
+  "functions": {
+    "api/*.js": {
+      "maxDuration": 25,
+      "supportsCancellation": true
+    }
+  },
   "headers": [
     {
       "source": "/(PLUZ.png|.*\\.png|.*\\.jpg|.*\\.svg)",

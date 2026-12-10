@@ -3,19 +3,16 @@
 
 const fs = require('fs');
 const path = require('path');
+const { readLocalConfig } = require('./_lib/local-config');
+const { getPeruDateTimeString } = require('./_lib/lima-time');
+const { fetchUpstream } = require('./_lib/upstream-fetch');
 
-function getPeruDateTimeString() {
-    const now = new Date();
-    // Offset para Lima, Perú (UTC-5)
-    const limaDate = new Date(now.toLocaleString('en-US', { timeZone: 'America/Lima' }));
-    const pad = (n) => String(n).padStart(2, '0');
-    const yyyy = limaDate.getFullYear();
-    const mm = pad(limaDate.getMonth() + 1);
-    const dd = pad(limaDate.getDate());
-    const hh = pad(limaDate.getHours());
-    const min = pad(limaDate.getMinutes());
-    const ss = pad(limaDate.getSeconds());
-    return `${yyyy}-${mm}-${dd} ${hh}:${min}:${ss}`;
+const DEFAULT_WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbyUkkCUBRkPU6q0mM36l43LPWc5vUiKVlB2uz0d8p942T37B7YEz75w2YIl8K_O9X__/exec";
+
+function sanitize(val) {
+    if (!val) return '';
+    const s = String(val).trim();
+    return (/^n\/?a$/i.test(s) || s === '--' || s === 'null' || s === 'undefined') ? '' : s;
 }
 
 module.exports = async (req, res) => {
@@ -78,12 +75,6 @@ module.exports = async (req, res) => {
             res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
             return res.end(payload);
         }
-
-        const sanitize = (val) => {
-            if (!val) return '';
-            const s = String(val).trim();
-            return (/^n\/?a$/i.test(s) || s === '--' || s === 'null' || s === 'undefined') ? '' : s;
-        };
 
         const cleanTicket = sanitize(ticket);
         const cleanSed = sanitize(sed);
@@ -194,17 +185,14 @@ module.exports = async (req, res) => {
                          scriptUrl || "";
 
         if (!webhookUrl) {
-            try {
-                const configPath = path.join(process.cwd(), 'config.json');
-                if (fs.existsSync(configPath)) {
-                    const cfg = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
-                    webhookUrl = cfg.google_script_supervisor_url || cfg.google_script_url || cfg.sheets_webhook_url || "";
-                }
-            } catch(e) {}
+            const cfg = readLocalConfig();
+            if (cfg) {
+                webhookUrl = cfg.google_script_supervisor_url || cfg.google_script_url || cfg.sheets_webhook_url || "";
+            }
         }
 
         if (!webhookUrl) {
-            webhookUrl = "https://script.google.com/macros/s/AKfycbyUkkCUBRkPU6q0mM36l43LPWc5vUiKVlB2uz0d8p942T37B7YEz75w2YIl8K_O9X__/exec";
+            webhookUrl = DEFAULT_WEBHOOK_URL;
         }
 
         let syncSuccessCount = 0;
@@ -216,7 +204,7 @@ module.exports = async (req, res) => {
         // 1. Envío en 1 único POST batch a Google Apps Script (upsert_supervisor_batch)
         if (webhookUrl && webhookUrl.startsWith('http')) {
             try {
-                const gasResp = await fetch(webhookUrl, {
+                const gasResp = await fetchUpstream(webhookUrl, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -224,7 +212,7 @@ module.exports = async (req, res) => {
                         entries: logEntries
                     }),
                     redirect: 'follow'
-                });
+                }, 18000);
 
                 if (gasResp && gasResp.ok) {
                     let gasData = null;

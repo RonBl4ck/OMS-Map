@@ -20,11 +20,57 @@
 }(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this), function () {
 
     const STORAGE_KEY = 'oms_bitacora_sed_script_url';
+    const SESSION_CACHE_KEY = 'oms_sed_bitacora_cache_v1';
+    const SESSION_CACHE_TTL_MS = 15 * 60 * 1000;
 
     let entriesBySed = new Map();
     let allEntries = [];
     let isLoaded = false;
     let lastSource = '';
+    let inFlightLoadPromise = null;
+
+    function getSessionStorageSafe() {
+        try {
+            if (typeof sessionStorage !== 'undefined' && sessionStorage) return sessionStorage;
+            if (typeof window !== 'undefined' && window.sessionStorage) return window.sessionStorage;
+        } catch (_) {}
+        return null;
+    }
+
+    function persistBitacoraSessionCache(entries, source, customUrl) {
+        const storage = getSessionStorageSafe();
+        if (!storage) return;
+        try {
+            storage.setItem(SESSION_CACHE_KEY, JSON.stringify({
+                ts: Date.now(),
+                source: source || 'sheets',
+                customUrl: String(customUrl || ''),
+                entries: Array.isArray(entries) ? entries : []
+            }));
+        } catch (_) {}
+    }
+
+    function readBitacoraSessionCache(customUrl) {
+        const storage = getSessionStorageSafe();
+        if (!storage) return null;
+        try {
+            const raw = storage.getItem(SESSION_CACHE_KEY);
+            if (!raw) return null;
+            const parsed = JSON.parse(raw);
+            if (
+                !parsed ||
+                typeof parsed.ts !== 'number' ||
+                (Date.now() - parsed.ts) > SESSION_CACHE_TTL_MS ||
+                String(parsed.customUrl || '') !== String(customUrl || '') ||
+                !Array.isArray(parsed.entries)
+            ) {
+                return null;
+            }
+            return parsed;
+        } catch (_) {
+            return null;
+        }
+    }
 
     /**
      * Normaliza un código de SED removiendo prefijos "SED", espacios y valores vacíos/placeholder.
@@ -240,6 +286,7 @@
         sedList.sort(compareEntriesDesc);
 
         isLoaded = true;
+        persistBitacoraSessionCache(allEntries, lastSource || 'sheets', getCustomBitacoraScriptUrl());
         return item;
     }
 
@@ -293,15 +340,31 @@
         if (isLoaded && !force) {
             return allEntries.slice();
         }
+
+        const customUrl = getCustomBitacoraScriptUrl();
+        if (!force) {
+            const cached = readBitacoraSessionCache(customUrl);
+            if (cached) {
+                setSedBitacoraEntries(cached.entries, cached.source || 'sheets');
+                return allEntries.slice();
+            }
+        }
+
         if (typeof fetch !== 'function') {
             return allEntries.slice();
         }
 
+        if (inFlightLoadPromise && !force) {
+            return inFlightLoadPromise;
+        }
+
         const { token, role } = getAuthContext();
-        const customUrl = getCustomBitacoraScriptUrl();
         let url = `/api/sed-bitacora?role=${encodeURIComponent(role || 'admin')}`;
         if (customUrl) {
             url += `&scriptUrl=${encodeURIComponent(customUrl)}`;
+        }
+        if (force) {
+            url += '&force=1';
         }
 
         const headers = {
@@ -309,25 +372,36 @@
             'X-User-Role': role || 'admin'
         };
 
-        try {
-            const resp = await fetch(url, {
-                method: 'GET',
-                headers
-            });
-            if (!resp || !resp.ok) {
-                return allEntries.slice();
+        const runFetch = (async () => {
+            try {
+                const resp = await fetch(url, {
+                    method: 'GET',
+                    headers
+                });
+                if (!resp || !resp.ok) {
+                    return allEntries.slice();
+                }
+                const data = await resp.json();
+                if (data && Array.isArray(data.entries)) {
+                    const source = data.source === 'local' ? 'local' : 'sheets';
+                    setSedBitacoraEntries(data.entries, source);
+                    persistBitacoraSessionCache(allEntries, source, customUrl);
+                    return allEntries.slice();
+                }
+            } catch (err) {
+                console.warn('⚠️ Error cargando Bitácora SED desde /api/sed-bitacora:', err);
+            } finally {
+                if (inFlightLoadPromise === runFetch) {
+                    inFlightLoadPromise = null;
+                }
             }
-            const data = await resp.json();
-            if (data && Array.isArray(data.entries)) {
-                const source = data.source === 'local' ? 'local' : 'sheets';
-                setSedBitacoraEntries(data.entries, source);
-                return allEntries.slice();
-            }
-        } catch (err) {
-            console.warn('⚠️ Error cargando Bitácora SED desde /api/sed-bitacora:', err);
-        }
+            return allEntries.slice();
+        })();
 
-        return allEntries.slice();
+        if (!force) {
+            inFlightLoadPromise = runFetch;
+        }
+        return runFetch;
     }
 
     /**
@@ -370,9 +444,11 @@
             const source = data.syncedToSheets ? 'sheets' : 'local';
             if (Array.isArray(data.entries) && data.entries.length > 0) {
                 setSedBitacoraEntries(data.entries, source);
+                persistBitacoraSessionCache(allEntries, source, customUrl);
             } else if (data.entry) {
                 appendSedBitacoraLocal(data.entry);
                 lastSource = source;
+                persistBitacoraSessionCache(allEntries, source, customUrl);
             }
         }
 

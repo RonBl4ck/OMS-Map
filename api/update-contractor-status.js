@@ -4,93 +4,34 @@
 const fs = require('fs');
 const path = require('path');
 const { verifyAuthToken } = require('./_lib/auth-token');
+const { readLocalConfig } = require('./_lib/local-config');
+const { parseEnabledContractors } = require('./_lib/config-builder');
+const { getPeruDateTimeString } = require('./_lib/lima-time');
+const { fetchUpstream, coalesceInFlight } = require('./_lib/upstream-fetch');
 
 const DEFAULT_WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbyUkkCUBRkPU6q0mM36l43LPWc5vUiKVlB2uz0d8p942T37B7YEz75w2YIl8K_O9X__/exec";
 const DEFAULT_CERRAR_OMS_SPREADSHEET_ID = "1hR3RHiGCnW9sstyz0VFRK41Nez2BIvqxxWwTyYQJjtU";
 const DEFAULT_CLOSED_CONTRACTOR_SPREADSHEET_ID = "1aGzQcrE_bRONsWSygQPK_J2wfjoZRz0uZkVIdkupqy0";
 
-function sendJson(res, statusCode, obj) {
-    const payload = JSON.stringify(obj);
+function sendRawJson(res, statusCode, payload) {
     if (typeof res.status === 'function') return res.status(statusCode).send(payload);
     res.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8' });
     return res.end(payload);
 }
 
-function getPeruDateTimeString() {
-    const now = new Date();
-    const limaDate = new Date(now.toLocaleString('en-US', { timeZone: 'America/Lima' }));
-    const pad = (n) => String(n).padStart(2, '0');
-    const yyyy = limaDate.getFullYear();
-    const mm = pad(limaDate.getMonth() + 1);
-    const dd = pad(limaDate.getDate());
-    const hh = pad(limaDate.getHours());
-    const min = pad(limaDate.getMinutes());
-    const ss = pad(limaDate.getSeconds());
-    return `${yyyy}-${mm}-${dd} ${hh}:${min}:${ss}`;
+function sendJson(res, statusCode, obj) {
+    return sendRawJson(res, statusCode, JSON.stringify(obj));
 }
 
-function parseEnabledContractors(raw) {
-    if (raw === undefined || raw === null) return null;
-    if (Array.isArray(raw)) {
-        return Array.from(new Set(
-            raw
-                .map(v => String(v || '').trim().toUpperCase())
-                .filter(v => v && v !== 'NONE' && v !== 'OFF')
-        ));
-    }
-    const trimmed = String(raw).trim();
-    if (!trimmed) return [];
-    const upper = trimmed.toUpperCase();
-    if (upper === 'NONE' || upper === 'OFF' || upper === 'FALSE' || trimmed === '[]') {
-        return [];
-    }
-    if (trimmed.startsWith('[')) {
-        try {
-            const parsed = JSON.parse(trimmed);
-            if (Array.isArray(parsed)) {
-                return Array.from(new Set(
-                    parsed
-                        .map(v => String(v || '').trim().toUpperCase())
-                        .filter(v => v && v !== 'NONE' && v !== 'OFF')
-                ));
-            }
-        } catch (_) {}
-    }
-    return Array.from(new Set(
-        trimmed
-            .split(',')
-            .map(v => v.trim().toUpperCase())
-            .filter(v => v && v !== 'NONE' && v !== 'OFF')
-    ));
-}
-
-const LIVE_LOGS_CACHE_TTL_MS = 45 * 1000;
+const LIVE_LOGS_CACHE_TTL_MS = 90 * 1000;
 const CLOSURES_CACHE_TTL_MS = 5 * 60 * 1000;
+const STALE_FALLBACK_MAX_AGE_MS = 30 * 60 * 1000;
 const liveLogsCache = new Map();
 const closuresCache = new Map();
 
 function clearContractorStatusCache() {
     liveLogsCache.clear();
     closuresCache.clear();
-}
-
-let localConfigCache = { path: '', mtimeMs: -1, value: null };
-function readLocalConfig() {
-    try {
-        const configPath = path.join(process.cwd(), 'config.json');
-        if (!fs.existsSync(configPath)) {
-            localConfigCache = { path: configPath, mtimeMs: -1, value: null };
-            return null;
-        }
-        const stat = fs.statSync(configPath);
-        if (localConfigCache.path === configPath && localConfigCache.mtimeMs === stat.mtimeMs) {
-            return localConfigCache.value;
-        }
-        const parsed = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
-        localConfigCache = { path: configPath, mtimeMs: stat.mtimeMs, value: parsed };
-        return parsed;
-    } catch (_) {}
-    return null;
 }
 
 function getEnabledContractors(cfg) {
@@ -437,23 +378,59 @@ function filterRowsForRole(rows, tokenRole, tokenContractorUpper) {
     return rows.filter((r) => getRowCompanyUpper(r) === tokenContractorUpper);
 }
 
+function buildSerializedLiveResponse(cacheEntry, tokenRole, tokenContractorUpper) {
+    const scopeKey = tokenRole === 'contractor' ? `contractor:${tokenContractorUpper}` : 'admin:*';
+    if (cacheEntry.serializedByScope && cacheEntry.serializedByScope.has(scopeKey)) {
+        return cacheEntry.serializedByScope.get(scopeKey);
+    }
+    const filteredRows = filterRowsForRole(cacheEntry.rawRows, tokenRole, tokenContractorUpper);
+    const serialized = JSON.stringify({
+        success: true,
+        liveSupported: true,
+        rows: filteredRows
+    });
+    if (cacheEntry.serializedByScope) {
+        cacheEntry.serializedByScope.set(scopeKey, serialized);
+    }
+    return serialized;
+}
+
+function buildSerializedClosuresResponse(cacheEntry, tokenRole, tokenContractorUpper) {
+    const scopeKey = tokenRole === 'contractor' ? `contractor:${tokenContractorUpper}` : 'admin:*';
+    if (cacheEntry.serializedByScope && cacheEntry.serializedByScope.has(scopeKey)) {
+        return cacheEntry.serializedByScope.get(scopeKey);
+    }
+    const cierreOmsRows = filterRowsForRole(cacheEntry.rawCierreOmsRows, tokenRole, tokenContractorUpper);
+    const contractorClosedRows = filterRowsForRole(cacheEntry.rawContractorClosedRows, tokenRole, tokenContractorUpper);
+    const serialized = JSON.stringify({
+        success: true,
+        scope: 'closures',
+        cierreOmsRows,
+        contractorClosedRows
+    });
+    if (cacheEntry.serializedByScope) {
+        cacheEntry.serializedByScope.set(scopeKey, serialized);
+    }
+    return serialized;
+}
+
 async function fetchGvizCsvRows(spreadsheetId, sheetName) {
     const cleanId = String(spreadsheetId || '').trim();
-    if (!cleanId) return [];
+    if (!cleanId) return { ok: true, rows: [] };
     const url = `https://docs.google.com/spreadsheets/d/${cleanId}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(sheetName)}`;
     try {
-        const resp = await fetch(url, {
+        const resp = await fetchUpstream(url, {
             method: 'GET',
             redirect: 'follow'
-        });
-        if (!resp || !resp.ok) return [];
+        }, 14000);
+        if (!resp || !resp.ok) return { ok: false, rows: [] };
         const rawText = typeof resp.text === 'function' ? await resp.text() : '';
-        if (!rawText || typeof rawText !== 'string') return [];
+        if (!rawText || typeof rawText !== 'string') return { ok: true, rows: [] };
         const trimmed = rawText.replace(/^\uFEFF/, '').trimStart();
-        if (!trimmed || trimmed.startsWith('<')) return [];
-        return parseRfc4180Csv(rawText);
+        if (!trimmed || trimmed.startsWith('<')) return { ok: false, rows: [] };
+        return { ok: true, rows: parseRfc4180Csv(rawText) };
     } catch (_) {
-        return [];
+        return { ok: false, rows: [] };
     }
 }
 
@@ -531,45 +508,57 @@ const handler = async (req, res) => {
                     DEFAULT_CLOSED_CONTRACTOR_SPREADSHEET_ID;
 
                 const closuresCacheKey = `${cerrarOmsSpreadsheetId}|${closedContractorSpreadsheetId}`;
-                let rawCierreOmsRows = null;
-                let rawContractorClosedRows = null;
+                const existingClosures = closuresCache.get(closuresCacheKey);
 
-                if (!forceRefresh) {
-                    const cached = closuresCache.get(closuresCacheKey);
-                    if (
-                        cached &&
-                        (Date.now() - cached.ts) < CLOSURES_CACHE_TTL_MS &&
-                        Array.isArray(cached.rawCierreOmsRows) &&
-                        Array.isArray(cached.rawContractorClosedRows)
-                    ) {
-                        rawCierreOmsRows = cached.rawCierreOmsRows;
-                        rawContractorClosedRows = cached.rawContractorClosedRows;
-                    }
+                if (
+                    !forceRefresh &&
+                    existingClosures &&
+                    (Date.now() - existingClosures.ts) < CLOSURES_CACHE_TTL_MS &&
+                    Array.isArray(existingClosures.rawCierreOmsRows) &&
+                    Array.isArray(existingClosures.rawContractorClosedRows)
+                ) {
+                    return sendRawJson(res, 200, buildSerializedClosuresResponse(existingClosures, tokenRole, tokenContractorUpper));
                 }
 
-                if (!rawCierreOmsRows || !rawContractorClosedRows) {
-                    const [fetchedCierreOms, fetchedContractorClosed] = await Promise.all([
+                const closuresFlightKey = `contractor-closures:${closuresCacheKey}:${forceRefresh ? 'force' : 'normal'}`;
+                const closuresEntry = await coalesceInFlight(closuresFlightKey, async () => {
+                    if (!forceRefresh) {
+                        const warm = closuresCache.get(closuresCacheKey);
+                        if (
+                            warm &&
+                            (Date.now() - warm.ts) < CLOSURES_CACHE_TTL_MS &&
+                            Array.isArray(warm.rawCierreOmsRows) &&
+                            Array.isArray(warm.rawContractorClosedRows)
+                        ) {
+                            return warm;
+                        }
+                    }
+
+                    const [cierreRes, closedRes] = await Promise.all([
                         fetchGvizCsvRows(cerrarOmsSpreadsheetId, 'CIERRE_OMS'),
                         fetchGvizCsvRows(closedContractorSpreadsheetId, 'SEGUIMIENTO_CONTRATISTA_CERRADOS')
                     ]);
-                    rawCierreOmsRows = fetchedCierreOms;
-                    rawContractorClosedRows = fetchedContractorClosed;
-                    closuresCache.set(closuresCacheKey, {
+
+                    if (
+                        !forceRefresh &&
+                        (!cierreRes.ok || !closedRes.ok) &&
+                        existingClosures &&
+                        (Date.now() - existingClosures.ts) < STALE_FALLBACK_MAX_AGE_MS
+                    ) {
+                        return existingClosures;
+                    }
+
+                    const entry = {
                         ts: Date.now(),
-                        rawCierreOmsRows,
-                        rawContractorClosedRows
-                    });
-                }
-
-                const cierreOmsRows = filterRowsForRole(rawCierreOmsRows, tokenRole, tokenContractorUpper);
-                const contractorClosedRows = filterRowsForRole(rawContractorClosedRows, tokenRole, tokenContractorUpper);
-
-                return sendJson(res, 200, {
-                    success: true,
-                    scope: 'closures',
-                    cierreOmsRows,
-                    contractorClosedRows
+                        rawCierreOmsRows: cierreRes.rows,
+                        rawContractorClosedRows: closedRes.rows,
+                        serializedByScope: new Map()
+                    };
+                    closuresCache.set(closuresCacheKey, entry);
+                    return entry;
                 });
+
+                return sendRawJson(res, 200, buildSerializedClosuresResponse(closuresEntry, tokenRole, tokenContractorUpper));
             }
 
             const webhookUrl = resolveWebhookUrl('', localCfg);
@@ -577,49 +566,53 @@ const handler = async (req, res) => {
                 return sendJson(res, 200, { success: true, liveSupported: false, rows: [] });
             }
 
-            if (!forceRefresh) {
-                const cached = liveLogsCache.get(webhookUrl);
-                if (cached && (Date.now() - cached.ts) < LIVE_LOGS_CACHE_TTL_MS && Array.isArray(cached.rawRows)) {
-                    const filteredRows = filterRowsForRole(cached.rawRows, tokenRole, tokenContractorUpper);
-                    return sendJson(res, 200, {
-                        success: true,
-                        liveSupported: true,
-                        rows: filteredRows
-                    });
-                }
+            const existingLive = liveLogsCache.get(webhookUrl);
+            if (!forceRefresh && existingLive && (Date.now() - existingLive.ts) < LIVE_LOGS_CACHE_TTL_MS && Array.isArray(existingLive.rawRows)) {
+                return sendRawJson(res, 200, buildSerializedLiveResponse(existingLive, tokenRole, tokenContractorUpper));
             }
 
-            const sep = webhookUrl.includes('?') ? '&' : '?';
-            const liveUrl = `${webhookUrl}${sep}action=get_contractor_logs`;
-
-            try {
-                const gasResp = await fetch(liveUrl, {
-                    method: 'GET',
-                    redirect: 'follow'
-                });
-                if (!gasResp || !gasResp.ok) {
-                    return sendJson(res, 200, { success: true, liveSupported: false, rows: [] });
+            const liveFlightKey = `contractor-live:${webhookUrl}:${forceRefresh ? 'force' : 'normal'}`;
+            const liveOutcome = await coalesceInFlight(liveFlightKey, async () => {
+                if (!forceRefresh) {
+                    const warm = liveLogsCache.get(webhookUrl);
+                    if (warm && (Date.now() - warm.ts) < LIVE_LOGS_CACHE_TTL_MS && Array.isArray(warm.rawRows)) {
+                        return { supported: true, entry: warm };
+                    }
                 }
 
-                const data = await parseGasJsonResponse(gasResp);
-                if (data && data.success && Array.isArray(data.rows)) {
-                    liveLogsCache.set(webhookUrl, {
-                        ts: Date.now(),
-                        rawRows: data.rows
-                    });
-                    const filteredRows = filterRowsForRole(data.rows, tokenRole, tokenContractorUpper);
+                const sep = webhookUrl.includes('?') ? '&' : '?';
+                const liveUrl = `${webhookUrl}${sep}action=get_contractor_logs`;
 
-                    return sendJson(res, 200, {
-                        success: true,
-                        liveSupported: true,
-                        rows: filteredRows
-                    });
+                try {
+                    const gasResp = await fetchUpstream(liveUrl, {
+                        method: 'GET',
+                        redirect: 'follow'
+                    }, 14000);
+                    if (gasResp && gasResp.ok) {
+                        const data = await parseGasJsonResponse(gasResp);
+                        if (data && data.success && Array.isArray(data.rows)) {
+                            const entry = {
+                                ts: Date.now(),
+                                rawRows: data.rows,
+                                serializedByScope: new Map()
+                            };
+                            liveLogsCache.set(webhookUrl, entry);
+                            return { supported: true, entry };
+                        }
+                    }
+                } catch (_) {}
+
+                if (!forceRefresh && existingLive && Array.isArray(existingLive.rawRows) && (Date.now() - existingLive.ts) < STALE_FALLBACK_MAX_AGE_MS) {
+                    return { supported: true, entry: existingLive };
                 }
 
-                return sendJson(res, 200, { success: true, liveSupported: false, rows: [] });
-            } catch (_) {
-                return sendJson(res, 200, { success: true, liveSupported: false, rows: [] });
+                return { supported: false, entry: null };
+            });
+
+            if (liveOutcome.supported && liveOutcome.entry) {
+                return sendRawJson(res, 200, buildSerializedLiveResponse(liveOutcome.entry, tokenRole, tokenContractorUpper));
             }
+            return sendJson(res, 200, { success: true, liveSupported: false, rows: [] });
         }
 
         // 2. Parsear y sanitizar body para POST
@@ -675,7 +668,7 @@ const handler = async (req, res) => {
 
             if (webhookUrl && webhookUrl.startsWith('http')) {
                 try {
-                    const gasResp = await fetch(webhookUrl, {
+                    const gasResp = await fetchUpstream(webhookUrl, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
@@ -684,7 +677,7 @@ const handler = async (req, res) => {
                             empresa: targetEmpresa
                         }),
                         redirect: 'follow'
-                    });
+                    }, 18000);
 
                     if (gasResp && gasResp.ok) {
                         gasData = await parseGasJsonResponse(gasResp);
@@ -754,7 +747,7 @@ const handler = async (req, res) => {
 
             if (webhookUrl && webhookUrl.startsWith('http')) {
                 try {
-                    const gasResp = await fetch(webhookUrl, {
+                    const gasResp = await fetchUpstream(webhookUrl, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
@@ -762,7 +755,7 @@ const handler = async (req, res) => {
                             entries: sanitizedEntries
                         }),
                         redirect: 'follow'
-                    });
+                    }, 18000);
 
                     if (gasResp && gasResp.ok) {
                         let gasData = null;
@@ -837,7 +830,7 @@ const handler = async (req, res) => {
         if (webhookUrl && webhookUrl.startsWith('http')) {
             try {
                 const gasAction = isCloseOms ? 'close_oms_contractor' : 'upsert_contractor_status';
-                const gasResp = await fetch(webhookUrl, {
+                const gasResp = await fetchUpstream(webhookUrl, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -845,7 +838,7 @@ const handler = async (req, res) => {
                         entry
                     }),
                     redirect: 'follow'
-                });
+                }, 18000);
 
                 if (gasResp && gasResp.ok) {
                     let gasData = null;

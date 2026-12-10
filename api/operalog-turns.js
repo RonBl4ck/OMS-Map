@@ -1,69 +1,20 @@
 // api/operalog-turns.js
 // Endpoint Proxy autenticado para consultar turnos del día desde OperaLog GAS con aislamiento estricto por contratista
 
-const fs = require('fs');
-const path = require('path');
 const { verifyAuthToken } = require('./_lib/auth-token');
+const { readLocalConfig } = require('./_lib/local-config');
+const { parseEnabledContractors } = require('./_lib/config-builder');
+const { getLimaTodayStr, getLimaHour } = require('./_lib/lima-time');
+const { fetchUpstream, coalesceInFlight } = require('./_lib/upstream-fetch');
 
-function sendJson(res, statusCode, obj) {
-    const payload = JSON.stringify(obj);
+function sendRawJson(res, statusCode, payload) {
     if (typeof res.status === 'function') return res.status(statusCode).send(payload);
     res.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8' });
     return res.end(payload);
 }
 
-function parseEnabledContractors(raw) {
-    if (raw === undefined || raw === null) return null;
-    if (Array.isArray(raw)) {
-        return Array.from(new Set(
-            raw
-                .map(v => String(v || '').trim().toUpperCase())
-                .filter(v => v && v !== 'NONE' && v !== 'OFF')
-        ));
-    }
-    const trimmed = String(raw).trim();
-    if (!trimmed) return [];
-    const upper = trimmed.toUpperCase();
-    if (upper === 'NONE' || upper === 'OFF' || upper === 'FALSE' || trimmed === '[]') {
-        return [];
-    }
-    if (trimmed.startsWith('[')) {
-        try {
-            const parsed = JSON.parse(trimmed);
-            if (Array.isArray(parsed)) {
-                return Array.from(new Set(
-                    parsed
-                        .map(v => String(v || '').trim().toUpperCase())
-                        .filter(v => v && v !== 'NONE' && v !== 'OFF')
-                ));
-            }
-        } catch (_) {}
-    }
-    return Array.from(new Set(
-        trimmed
-            .split(',')
-            .map(v => v.trim().toUpperCase())
-            .filter(v => v && v !== 'NONE' && v !== 'OFF')
-    ));
-}
-
-let localConfigCache = { path: '', mtimeMs: -1, value: null };
-function readLocalConfig() {
-    try {
-        const configPath = path.join(process.cwd(), 'config.json');
-        if (!fs.existsSync(configPath)) {
-            localConfigCache = { path: configPath, mtimeMs: -1, value: null };
-            return null;
-        }
-        const stat = fs.statSync(configPath);
-        if (localConfigCache.path === configPath && localConfigCache.mtimeMs === stat.mtimeMs) {
-            return localConfigCache.value;
-        }
-        const parsed = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
-        localConfigCache = { path: configPath, mtimeMs: stat.mtimeMs, value: parsed };
-        return parsed;
-    } catch (_) {}
-    return null;
+function sendJson(res, statusCode, obj) {
+    return sendRawJson(res, statusCode, JSON.stringify(obj));
 }
 
 function getEnabledContractors(cfg) {
@@ -112,49 +63,36 @@ function getRowContractor(row) {
     return String(val).trim().toUpperCase();
 }
 
-function getLimaTodayStr() {
-    try {
-        return new Intl.DateTimeFormat('en-CA', {
-            timeZone: 'America/Lima',
-            year: 'numeric',
-            month: '2-digit',
-            day: '2-digit'
-        }).format(new Date());
-    } catch (_) {
-        const now = new Date();
-        const utcMs = now.getTime() + (now.getTimezoneOffset() * 60000);
-        const lima = new Date(utcMs - (5 * 3600000));
-        const pad = n => String(n).padStart(2, '0');
-        return `${lima.getFullYear()}-${pad(lima.getMonth() + 1)}-${pad(lima.getDate())}`;
-    }
-}
-
 const MORNING_CACHE_TTL_MS = 60 * 1000;
 const DEFAULT_CACHE_TTL_MS = 15 * 60 * 1000;
-const turnApiCache = new Map();
-
-function getLimaHour(nowDate = new Date()) {
-    const dateObj = nowDate instanceof Date ? nowDate : new Date(nowDate);
-    try {
-        const hourStr = new Intl.DateTimeFormat('en-US', {
-            timeZone: 'America/Lima',
-            hour: '2-digit',
-            hour12: false
-        }).format(dateObj);
-        const parsed = Number.parseInt(hourStr, 10);
-        if (Number.isFinite(parsed)) {
-            return parsed === 24 ? 0 : parsed;
-        }
-    } catch (_) {}
-    const limaMs = dateObj.getTime() - (5 * 60 * 60 * 1000);
-    return new Date(limaMs).getUTCHours();
-}
+const STALE_MAX_AGE_MS = 6 * 60 * 60 * 1000; // Hasta 6h de respaldo stale ante caídas/timeouts de GAS
+const turnApiCache = new Map(); // cacheKey -> { ts, rawRows, serializedByScope: Map }
 
 function getEffectiveOperaLogCacheTtlMs(nowDate = new Date()) {
     const limaHour = getLimaHour(nowDate);
     return (limaHour >= 6 && limaHour <= 10)
         ? MORNING_CACHE_TTL_MS
         : DEFAULT_CACHE_TTL_MS;
+}
+
+function buildSerializedTurnResponse(cacheEntry, role, tokenContractorUpper, requestedContractor) {
+    const outContractor = role === 'contractor' ? tokenContractorUpper : requestedContractor;
+    const scopeKey = `${role}:${outContractor}`;
+    if (cacheEntry.serializedByScope && cacheEntry.serializedByScope.has(scopeKey)) {
+        return cacheEntry.serializedByScope.get(scopeKey);
+    }
+    const filteredRows = role === 'contractor'
+        ? cacheEntry.rawRows.filter(row => getRowContractor(row) === tokenContractorUpper)
+        : cacheEntry.rawRows;
+    const serialized = JSON.stringify({
+        ok: true,
+        rows: filteredRows,
+        contratista: outContractor
+    });
+    if (cacheEntry.serializedByScope) {
+        cacheEntry.serializedByScope.set(scopeKey, serialized);
+    }
+    return serialized;
 }
 
 const handler = async (req, res) => {
@@ -225,15 +163,21 @@ const handler = async (req, res) => {
         const cacheKey = `${operalogGasUrl}|${fecha}|${requestedContractor}|${grupo}`;
 
         const effectiveTtlMs = getEffectiveOperaLogCacheTtlMs();
-        let rawRows = null;
-        if (!forceRefresh) {
-            const cached = turnApiCache.get(cacheKey);
-            if (cached && (Date.now() - cached.ts) < effectiveTtlMs && Array.isArray(cached.rawRows)) {
-                rawRows = cached.rawRows;
-            }
+        const existingCached = turnApiCache.get(cacheKey);
+        if (!forceRefresh && existingCached && (Date.now() - existingCached.ts) < effectiveTtlMs && Array.isArray(existingCached.rawRows)) {
+            const payload = buildSerializedTurnResponse(existingCached, role, tokenContractorUpper, requestedContractor);
+            return sendRawJson(res, 200, payload);
         }
 
-        if (!rawRows) {
+        const flightKey = `operalog:${cacheKey}:${forceRefresh ? 'force' : 'normal'}`;
+        const fetchOutcome = await coalesceInFlight(flightKey, async () => {
+            if (!forceRefresh) {
+                const warm = turnApiCache.get(cacheKey);
+                if (warm && (Date.now() - warm.ts) < effectiveTtlMs && Array.isArray(warm.rawRows)) {
+                    return { ok: true, entry: warm };
+                }
+            }
+
             const targetUrl = new URL(operalogGasUrl);
             targetUrl.searchParams.set('action', 'getTurn');
             targetUrl.searchParams.set('fecha', fecha);
@@ -241,48 +185,63 @@ const handler = async (req, res) => {
             targetUrl.searchParams.set('contratista', requestedContractor);
             targetUrl.searchParams.set('grupo', grupo);
 
-            // 4. Consultar OperaLog GAS
-            const gasResp = await fetch(targetUrl.toString(), {
-                method: 'GET',
-                redirect: 'follow'
-            });
+            try {
+                const gasResp = await fetchUpstream(targetUrl.toString(), {
+                    method: 'GET',
+                    redirect: 'follow'
+                }, 12000);
 
-            if (!gasResp || !gasResp.ok) {
-                return sendJson(res, 502, {
+                if (!gasResp || !gasResp.ok) {
+                    return { ok: false, status: 502, message: 'Error consultando OperaLog GAS.' };
+                }
+
+                let data = {};
+                if (typeof gasResp.json === 'function') {
+                    data = await gasResp.json();
+                } else if (typeof gasResp.text === 'function') {
+                    const rawText = await gasResp.text();
+                    data = rawText ? JSON.parse(rawText) : {};
+                }
+
+                const rawRows = Array.isArray(data && data.rows)
+                    ? data.rows
+                    : (Array.isArray(data && data.data) ? data.data : []);
+
+                const entry = {
+                    ts: Date.now(),
+                    rawRows,
+                    serializedByScope: new Map()
+                };
+                turnApiCache.set(cacheKey, entry);
+                return { ok: true, entry };
+            } catch (upstreamErr) {
+                return {
                     ok: false,
-                    rows: [],
-                    message: 'Error consultando OperaLog GAS.'
-                });
+                    status: 500,
+                    error: upstreamErr,
+                    message: 'Error interno consultando OperaLog: ' + upstreamErr.message
+                };
             }
+        });
 
-            let data = {};
-            if (typeof gasResp.json === 'function') {
-                data = await gasResp.json();
-            } else if (typeof gasResp.text === 'function') {
-                const rawText = await gasResp.text();
-                data = rawText ? JSON.parse(rawText) : {};
+        if (!fetchOutcome.ok) {
+            // Respaldo stale-if-error para evitar picos de error 502/504 cuando GAS está saturado o lento
+            if (!forceRefresh && existingCached && Array.isArray(existingCached.rawRows) && (Date.now() - existingCached.ts) < STALE_MAX_AGE_MS) {
+                const stalePayload = buildSerializedTurnResponse(existingCached, role, tokenContractorUpper, requestedContractor);
+                return sendRawJson(res, 200, stalePayload);
             }
-
-            rawRows = Array.isArray(data && data.rows)
-                ? data.rows
-                : (Array.isArray(data && data.data) ? data.data : []);
-
-            turnApiCache.set(cacheKey, {
-                ts: Date.now(),
-                rawRows
+            if (fetchOutcome.error) {
+                console.error('Error en operalog-turns:', fetchOutcome.error);
+            }
+            return sendJson(res, fetchOutcome.status || 502, {
+                ok: false,
+                rows: [],
+                message: fetchOutcome.message || 'Error consultando OperaLog GAS.'
             });
         }
 
-        // 5. Filtro crítico server-side para contratistas (evita fuga de datos de otros contratistas)
-        const filteredRows = role === 'contractor'
-            ? rawRows.filter(row => getRowContractor(row) === tokenContractorUpper)
-            : rawRows;
-
-        return sendJson(res, 200, {
-            ok: true,
-            rows: filteredRows,
-            contratista: role === 'contractor' ? tokenContractorUpper : requestedContractor
-        });
+        const payload = buildSerializedTurnResponse(fetchOutcome.entry, role, tokenContractorUpper, requestedContractor);
+        return sendRawJson(res, 200, payload);
     } catch (error) {
         console.error('Error en operalog-turns:', error);
         return sendJson(res, 500, { ok: false, rows: [], message: 'Error interno consultando OperaLog: ' + error.message });

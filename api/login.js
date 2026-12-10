@@ -4,6 +4,7 @@
 const { createAuthToken } = require('./_lib/auth-token');
 const { getCachedUsers } = require('./_lib/users-cache');
 const { readLocalConfig } = require('./_lib/local-config');
+const { buildUserConfigResult, resolveCartoApiKeyFromEnv } = require('./_lib/config-builder');
 
 module.exports = async (req, res) => {
     // Cabeceras CORS
@@ -54,16 +55,7 @@ module.exports = async (req, res) => {
         }
 
         // Obtener Carto Key de entorno o config local
-        let resolvedCartoKey = process.env.CARTO_API_KEY || 
-                               process.env.CARTO_KEY || 
-                               process.env.CARTO_APIKEY || 
-                               process.env.CARTODB_API_KEY || 
-                               process.env.CARTO_TOKEN || 
-                               process.env.CARTO_MAP_KEY || 
-                               process.env.CARTO_BASEMAP_KEY || 
-                               process.env.CARTO_CLIENT_ID ||
-                               process.env.NEXT_PUBLIC_CARTO_API_KEY || 
-                               process.env.NEXT_PUBLIC_CARTO_KEY || "";
+        let resolvedCartoKey = resolveCartoApiKeyFromEnv();
 
         // 2. Fallback con variables de entorno o archivo local si la hoja no está configurada aún
         if (!users || users.length === 0 || !resolvedCartoKey) {
@@ -94,6 +86,11 @@ module.exports = async (req, res) => {
                 const canonicalUser = 'ALFACO';
                 const resolvedRole = 'contractor';
                 const token = createAuthToken({ user: canonicalUser, role: resolvedRole, contractor: canonicalUser });
+                const configObj = buildUserConfigResult({
+                    role: resolvedRole,
+                    contractor: canonicalUser,
+                    cartoApiKeyOverride: resolvedCartoKey
+                }).obj;
                 const resObj = {
                     success: true,
                     user: canonicalUser,
@@ -101,7 +98,7 @@ module.exports = async (req, res) => {
                     role: resolvedRole,
                     cartoApiKey: resolvedCartoKey,
                     token: token,
-                    config: buildUserConfig(resolvedRole, resolvedCartoKey)
+                    config: configObj
                 };
                 const payload = JSON.stringify(resObj);
                 if (typeof res.status === 'function') return res.status(200).send(payload);
@@ -148,6 +145,11 @@ module.exports = async (req, res) => {
                 .join(',');
             const resolvedContractor = normalizedContractor || (resolvedRole === 'admin' ? '*' : resolvedUser);
             const token = createAuthToken({ user: resolvedUser, role: resolvedRole, contractor: resolvedContractor });
+            const configObj = buildUserConfigResult({
+                role: resolvedRole,
+                contractor: resolvedContractor,
+                cartoApiKeyOverride: resolvedCartoKey
+            }).obj;
 
             const resObj = {
                 success: true,
@@ -156,7 +158,7 @@ module.exports = async (req, res) => {
                 role: resolvedRole,
                 cartoApiKey: resolvedCartoKey,
                 token: token,
-                config: buildUserConfig(resolvedRole, resolvedCartoKey)
+                config: configObj
             };
             const payload = JSON.stringify(resObj);
             if (typeof res.status === 'function') return res.status(200).send(payload);
@@ -179,60 +181,6 @@ module.exports = async (req, res) => {
         return res.end(payload);
     }
 };
-
-function buildUserConfig(role, cartoApiKey) {
-    const isAdmin = role === 'admin';
-    let sheetsUrl = process.env.SHEETS_URL_BASE || process.env.SHEETS_URL || "";
-    let sheetsUrlEjecutados = process.env.SHEETS_URL_EJECUTADOS || "";
-    let sheetsUrlLlamadas = process.env.SHEETS_URL_LLAMADAS || "";
-    let sheetsUrlTecnicos = process.env.SHEETS_URL_TECNICOS || "";
-    let sheetsUrlSedCriticas = process.env.SHEETS_URL_SED_CRITICAS || "";
-    let sheetsUrlSuministrosImportantes = process.env.SHEETS_URL_SUMINISTROS_IMPORTANTES || "";
-    let sheetsUrlSupervisor = process.env.SHEETS_URL_SUPERVISOR || "";
-
-    if (!sheetsUrl || !sheetsUrlEjecutados || !sheetsUrlLlamadas || !sheetsUrlTecnicos || !sheetsUrlSedCriticas || !sheetsUrlSuministrosImportantes || !sheetsUrlSupervisor) {
-        const cfg = readLocalConfig();
-        if (cfg) {
-            if (!sheetsUrl && cfg.sheets_url) sheetsUrl = cfg.sheets_url;
-            if (!sheetsUrlEjecutados && cfg.sheets_url_ejecutados) sheetsUrlEjecutados = cfg.sheets_url_ejecutados;
-            if (!sheetsUrlLlamadas && cfg.sheets_url_llamadas) sheetsUrlLlamadas = cfg.sheets_url_llamadas;
-            if (!sheetsUrlTecnicos && cfg.sheets_url_tecnicos) sheetsUrlTecnicos = cfg.sheets_url_tecnicos;
-            if (!sheetsUrlSedCriticas && cfg.sheets_url_sed_criticas) sheetsUrlSedCriticas = cfg.sheets_url_sed_criticas;
-            if (!sheetsUrlSuministrosImportantes && cfg.sheets_url_suministros_importantes) sheetsUrlSuministrosImportantes = cfg.sheets_url_suministros_importantes;
-            if (!sheetsUrlSupervisor && cfg.sheets_url_supervisor) sheetsUrlSupervisor = cfg.sheets_url_supervisor;
-        }
-    }
-
-    if (!sheetsUrlSupervisor && sheetsUrl && sheetsUrl.includes('docs.google.com/spreadsheets') && !sheetsUrl.includes('/d/e/')) {
-        const match = sheetsUrl.match(/\/d\/([a-zA-Z0-9-_]+)/);
-        if (match && match[1] !== 'e') {
-            sheetsUrlSupervisor = `https://docs.google.com/spreadsheets/d/${match[1]}/gviz/tq?tqx=out:csv&sheet=SEGUIMIENTO_SUPERVISOR`;
-        }
-    }
-
-    if (!sheetsUrlSedCriticas) {
-        sheetsUrlSedCriticas = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRzHH9n7otRwazt1x3iWe9qDNVHeHBo0oMGM4i9LiO-Y3VM504bgNx7GihLR0Yb81DtqoiLt3QIRrmY/pub?output=csv&single=true&gid=1398943131";
-    }
-
-    if (!sheetsUrlSuministrosImportantes) {
-        sheetsUrlSuministrosImportantes = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRzHH9n7otRwazt1x3iWe9qDNVHeHBo0oMGM4i9LiO-Y3VM504bgNx7GihLR0Yb81DtqoiLt3QIRrmY/pub?output=csv&single=true&gid=1845027694";
-    }
-
-    if (!sheetsUrlSupervisor) {
-        sheetsUrlSupervisor = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRzHH9n7otRwazt1x3iWe9qDNVHeHBo0oMGM4i9LiO-Y3VM504bgNx7GihLR0Yb81DtqoiLt3QIRrmY/pub?output=csv&single=true&gid=143086031";
-    }
-
-    return {
-        sheets_url: sheetsUrl,
-        sheets_url_ejecutados: sheetsUrlEjecutados,
-        sheets_url_llamadas: isAdmin ? sheetsUrlLlamadas : "",
-        sheets_url_tecnicos: sheetsUrlTecnicos,
-        sheets_url_sed_criticas: isAdmin ? sheetsUrlSedCriticas : "",
-        sheets_url_suministros_importantes: isAdmin ? sheetsUrlSuministrosImportantes : "",
-        sheets_url_supervisor: isAdmin ? sheetsUrlSupervisor : "",
-        carto_api_key: cartoApiKey
-    };
-}
 
 function parseUsersCsv(csvText) {
     if (!csvText) return [];

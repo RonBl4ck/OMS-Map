@@ -1,7 +1,9 @@
 // api/_lib/users-cache.js
-// Cache en memoria por sheetUrl para usuarios de Google Sheets (reduce latencia y CPU en Vercel Fluid)
+// Cache en memoria por sheetUrl para usuarios de Google Sheets con deduplicación in-flight y timeout
 
-const USERS_CACHE_TTL_MS = 3 * 60 * 1000; // 3 minutos
+const { fetchUpstream, coalesceInFlight } = require('./upstream-fetch');
+
+const USERS_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutos
 const usersCache = new Map(); // sheetUrl -> { users, fetchedAt }
 
 async function getCachedUsers({ sheetUrl, parseUsersCsv, forceRefresh = false } = {}) {
@@ -10,29 +12,40 @@ async function getCachedUsers({ sheetUrl, parseUsersCsv, forceRefresh = false } 
     }
 
     const now = Date.now();
-    if (!forceRefresh) {
-        const cached = usersCache.get(sheetUrl);
-        if (cached && Array.isArray(cached.users) && cached.users.length > 0 && (now - cached.fetchedAt) < USERS_CACHE_TTL_MS) {
-            return { users: cached.users, fromCache: true };
-        }
+    const existing = usersCache.get(sheetUrl);
+    if (!forceRefresh && existing && Array.isArray(existing.users) && existing.users.length > 0 && (now - existing.fetchedAt) < USERS_CACHE_TTL_MS) {
+        return { users: existing.users, fromCache: true };
     }
 
-    let users = [];
-    try {
-        const fetchUrl = `${sheetUrl}${sheetUrl.includes('?') ? '&' : '?'}_t=${Date.now()}`;
-        const response = await fetch(fetchUrl);
-        if (response && response.ok) {
-            const csvText = await response.text();
-            users = typeof parseUsersCsv === 'function' ? parseUsersCsv(csvText) : [];
-            if (Array.isArray(users) && users.length > 0) {
-                usersCache.set(sheetUrl, { users, fetchedAt: Date.now() });
+    const flightKey = `users:${sheetUrl}:${forceRefresh ? 'force' : 'normal'}`;
+    return coalesceInFlight(flightKey, async () => {
+        if (!forceRefresh) {
+            const latest = usersCache.get(sheetUrl);
+            if (latest && Array.isArray(latest.users) && latest.users.length > 0 && (Date.now() - latest.fetchedAt) < USERS_CACHE_TTL_MS) {
+                return { users: latest.users, fromCache: true };
             }
         }
-    } catch (err) {
-        console.error("Error consultando Google Sheet de Usuarios:", err);
-    }
 
-    return { users, fromCache: false };
+        let users = [];
+        try {
+            const fetchUrl = `${sheetUrl}${sheetUrl.includes('?') ? '&' : '?'}_t=${Date.now()}`;
+            const response = await fetchUpstream(fetchUrl, {}, 10000);
+            if (response && response.ok) {
+                const csvText = await response.text();
+                users = typeof parseUsersCsv === 'function' ? parseUsersCsv(csvText) : [];
+                if (Array.isArray(users) && users.length > 0) {
+                    usersCache.set(sheetUrl, { users, fetchedAt: Date.now() });
+                }
+            }
+        } catch (err) {
+            console.error("Error consultando Google Sheet de Usuarios:", err);
+            if (existing && Array.isArray(existing.users) && existing.users.length > 0) {
+                return { users: existing.users, fromCache: true };
+            }
+        }
+
+        return { users, fromCache: false };
+    });
 }
 
 function invalidateUsersCache() {

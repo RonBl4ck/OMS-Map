@@ -18,6 +18,7 @@
 }(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this), function (root) {
 
     const CACHE_TTL_MS = 5 * 60 * 1000;
+    const EMPTY_CACHE_TTL_MS = 2 * 60 * 1000;
     const FIELD_FRONTS = new Set(['REPARACIONES', 'TEKO', 'RECLAMOS', 'LOCALIZADORES']);
 
     let cachedRows = [];
@@ -125,7 +126,9 @@
             if (!raw) return null;
             const parsed = JSON.parse(raw);
             if (!parsed || !Array.isArray(parsed.rows)) return null;
-            const ttlMs = getOperaLogClientCacheTtlMs();
+            const ttlMs = parsed.rows.length > 0
+                ? getOperaLogClientCacheTtlMs()
+                : Math.min(getOperaLogClientCacheTtlMs(), EMPTY_CACHE_TTL_MS);
             if (Date.now() - (parsed.ts || 0) > ttlMs) return null;
             return parsed.rows;
         } catch (_) {
@@ -151,8 +154,10 @@
             return { ok: false, configured: false, fecha, rows: cachedRows };
         }
 
-        const ttlMs = getOperaLogClientCacheTtlMs();
-        const isMemFresh = !forceRefresh && cachedFecha === fecha && cachedRows.length > 0 && (Date.now() - cachedAt) < ttlMs;
+        const ttlMs = cachedRows.length > 0
+            ? getOperaLogClientCacheTtlMs()
+            : Math.min(getOperaLogClientCacheTtlMs(), EMPTY_CACHE_TTL_MS);
+        const isMemFresh = !forceRefresh && cachedFecha === fecha && cachedAt > 0 && (Date.now() - cachedAt) < ttlMs;
         if (isMemFresh) {
             return { ok: true, configured: true, fecha, rows: cachedRows };
         }

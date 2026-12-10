@@ -6594,14 +6594,28 @@
 }(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this), function (root) {
 
     const OPERALOG_CACHE_TTL_MS = 5 * 60 * 1000;
+    const EMPTY_OPERALOG_CACHE_TTL_MS = 2 * 60 * 1000;
+    const LIVE_LOGS_CLIENT_CACHE_KEY = 'oms_contractor_live_logs_v1';
+    const LIVE_LOGS_CLIENT_TTL_MS = 90 * 1000;
     let _operaLogTurnsCache = [];
     let _operaLogCachedAt = 0;
     let _operaLogCachedKey = '';
     let _operaLogCachedStorageRef = null;
     let _operaLogInFlight = null;
+    let _liveLogsInFlight = null;
     let _currentContractorModalTicket = null;
     let _currentContractorModalOmsMeta = { odm: '', sed: '', suministro: '', intervalo: '', horaInicio: '' };
     let _boundModalOverlayRef = null;
+
+    function clearContractorLiveLogsClientCache() {
+        const sStorage = getStorage();
+        if (sStorage) {
+            try { sStorage.removeItem(LIVE_LOGS_CLIENT_CACHE_KEY); } catch (_) {}
+        }
+        if (typeof window !== 'undefined' && window.localStorage) {
+            try { window.localStorage.removeItem(LIVE_LOGS_CLIENT_CACHE_KEY); } catch (_) {}
+        }
+    }
 
     function _resetContractorServiceStateForTests() {
         _operaLogTurnsCache = [];
@@ -6609,6 +6623,8 @@
         _operaLogCachedKey = '';
         _operaLogCachedStorageRef = null;
         _operaLogInFlight = null;
+        _liveLogsInFlight = null;
+        clearContractorLiveLogsClientCache();
         _currentContractorModalTicket = null;
         _currentContractorModalOmsMeta = { odm: '', sed: '', suministro: '', intervalo: '', horaInicio: '' };
         _boundModalOverlayRef = null;
@@ -7178,10 +7194,12 @@
 
     function clearContractorOptimisticCache() {
         const storage = getStorage();
-        if (!storage) return;
-        try {
-            storage.removeItem(OPTIMISTIC_STORAGE_KEY);
-        } catch (_) {}
+        if (storage) {
+            try {
+                storage.removeItem(OPTIMISTIC_STORAGE_KEY);
+            } catch (_) {}
+        }
+        clearContractorLiveLogsClientCache();
     }
 
     function mergeRecentOptimisticIntoMap(mapRef, options = {}) {
@@ -7371,18 +7389,22 @@
             _operaLogCachedStorageRef = cacheStorage;
             _operaLogCachedKey = cacheKey;
         }
-        if (_operaLogTurnsCache.length === 0 && cacheStorage) {
+        if (_operaLogTurnsCache.length === 0 && _operaLogCachedAt === 0 && cacheStorage) {
             try {
                 const raw = cacheStorage.getItem(cacheKey);
                 if (raw) {
                     const parsed = JSON.parse(raw);
                     const ts = parsed && typeof parsed === 'object' ? Number(parsed.ts ?? parsed.timestamp ?? 0) : 0;
                     const rows = parsed && Array.isArray(parsed.rows) ? parsed.rows : (parsed && Array.isArray(parsed.data) ? parsed.data : null);
-                    if (rows && ts > 0 && (Date.now() - ts) < ttlMs) {
-                        _operaLogTurnsCache = rows.map(normalizeTurnRow).filter(Boolean);
-                        _operaLogCachedAt = ts;
-                    } else if (ts > 0 && (Date.now() - ts) >= ttlMs) {
-                        cacheStorage.removeItem(cacheKey);
+                    if (rows && ts > 0) {
+                        const normalizedRows = rows.map(normalizeTurnRow).filter(Boolean);
+                        const effectiveTtl = normalizedRows.length > 0 ? ttlMs : Math.min(ttlMs, EMPTY_OPERALOG_CACHE_TTL_MS);
+                        if ((Date.now() - ts) < effectiveTtl) {
+                            _operaLogTurnsCache = normalizedRows;
+                            _operaLogCachedAt = ts;
+                        } else {
+                            cacheStorage.removeItem(cacheKey);
+                        }
                     }
                 }
             } catch (_) {}
@@ -7411,7 +7433,8 @@
 
     async function loadContractorOperaLogTurns(forceRefresh = false) {
         const { storage, cacheStorage, cacheKey, ttlMs } = syncOperaLogCacheWithStorage();
-        const isFresh = !forceRefresh && _operaLogTurnsCache.length > 0 && (Date.now() - _operaLogCachedAt) < ttlMs;
+        const effectiveTtl = _operaLogTurnsCache.length > 0 ? ttlMs : Math.min(ttlMs, EMPTY_OPERALOG_CACHE_TTL_MS);
+        const isFresh = !forceRefresh && _operaLogCachedAt > 0 && (Date.now() - _operaLogCachedAt) < effectiveTtl;
         if (isFresh) {
             return { ok: true, rows: _operaLogTurnsCache };
         }
@@ -7843,6 +7866,7 @@
         }, payload || {});
 
         addContractorLogOptimistic(optimisticEntry);
+        clearContractorLiveLogsClientCache();
         triggerContractorUiRefresh();
         refreshMapContractorVisuals(optimisticEntry.ticket ? [optimisticEntry.ticket] : undefined);
 
@@ -7961,6 +7985,44 @@
         return saveContractorLog(finalPayload);
     }
 
+    function readLiveLogsClientCache(token) {
+        const now = Date.now();
+        const sStorage = getStorage();
+        const sources = [];
+        if (sStorage) sources.push(sStorage);
+        if (typeof window !== 'undefined' && window.localStorage && window.localStorage !== sStorage) {
+            sources.push(window.localStorage);
+        }
+        for (let i = 0; i < sources.length; i++) {
+            try {
+                const raw = sources[i].getItem(LIVE_LOGS_CLIENT_CACHE_KEY);
+                if (!raw) continue;
+                const parsed = JSON.parse(raw);
+                if (
+                    parsed &&
+                    parsed.token === token &&
+                    typeof parsed.ts === 'number' &&
+                    (now - parsed.ts) < LIVE_LOGS_CLIENT_TTL_MS &&
+                    Array.isArray(parsed.rows)
+                ) {
+                    return parsed.rows;
+                }
+            } catch (_) {}
+        }
+        return null;
+    }
+
+    function writeLiveLogsClientCache(token, rows) {
+        const payload = JSON.stringify({ ts: Date.now(), token, rows });
+        const sStorage = getStorage();
+        if (sStorage) {
+            try { sStorage.setItem(LIVE_LOGS_CLIENT_CACHE_KEY, payload); } catch (_) {}
+        }
+        if (typeof window !== 'undefined' && window.localStorage && window.localStorage !== sStorage) {
+            try { window.localStorage.setItem(LIVE_LOGS_CLIENT_CACHE_KEY, payload); } catch (_) {}
+        }
+    }
+
     async function loadContractorLogsLive(options = {}) {
         const forceRefresh = Boolean(options && options.forceRefresh === true);
         const storage = getStorage();
@@ -7969,27 +8031,54 @@
         if (typeof fetchFn !== 'function') {
             return { ok: false, liveSupported: false, rows: [] };
         }
-        try {
-            const url = forceRefresh ? '/api/update-contractor-status?force=1' : '/api/update-contractor-status';
-            const resp = await fetchFn(url, {
-                method: 'GET',
-                headers: {
-                    'Authorization': `Bearer ${token}`
-                }
-            });
-            if (!resp || !resp.ok) {
-                return { ok: false, liveSupported: false, rows: [] };
+
+        if (!forceRefresh && token) {
+            const cachedRows = readLiveLogsClientCache(token);
+            if (cachedRows) {
+                buildContractorMapFromRows(cachedRows, getContractorRecordsMapRef(), { fromLiveApi: true });
+                return { ok: true, liveSupported: true, rows: cachedRows, fromCache: true };
             }
-            const data = await resp.json().catch(() => null);
-            if (data && data.success && data.liveSupported === true && Array.isArray(data.rows)) {
-                buildContractorMapFromRows(data.rows, getContractorRecordsMapRef(), { fromLiveApi: true });
-                return { ok: true, liveSupported: true, rows: data.rows };
-            }
-            return { ok: false, liveSupported: false, rows: [] };
-        } catch (err) {
-            console.warn('⚠️ [Supervisión Contratista] Error consultando logs en vivo:', err);
-            return { ok: false, liveSupported: false, rows: [] };
         }
+
+        if (_liveLogsInFlight && !forceRefresh) {
+            return _liveLogsInFlight;
+        }
+
+        const runFetch = (async () => {
+            try {
+                const url = forceRefresh ? '/api/update-contractor-status?force=1' : '/api/update-contractor-status';
+                const resp = await fetchFn(url, {
+                    method: 'GET',
+                    headers: {
+                        'Authorization': `Bearer ${token}`
+                    }
+                });
+                if (!resp || !resp.ok) {
+                    return { ok: false, liveSupported: false, rows: [] };
+                }
+                const data = await resp.json().catch(() => null);
+                if (data && data.success && data.liveSupported === true && Array.isArray(data.rows)) {
+                    if (token) {
+                        writeLiveLogsClientCache(token, data.rows);
+                    }
+                    buildContractorMapFromRows(data.rows, getContractorRecordsMapRef(), { fromLiveApi: true });
+                    return { ok: true, liveSupported: true, rows: data.rows };
+                }
+                return { ok: false, liveSupported: false, rows: [] };
+            } catch (err) {
+                console.warn('⚠️ [Supervisión Contratista] Error consultando logs en vivo:', err);
+                return { ok: false, liveSupported: false, rows: [] };
+            } finally {
+                if (_liveLogsInFlight === runFetch) {
+                    _liveLogsInFlight = null;
+                }
+            }
+        })();
+
+        if (!forceRefresh) {
+            _liveLogsInFlight = runFetch;
+        }
+        return runFetch;
     }
 
     async function deleteContractorLog(ticketOrTickets) {
@@ -8026,6 +8115,7 @@
             mapRef.delete(t.toLowerCase());
         });
         persistOptimisticTombstones(tickets);
+        clearContractorLiveLogsClientCache();
 
         const store = getStore();
         if (store && typeof store.setState === 'function') {
@@ -8125,6 +8215,7 @@
         };
 
         refreshBatchUi();
+        clearContractorLiveLogsClientCache();
 
         const resp = await fetchFn('/api/update-contractor-status', {
             method: 'POST',
@@ -8150,6 +8241,7 @@
         if (Array.isArray(result.entries) && result.entries.length > 0) {
             result.entries.forEach((serverEntry) => addContractorLogOptimistic(serverEntry));
             refreshBatchUi();
+        clearContractorLiveLogsClientCache();
         }
 
         return {
@@ -13888,11 +13980,57 @@
 }(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this), function () {
 
     const STORAGE_KEY = 'oms_bitacora_sed_script_url';
+    const SESSION_CACHE_KEY = 'oms_sed_bitacora_cache_v1';
+    const SESSION_CACHE_TTL_MS = 15 * 60 * 1000;
 
     let entriesBySed = new Map();
     let allEntries = [];
     let isLoaded = false;
     let lastSource = '';
+    let inFlightLoadPromise = null;
+
+    function getSessionStorageSafe() {
+        try {
+            if (typeof sessionStorage !== 'undefined' && sessionStorage) return sessionStorage;
+            if (typeof window !== 'undefined' && window.sessionStorage) return window.sessionStorage;
+        } catch (_) {}
+        return null;
+    }
+
+    function persistBitacoraSessionCache(entries, source, customUrl) {
+        const storage = getSessionStorageSafe();
+        if (!storage) return;
+        try {
+            storage.setItem(SESSION_CACHE_KEY, JSON.stringify({
+                ts: Date.now(),
+                source: source || 'sheets',
+                customUrl: String(customUrl || ''),
+                entries: Array.isArray(entries) ? entries : []
+            }));
+        } catch (_) {}
+    }
+
+    function readBitacoraSessionCache(customUrl) {
+        const storage = getSessionStorageSafe();
+        if (!storage) return null;
+        try {
+            const raw = storage.getItem(SESSION_CACHE_KEY);
+            if (!raw) return null;
+            const parsed = JSON.parse(raw);
+            if (
+                !parsed ||
+                typeof parsed.ts !== 'number' ||
+                (Date.now() - parsed.ts) > SESSION_CACHE_TTL_MS ||
+                String(parsed.customUrl || '') !== String(customUrl || '') ||
+                !Array.isArray(parsed.entries)
+            ) {
+                return null;
+            }
+            return parsed;
+        } catch (_) {
+            return null;
+        }
+    }
 
     /**
      * Normaliza un código de SED removiendo prefijos "SED", espacios y valores vacíos/placeholder.
@@ -14108,6 +14246,7 @@
         sedList.sort(compareEntriesDesc);
 
         isLoaded = true;
+        persistBitacoraSessionCache(allEntries, lastSource || 'sheets', getCustomBitacoraScriptUrl());
         return item;
     }
 
@@ -14161,15 +14300,31 @@
         if (isLoaded && !force) {
             return allEntries.slice();
         }
+
+        const customUrl = getCustomBitacoraScriptUrl();
+        if (!force) {
+            const cached = readBitacoraSessionCache(customUrl);
+            if (cached) {
+                setSedBitacoraEntries(cached.entries, cached.source || 'sheets');
+                return allEntries.slice();
+            }
+        }
+
         if (typeof fetch !== 'function') {
             return allEntries.slice();
         }
 
+        if (inFlightLoadPromise && !force) {
+            return inFlightLoadPromise;
+        }
+
         const { token, role } = getAuthContext();
-        const customUrl = getCustomBitacoraScriptUrl();
         let url = `/api/sed-bitacora?role=${encodeURIComponent(role || 'admin')}`;
         if (customUrl) {
             url += `&scriptUrl=${encodeURIComponent(customUrl)}`;
+        }
+        if (force) {
+            url += '&force=1';
         }
 
         const headers = {
@@ -14177,25 +14332,36 @@
             'X-User-Role': role || 'admin'
         };
 
-        try {
-            const resp = await fetch(url, {
-                method: 'GET',
-                headers
-            });
-            if (!resp || !resp.ok) {
-                return allEntries.slice();
+        const runFetch = (async () => {
+            try {
+                const resp = await fetch(url, {
+                    method: 'GET',
+                    headers
+                });
+                if (!resp || !resp.ok) {
+                    return allEntries.slice();
+                }
+                const data = await resp.json();
+                if (data && Array.isArray(data.entries)) {
+                    const source = data.source === 'local' ? 'local' : 'sheets';
+                    setSedBitacoraEntries(data.entries, source);
+                    persistBitacoraSessionCache(allEntries, source, customUrl);
+                    return allEntries.slice();
+                }
+            } catch (err) {
+                console.warn('⚠️ Error cargando Bitácora SED desde /api/sed-bitacora:', err);
+            } finally {
+                if (inFlightLoadPromise === runFetch) {
+                    inFlightLoadPromise = null;
+                }
             }
-            const data = await resp.json();
-            if (data && Array.isArray(data.entries)) {
-                const source = data.source === 'local' ? 'local' : 'sheets';
-                setSedBitacoraEntries(data.entries, source);
-                return allEntries.slice();
-            }
-        } catch (err) {
-            console.warn('⚠️ Error cargando Bitácora SED desde /api/sed-bitacora:', err);
-        }
+            return allEntries.slice();
+        })();
 
-        return allEntries.slice();
+        if (!force) {
+            inFlightLoadPromise = runFetch;
+        }
+        return runFetch;
     }
 
     /**
@@ -14238,9 +14404,11 @@
             const source = data.syncedToSheets ? 'sheets' : 'local';
             if (Array.isArray(data.entries) && data.entries.length > 0) {
                 setSedBitacoraEntries(data.entries, source);
+                persistBitacoraSessionCache(allEntries, source, customUrl);
             } else if (data.entry) {
                 appendSedBitacoraLocal(data.entry);
                 lastSource = source;
+                persistBitacoraSessionCache(allEntries, source, customUrl);
             }
         }
 
@@ -14302,6 +14470,7 @@
 }(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this), function (root) {
 
     const CACHE_TTL_MS = 5 * 60 * 1000;
+    const EMPTY_CACHE_TTL_MS = 2 * 60 * 1000;
     const FIELD_FRONTS = new Set(['REPARACIONES', 'TEKO', 'RECLAMOS', 'LOCALIZADORES']);
 
     let cachedRows = [];
@@ -14409,7 +14578,9 @@
             if (!raw) return null;
             const parsed = JSON.parse(raw);
             if (!parsed || !Array.isArray(parsed.rows)) return null;
-            const ttlMs = getOperaLogClientCacheTtlMs();
+            const ttlMs = parsed.rows.length > 0
+                ? getOperaLogClientCacheTtlMs()
+                : Math.min(getOperaLogClientCacheTtlMs(), EMPTY_CACHE_TTL_MS);
             if (Date.now() - (parsed.ts || 0) > ttlMs) return null;
             return parsed.rows;
         } catch (_) {
@@ -14435,8 +14606,10 @@
             return { ok: false, configured: false, fecha, rows: cachedRows };
         }
 
-        const ttlMs = getOperaLogClientCacheTtlMs();
-        const isMemFresh = !forceRefresh && cachedFecha === fecha && cachedRows.length > 0 && (Date.now() - cachedAt) < ttlMs;
+        const ttlMs = cachedRows.length > 0
+            ? getOperaLogClientCacheTtlMs()
+            : Math.min(getOperaLogClientCacheTtlMs(), EMPTY_CACHE_TTL_MS);
+        const isMemFresh = !forceRefresh && cachedFecha === fecha && cachedAt > 0 && (Date.now() - cachedAt) < ttlMs;
         if (isMemFresh) {
             return { ok: true, configured: true, fecha, rows: cachedRows };
         }

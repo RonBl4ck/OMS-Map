@@ -5,21 +5,17 @@ const fs = require('fs');
 const path = require('path');
 const { verifyAuthToken } = require('./_lib/auth-token');
 const { readLocalConfig } = require('./_lib/local-config');
+const { getPeruDateTimeString } = require('./_lib/lima-time');
+const { fetchUpstream, coalesceInFlight } = require('./_lib/upstream-fetch');
 
 const SED_LAYERS_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutos
-const sedLayersCache = new Map(); // webhookUrl -> { layers, fetchedAt }
+const sedLayersCache = new Map(); // webhookUrl -> { layers, serialized, fetchedAt }
+let localLayersMemo = { backupPath: '', mtimeMs: -1, layers: [] };
 
-function getPeruDateTimeString() {
-    const now = new Date();
-    const limaDate = new Date(now.toLocaleString('en-US', { timeZone: 'America/Lima' }));
-    const pad = (n) => String(n).padStart(2, '0');
-    const yyyy = limaDate.getFullYear();
-    const mm = pad(limaDate.getMonth() + 1);
-    const dd = pad(limaDate.getDate());
-    const hh = pad(limaDate.getHours());
-    const min = pad(limaDate.getMinutes());
-    const ss = pad(limaDate.getSeconds());
-    return `${yyyy}-${mm}-${dd} ${hh}:${min}:${ss}`;
+function sendRawJson(res, statusCode, payload) {
+    if (typeof res.status === 'function') return res.status(statusCode).send(payload);
+    res.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8' });
+    return res.end(payload);
 }
 
 function normalizeSedItem(val) {
@@ -93,10 +89,18 @@ function resolveWebhookUrl(scriptUrlOverride) {
 function readLocalBackupLayers() {
     try {
         const backupPath = path.join(process.cwd(), 'data_sed_layers.json');
-        if (fs.existsSync(backupPath)) {
-            const parsed = JSON.parse(fs.readFileSync(backupPath, 'utf-8'));
-            return normalizeLayersArray(parsed);
+        if (!fs.existsSync(backupPath)) {
+            localLayersMemo = { backupPath, mtimeMs: -1, layers: [] };
+            return [];
         }
+        const stat = fs.statSync(backupPath);
+        if (localLayersMemo.backupPath === backupPath && localLayersMemo.mtimeMs === stat.mtimeMs) {
+            return localLayersMemo.layers;
+        }
+        const parsed = JSON.parse(fs.readFileSync(backupPath, 'utf-8'));
+        const layers = normalizeLayersArray(parsed);
+        localLayersMemo = { backupPath, mtimeMs: stat.mtimeMs, layers };
+        return layers;
     } catch (_) {}
     return [];
 }
@@ -106,6 +110,8 @@ function writeLocalBackupLayers(layers) {
     try {
         const backupPath = path.join(process.cwd(), 'data_sed_layers.json');
         fs.writeFileSync(backupPath, JSON.stringify(layers, null, 2), 'utf-8');
+        const stat = fs.statSync(backupPath);
+        localLayersMemo = { backupPath, mtimeMs: stat.mtimeMs, layers };
     } catch (_) {}
 }
 
@@ -180,9 +186,7 @@ const handler = async (req, res) => {
 
     if (effectiveRole !== 'admin') {
         const payload = JSON.stringify({ success: false, message: 'No autorizado. Solo el perfil PLUZ puede acceder o gestionar capas de SEDs.', layers: [] });
-        if (typeof res.status === 'function') return res.status(403).send(payload);
-        res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
-        return res.end(payload);
+        return sendRawJson(res, 403, payload);
     }
 
     if (isGetAction) {
@@ -191,56 +195,55 @@ const handler = async (req, res) => {
 
         if (!forceRefresh && webhookUrl) {
             const cached = sedLayersCache.get(webhookUrl);
-            if (cached && (Date.now() - cached.fetchedAt) < SED_LAYERS_CACHE_TTL_MS) {
-                const payload = JSON.stringify({ success: true, layers: cached.layers });
-                if (typeof res.status === 'function') return res.status(200).send(payload);
-                res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-                return res.end(payload);
+            if (cached && (Date.now() - cached.fetchedAt) < SED_LAYERS_CACHE_TTL_MS && cached.serialized) {
+                return sendRawJson(res, 200, cached.serialized);
             }
         }
 
-        let layers = null;
-
-        if (webhookUrl && webhookUrl.startsWith('http')) {
-            try {
-                const gasResp = await fetch(webhookUrl, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ action: 'get_sed_layers' }),
-                    redirect: 'follow'
-                });
-                if (gasResp && gasResp.ok) {
-                    const data = await gasResp.json();
-                    if (data && data.success && Array.isArray(data.layers)) {
-                        layers = normalizeLayersArray(data.layers);
-                        sedLayersCache.set(webhookUrl, { layers, fetchedAt: Date.now() });
-                    }
+        const flightKey = `sed-layers:${webhookUrl}:${forceRefresh ? 'force' : 'normal'}`;
+        const serializedPayload = await coalesceInFlight(flightKey, async () => {
+            if (!forceRefresh && webhookUrl) {
+                const warm = sedLayersCache.get(webhookUrl);
+                if (warm && (Date.now() - warm.fetchedAt) < SED_LAYERS_CACHE_TTL_MS && warm.serialized) {
+                    return warm.serialized;
                 }
-            } catch (_) {}
-        }
+            }
 
-        if (!layers) {
+            let layers = null;
+            if (webhookUrl && webhookUrl.startsWith('http')) {
+                try {
+                    const gasResp = await fetchUpstream(webhookUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ action: 'get_sed_layers' }),
+                        redirect: 'follow'
+                    }, 12000);
+                    if (gasResp && gasResp.ok) {
+                        const data = await gasResp.json();
+                        if (data && data.success && Array.isArray(data.layers)) {
+                            layers = normalizeLayersArray(data.layers);
+                            const serialized = JSON.stringify({ success: true, layers });
+                            sedLayersCache.set(webhookUrl, { layers, serialized, fetchedAt: Date.now() });
+                            return serialized;
+                        }
+                    }
+                } catch (_) {}
+            }
+
+            const stale = webhookUrl ? sedLayersCache.get(webhookUrl) : null;
+            if (!forceRefresh && stale && stale.serialized) {
+                return stale.serialized;
+            }
+
             layers = readLocalBackupLayers();
-        }
+            return JSON.stringify({ success: true, layers });
+        });
 
-        const payload = JSON.stringify({ success: true, layers });
-        if (typeof res.status === 'function') return res.status(200).send(payload);
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        return res.end(payload);
+        return sendRawJson(res, 200, serializedPayload);
     }
 
     if (req.method !== 'POST') {
-        const payload = JSON.stringify({ success: false, message: 'Método no permitido' });
-        if (typeof res.status === 'function') return res.status(405).send(payload);
-        res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' });
-        return res.end(payload);
-    }
-
-    if (effectiveRole !== 'admin') {
-        const payload = JSON.stringify({ success: false, message: 'No autorizado. Solo el perfil PLUZ puede gestionar capas de SEDs.' });
-        if (typeof res.status === 'function') return res.status(403).send(payload);
-        res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
-        return res.end(payload);
+        return sendRawJson(res, 405, JSON.stringify({ success: false, message: 'Método no permitido' }));
     }
 
     try {
@@ -253,7 +256,7 @@ const handler = async (req, res) => {
 
         if (webhookUrl && webhookUrl.startsWith('http')) {
             try {
-                const gasResp = await fetch(webhookUrl, {
+                const gasResp = await fetchUpstream(webhookUrl, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -262,7 +265,7 @@ const handler = async (req, res) => {
                         usuario: 'PLUZ'
                     }),
                     redirect: 'follow'
-                });
+                }, 15000);
                 if (gasResp && gasResp.ok) {
                     const gasData = await gasResp.json().catch(() => ({}));
                     if (gasData && gasData.success !== false) {
@@ -284,17 +287,16 @@ const handler = async (req, res) => {
             layers: normalizedLayers,
             message: syncMsg || 'Capas de SEDs actualizadas exitosamente.'
         });
-        if (typeof res.status === 'function') return res.status(200).send(payload);
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        return res.end(payload);
+        return sendRawJson(res, 200, payload);
     } catch (error) {
         const payload = JSON.stringify({ success: false, message: 'Error al guardar capas: ' + error.message });
-        if (typeof res.status === 'function') return res.status(500).send(payload);
-        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-        return res.end(payload);
+        return sendRawJson(res, 500, payload);
     }
 };
 
-handler._clearSedLayersCache = () => sedLayersCache.clear();
+handler._clearSedLayersCache = () => {
+    sedLayersCache.clear();
+    localLayersMemo = { backupPath: '', mtimeMs: -1, layers: [] };
+};
 
 module.exports = handler;

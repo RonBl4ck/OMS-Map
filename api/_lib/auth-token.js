@@ -4,6 +4,8 @@
 const crypto = require('node:crypto');
 
 const DEFAULT_SECRET = 'pluz-oms-hmac-fallback-secret-2026';
+const MAX_VERIFIED_TOKEN_CACHE = 256;
+const verifiedTokenCache = new Map(); // `${secret}|${token}` -> payload
 
 function getSecret() {
     return process.env.AUTH_SECRET || DEFAULT_SECRET;
@@ -66,6 +68,17 @@ function verifyAuthToken(tokenString) {
         return { valid: true, payload: { user: 'legacy', role: 'admin' } };
     }
 
+    const secret = getSecret();
+    const cacheKey = `${secret}|${cleanToken}`;
+    const cachedPayload = verifiedTokenCache.get(cacheKey);
+    if (cachedPayload) {
+        if (cachedPayload.exp && Date.now() > cachedPayload.exp) {
+            verifiedTokenCache.delete(cacheKey);
+            return { valid: false, error: 'Token expirado' };
+        }
+        return { valid: true, payload: cachedPayload };
+    }
+
     const parts = cleanToken.split('.');
     if (parts.length !== 2) {
         return { valid: false, error: 'Formato de token inválido' };
@@ -77,7 +90,7 @@ function verifyAuthToken(tokenString) {
     }
 
     // Validación de firma con comparación en tiempo constante
-    const hmac = crypto.createHmac('sha256', getSecret());
+    const hmac = crypto.createHmac('sha256', secret);
     hmac.update(payloadBase64Url);
     const expectedSignature = hmac.digest('base64url');
 
@@ -99,6 +112,12 @@ function verifyAuthToken(tokenString) {
         if (payload.exp && Date.now() > payload.exp) {
             return { valid: false, error: 'Token expirado' };
         }
+
+        if (verifiedTokenCache.size >= MAX_VERIFIED_TOKEN_CACHE) {
+            const oldestKey = verifiedTokenCache.keys().next().value;
+            if (oldestKey !== undefined) verifiedTokenCache.delete(oldestKey);
+        }
+        verifiedTokenCache.set(cacheKey, payload);
 
         return { valid: true, payload };
     } catch (e) {
