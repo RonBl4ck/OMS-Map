@@ -1222,3 +1222,147 @@ test('17. buildContratistaMultiStopMapsUrl and routed WhatsApp dispatch with mul
     assert.ok(msg.includes('🧭 *Ruta completa (3 paradas):*\nhttps://www.google.com/maps/dir/-12.080001,-77.030001/-12.095500,-77.021100/-12.121200,-77.030300'));
 });
 
+test('18. Closed outside daily export: HTML button, enriched outsideTicketsList, Excel/CSV builders, and XLSX write', async () => {
+    const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+    const sectionStart = html.indexOf('id="contratistaClosedOutsideSection"');
+    assert.ok(sectionStart > -1, 'contratistaClosedOutsideSection must exist in index.html');
+    const sectionEnd = html.indexOf('</section>', sectionStart);
+    const sectionHtml = html.slice(sectionStart, sectionEnd);
+    assert.ok(sectionHtml.includes('id="btnExportClosedOutsideXlsx"'), 'Export Excel button must be inside contratistaClosedOutsideSection');
+
+    const chartsMgr = require(path.join(ROOT, 'assets', 'js', 'components', 'contractorChartsManager.js'));
+    const closureData = chartsMgr.buildFsmVsOutsideClosureData({
+        targetDate: '2026-12-09',
+        role: 'contractor',
+        assignedContractor: 'ALFACO',
+        ejecutadosRecords: [
+            { Ticket: '2600276334', Empresa: 'ALFACO', 'Hora de restauración': '2026-12-09 23:50:00' }
+        ],
+        cierreOmsRows: [
+            {
+                Fecha_Registro: '2026-12-09 23:51:11',
+                Ticket: '2600276334',
+                ODM: '600398730',
+                Empresa: 'ALFACO',
+                Estado: 'EJECUTADO',
+                Tecnico: 'HIDALGO IZQUIERDO',
+                Codigo: 'RED03',
+                Hora_Inicio: '08/12/2026 12:13:14',
+                Hora_Restauracion: '2026-12-09 23:50',
+                Descargo: 'SE REPARÓ CABLE SECCIONADO',
+                SED: '13403a',
+                Suministro: '2622185',
+                Intervalo: '24-36h>',
+                Usuario: 'ALFACO'
+            }
+        ]
+    });
+
+    assert.equal(closureData.outsideTicketsList.length, 1);
+    const item = closureData.outsideTicketsList[0];
+    assert.equal(item.horaInicio, '08/12/2026 12:13:14');
+    assert.equal(item.sed, '13403A');
+    assert.equal(item.suministro, '2622185');
+    assert.equal(item.intervalo, '24-36h>');
+    assert.equal(item.usuario, 'ALFACO');
+
+    const excelRows = viewMod.buildClosedOutsideExcelRows(closureData.outsideTicketsList);
+    assert.equal(excelRows.length, 1);
+    const expectedCols = [
+        'Fecha Registro', 'Ticket', 'ODM', 'Empresa', 'Estado', 'Estado OMS',
+        'Técnico (JC)', 'Código', 'Hora Inicio', 'Hora Restauración',
+        'Descargo', 'SED', 'Suministro', 'Intervalo', 'Usuario'
+    ];
+    assert.deepEqual(Object.keys(excelRows[0]), expectedCols);
+    assert.equal(excelRows[0]['Estado OMS'], 'Confirmado OMS');
+    assert.equal(excelRows[0]['SED'], '13403A');
+
+    const csv = viewMod.buildClosedOutsideCsvContent(closureData.outsideTicketsList);
+    assert.ok(csv.startsWith('\uFEFFFecha Registro,Ticket,ODM,Empresa,Estado,Estado OMS'));
+    assert.ok(csv.includes('2600276334'));
+    assert.ok(csv.includes('13403A'));
+
+    assert.equal(await viewMod.exportClosedOutsideXlsx([], '2026-12-09'), false);
+
+    const prevXlsx = globalThis.XLSX;
+    const prevAlert = globalThis.alert;
+    let writtenFilename = '';
+    let appendedSheetName = '';
+    let sheetCols = null;
+    try {
+        globalThis.alert = () => {};
+        globalThis.XLSX = {
+            utils: {
+                json_to_sheet: (rows) => ({ _rows: rows }),
+                book_new: () => ({}),
+                book_append_sheet: (_wb, ws, name) => {
+                    appendedSheetName = name;
+                    sheetCols = ws['!cols'];
+                }
+            },
+            writeFile: (_wb, filename) => {
+                writtenFilename = filename;
+            }
+        };
+
+        const ok = await viewMod.exportClosedOutsideXlsx(closureData.outsideTicketsList, '2026-12-09');
+        assert.equal(ok, true);
+        assert.equal(writtenFilename, 'cierres_contratista_2026-12-09.xlsx');
+        assert.equal(appendedSheetName, 'Cerrados_2026-12-09');
+        assert.equal(Array.isArray(sheetCols) && sheetCols.length, 15);
+    } finally {
+        if (prevXlsx === undefined) delete globalThis.XLSX;
+        else globalThis.XLSX = prevXlsx;
+        if (prevAlert === undefined) delete globalThis.alert;
+        else globalThis.alert = prevAlert;
+    }
+});
+
+test('19. buildFsmVsOutsideClosureData prioritizes valid Hora_Restauracion over Fecha_Registro and falls back on future typo years', () => {
+    const chartsMgr = require(path.join(ROOT, 'assets', 'js', 'components', 'contractorChartsManager.js'));
+    const cierreOmsRows = [
+        {
+            Ticket: 'TK-REST-09',
+            Empresa: 'ALFACO',
+            Estado: 'EJECUTADO',
+            Tecnico: 'MANZANEDA',
+            Hora_Restauracion: '2026-12-09 23:30',
+            Fecha_Registro: '2026-12-10 01:33:20'
+        },
+        {
+            Ticket: 'TK-TYPO-04',
+            Empresa: 'ALFACO',
+            Estado: 'EJECUTADO',
+            Tecnico: 'VEGA',
+            Hora_Restauracion: '2027-12-04 14:21',
+            Fecha_Registro: '2026-12-04 15:14:58'
+        }
+    ];
+
+    const res09 = chartsMgr.buildFsmVsOutsideClosureData({
+        targetDate: '2026-12-09',
+        role: 'contractor',
+        assignedContractor: 'ALFACO',
+        cierreOmsRows
+    });
+    assert.deepEqual(res09.outsideTicketsList.map(r => r.ticket), ['TK-REST-09']);
+
+    const res10 = chartsMgr.buildFsmVsOutsideClosureData({
+        targetDate: '2026-12-10',
+        role: 'contractor',
+        assignedContractor: 'ALFACO',
+        cierreOmsRows
+    });
+    assert.deepEqual(res10.outsideTicketsList, []);
+
+    const res04 = chartsMgr.buildFsmVsOutsideClosureData({
+        targetDate: '2026-12-04',
+        role: 'contractor',
+        assignedContractor: 'ALFACO',
+        cierreOmsRows
+    });
+    assert.deepEqual(res04.outsideTicketsList.map(r => r.ticket), ['TK-TYPO-04']);
+});
+
+
+

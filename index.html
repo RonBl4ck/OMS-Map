@@ -23,7 +23,7 @@
     <link rel="stylesheet" href="assets/css/00-tokens.css?v=48f476e7">
     <link rel="stylesheet" href="assets/css/00-foundation.css?v=29194fe5">
     <link rel="stylesheet" href="assets/css/10-map.css?v=134a78ac">
-    <link rel="stylesheet" href="assets/css/20-dashboard.css?v=c73fd347">
+    <link rel="stylesheet" href="assets/css/20-dashboard.css?v=e4600f93">
     <link rel="stylesheet" href="assets/css/40-technicians.css?v=34f5ec1c">
     <link rel="stylesheet" href="assets/css/90-modern.css?v=c363c1f9">
     <link rel="stylesheet" href="assets/css/30-responsive.css?v=04dab7d0">
@@ -1012,7 +1012,10 @@
                     <span class="contr-closed-outside-chevron" aria-hidden="true">▸</span>
                     <span id="contratistaClosedOutsideTitle">📋 Historial de Cerrados del Día — Fuera de Campo (0)</span>
                 </button>
-                <span id="contratistaClosedOutsideDateBadge" class="contr-closed-outside-date-badge"></span>
+                <div class="contr-closed-outside-header-right">
+                    <span id="contratistaClosedOutsideDateBadge" class="contr-closed-outside-date-badge"></span>
+                    <button type="button" id="btnExportClosedOutsideXlsx" class="ops-btn ops-btn-secondary ops-btn-sm contr-closed-outside-export-btn" title="Exportar cerrados del día a Excel (.xlsx)" disabled>📥 Exportar Excel</button>
+                </div>
             </div>
             <div id="contratistaClosedOutsideBody" class="td-table-scroll contr-closed-outside-body" tabindex="0" role="region" aria-label="Historial de cerrados del día fuera de campo; tabla desplazable" hidden>
                 <table id="contratistaClosedOutsideTable" class="contratista-table contr-closed-outside-table">
@@ -1676,7 +1679,7 @@
     <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 
     <!-- Paquete unificado de Estado, Utilidades, Componentes y Servicios Modulares (1 petición en lugar de 13) -->
-    <script src="assets/js/00-modules.bundle.js?v=0c88761b"></script>
+    <script src="assets/js/00-modules.bundle.js?v=a913f4e5"></script>
 
     <script src="assets/js/00-core.js?v=296b88a9"></script>
     <script src="assets/js/sed-geometry.js?v=3bed3b46"></script>
@@ -1692,7 +1695,7 @@
     <script src="assets/js/services/cerradosService.js?v=5af52dff"></script>
     <script src="assets/js/42-seguimiento-cerrados.js?v=4542e240"></script>
     <script src="assets/js/45-historial-pluz.js?v=0174e6f1"></script>
-    <script src="assets/js/46-contratista-view.js?v=dabb0ffb"></script>
+    <script src="assets/js/46-contratista-view.js?v=83919d72"></script>
     <script src="assets/js/50-navigation.js?v=3ce96c7d"></script>
     <script src="assets/js/60-auth.js?v=c7a547fd"></script>
     <script src="assets/js/70-admin.js?v=9edd46ad"></script>

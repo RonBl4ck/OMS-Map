@@ -3382,6 +3382,16 @@
             font-size: var(--text-body);
             color: var(--ink-secondary);
         }
+        .contr-closed-outside-header-right {
+            display: inline-flex;
+            align-items: center;
+            gap: var(--space-2);
+            flex-wrap: wrap;
+        }
+        .contr-closed-outside-export-btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
         .contr-closed-outside-date-badge {
             font-size: var(--text-mono);
             font-weight: 600;

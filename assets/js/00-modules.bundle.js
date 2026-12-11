@@ -12329,14 +12329,25 @@
 
     function extractCierreOmsDateYmd(row) {
         if (!row || typeof row !== 'object') return '';
-        const candidates = [
-            row.Fecha_Registro, row.fecha_registro,
-            row.Fecha_Hora, row.fecha_hora,
-            row.Fecha, row.fecha,
+        const todayLima = getTodayLimaDateStr();
+        const restCandidates = [
             row.Hora_Restauracion, row.horaRestauracion, row.hora_restauracion
         ];
-        for (let i = 0; i < candidates.length; i++) {
-            const ymd = normalizeDateToYmd(candidates[i]);
+        for (let i = 0; i < restCandidates.length; i++) {
+            const ymd = normalizeDateToYmd(restCandidates[i]);
+            if (ymd && ymd >= '2020-01-01' && ymd <= todayLima) return ymd;
+        }
+        const fallbackCandidates = [
+            row.Fecha_Registro, row.fecha_registro,
+            row.Fecha_Hora, row.fecha_hora,
+            row.Fecha, row.fecha
+        ];
+        for (let i = 0; i < fallbackCandidates.length; i++) {
+            const ymd = normalizeDateToYmd(fallbackCandidates[i]);
+            if (ymd) return ymd;
+        }
+        for (let i = 0; i < restCandidates.length; i++) {
+            const ymd = normalizeDateToYmd(restCandidates[i]);
             if (ymd) return ymd;
         }
         return '';
@@ -13124,10 +13135,15 @@
                 empresa: extractRowField(row, ['Empresa', 'empresa', 'Contratista', 'contratista']).toUpperCase(),
                 estado: extractRowField(row, ['Estado', 'estado']).toUpperCase(),
                 tecnico: extractRowField(row, ['Tecnico', 'tecnico', 'Técnico', 'Tecnico (JC)', 'TECNICO']),
+                horaInicio: extractRowField(row, ['Hora_Inicio', 'horaInicio', 'hora_inicio']),
                 horaRestauracion: extractRowField(row, ['Hora_Restauracion', 'horaRestauracion', 'hora_restauracion', 'Hora de restauración']),
                 fechaRegistro: extractRowField(row, ['Fecha_Registro', 'Fecha_Hora', 'fecha_registro', 'fecha_hora', 'Fecha', 'fecha']),
                 codigo: extractRowField(row, ['Codigo', 'codigo', 'Código']),
                 descargo: extractRowField(row, ['Descargo', 'descargo']),
+                sed: extractRowField(row, ['SED', 'sed']).toUpperCase(),
+                suministro: extractRowField(row, ['Suministro', 'suministro']),
+                intervalo: extractRowField(row, ['Intervalo', 'intervalo']),
+                usuario: extractRowField(row, ['Usuario', 'usuario']),
                 omsStatus: isConfirmed ? 'Confirmado OMS' : 'En cola PLUZ',
                 isConfirmedOms: isConfirmed,
                 isAlsoFsm: fsmTicketsSet.has(tkKey)

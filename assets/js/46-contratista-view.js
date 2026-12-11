@@ -26,6 +26,7 @@
     let boundTableBodyEl = null;
     let boundChartsGridEl = null;
     let lastVisibleEntries = [];
+    let lastClosedOutsideData = { targetDate: '', list: [] };
     let activePlazoFilter = '';
     let activeWorkloadChannelFilter = 'all';
     let selectedClosureDate = '';
@@ -519,19 +520,30 @@
 
     function extractCierreOmsDateYmd(row) {
         if (!row || typeof row !== 'object') return '';
-        const candidates = [
+        const todayLima = getTodayLimaDateStr();
+        const restCandidates = [
+            row.Hora_Restauracion,
+            row.horaRestauracion,
+            row.hora_restauracion
+        ];
+        for (let i = 0; i < restCandidates.length; i++) {
+            const ymd = normalizeDateToYmd(restCandidates[i]);
+            if (ymd && ymd >= '2020-01-01' && ymd <= todayLima) return ymd;
+        }
+        const fallbackCandidates = [
             row.Fecha_Registro,
             row.fecha_registro,
             row.Fecha_Hora,
             row.fecha_hora,
             row.Fecha,
-            row.fecha,
-            row.Hora_Restauracion,
-            row.horaRestauracion,
-            row.hora_restauracion
+            row.fecha
         ];
-        for (let i = 0; i < candidates.length; i++) {
-            const ymd = normalizeDateToYmd(candidates[i]);
+        for (let i = 0; i < fallbackCandidates.length; i++) {
+            const ymd = normalizeDateToYmd(fallbackCandidates[i]);
+            if (ymd) return ymd;
+        }
+        for (let i = 0; i < restCandidates.length; i++) {
+            const ymd = normalizeDateToYmd(restCandidates[i]);
             if (ymd) return ymd;
         }
         return '';
@@ -1744,6 +1756,140 @@
         return true;
     }
 
+    function buildClosedOutsideExcelRows(items) {
+        const list = Array.isArray(items) ? items : [];
+        return list.map(item => ({
+            'Fecha Registro': cleanVal(item && item.fechaRegistro),
+            'Ticket': cleanVal(item && item.ticket),
+            'ODM': cleanVal(item && item.odm),
+            'Empresa': cleanVal(item && item.empresa),
+            'Estado': cleanVal(item && item.estado),
+            'Estado OMS': cleanVal(item && item.omsStatus),
+            'Técnico (JC)': cleanVal(item && item.tecnico),
+            'Código': cleanVal(item && item.codigo),
+            'Hora Inicio': cleanVal(item && item.horaInicio),
+            'Hora Restauración': cleanVal(item && item.horaRestauracion),
+            'Descargo': cleanVal(item && item.descargo),
+            'SED': cleanVal(item && item.sed),
+            'Suministro': cleanVal(item && item.suministro),
+            'Intervalo': cleanVal(item && item.intervalo),
+            'Usuario': cleanVal(item && item.usuario)
+        }));
+    }
+
+    function buildClosedOutsideCsvContent(items) {
+        const headers = [
+            'Fecha Registro',
+            'Ticket',
+            'ODM',
+            'Empresa',
+            'Estado',
+            'Estado OMS',
+            'Técnico (JC)',
+            'Código',
+            'Hora Inicio',
+            'Hora Restauración',
+            'Descargo',
+            'SED',
+            'Suministro',
+            'Intervalo',
+            'Usuario'
+        ];
+        const rows = (Array.isArray(items) ? items : []).map(item => [
+            cleanVal(item && item.fechaRegistro),
+            cleanVal(item && item.ticket),
+            cleanVal(item && item.odm),
+            cleanVal(item && item.empresa),
+            cleanVal(item && item.estado),
+            cleanVal(item && item.omsStatus),
+            cleanVal(item && item.tecnico),
+            cleanVal(item && item.codigo),
+            cleanVal(item && item.horaInicio),
+            cleanVal(item && item.horaRestauracion),
+            cleanVal(item && item.descargo),
+            cleanVal(item && item.sed),
+            cleanVal(item && item.suministro),
+            cleanVal(item && item.intervalo),
+            cleanVal(item && item.usuario)
+        ].map(escapeCsvCell).join(','));
+
+        return '\uFEFF' + [headers.map(escapeCsvCell).join(','), ...rows].join('\r\n');
+    }
+
+    function exportClosedOutsideCsv(items, targetDate) {
+        const list = Array.isArray(items) ? items : lastClosedOutsideData.list;
+        if (!list || list.length === 0) {
+            if (typeof alert === 'function') {
+                alert('No hay cierres registrados para la fecha seleccionada.');
+            }
+            return false;
+        }
+
+        const csvContent = buildClosedOutsideCsvContent(list);
+        if (typeof Blob === 'undefined' || typeof document === 'undefined' || typeof URL === 'undefined') {
+            return csvContent;
+        }
+
+        const dateTag = cleanVal(targetDate || lastClosedOutsideData.targetDate) || getTodayLimaDateStr();
+        const filename = `cierres_contratista_${dateTag}.csv`;
+
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.setAttribute('download', filename);
+        link.style.display = 'none';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        return true;
+    }
+
+    async function exportClosedOutsideXlsx(items, targetDate) {
+        const list = Array.isArray(items) ? items : lastClosedOutsideData.list;
+        if (!list || list.length === 0) {
+            if (typeof alert === 'function') {
+                alert('No hay cierres registrados para la fecha seleccionada.');
+            }
+            return false;
+        }
+
+        const dateTag = cleanVal(targetDate || lastClosedOutsideData.targetDate) || getTodayLimaDateStr();
+        const filename = `cierres_contratista_${dateTag}.xlsx`;
+
+        const xlsxReady = await ensureXlsxAvailable();
+        const xlsxLib = (typeof XLSX !== 'undefined') ? XLSX : (typeof window !== 'undefined' ? window.XLSX : null);
+        if (!xlsxReady || !xlsxLib || !xlsxLib.utils || typeof xlsxLib.writeFile !== 'function') {
+            return exportClosedOutsideCsv(list, dateTag);
+        }
+
+        const rows = buildClosedOutsideExcelRows(list);
+        const ws = xlsxLib.utils.json_to_sheet(rows);
+        ws['!cols'] = [
+            { wch: 19 }, // Fecha Registro
+            { wch: 14 }, // Ticket
+            { wch: 14 }, // ODM
+            { wch: 12 }, // Empresa
+            { wch: 14 }, // Estado
+            { wch: 16 }, // Estado OMS
+            { wch: 24 }, // Técnico (JC)
+            { wch: 12 }, // Código
+            { wch: 19 }, // Hora Inicio
+            { wch: 19 }, // Hora Restauración
+            { wch: 40 }, // Descargo
+            { wch: 10 }, // SED
+            { wch: 14 }, // Suministro
+            { wch: 12 }, // Intervalo
+            { wch: 14 }  // Usuario
+        ];
+        const sheetName = `Cerrados_${dateTag}`.slice(0, 31);
+        const wb = xlsxLib.utils.book_new();
+        xlsxLib.utils.book_append_sheet(wb, ws, sheetName);
+        xlsxLib.writeFile(wb, filename);
+        return true;
+    }
+
     function syncSelectOptions(selectEl, values, allLabel) {
         if (!selectEl) return;
         const prevVal = selectEl.value || '';
@@ -1990,10 +2136,26 @@
         const data = fsmVsOutsideData && typeof fsmVsOutsideData === 'object' ? fsmVsOutsideData : null;
         const list = data && Array.isArray(data.outsideTicketsList) ? data.outsideTicketsList : [];
         const hasAnyData = Boolean(data && (list.length > 0 || data.totalEjecutados > 0 || (Array.isArray(data.availableDates) && data.availableDates.length > 0)));
+        const exportBtn = document.getElementById('btnExportClosedOutsideXlsx');
 
         sectionEl.hidden = !hasAnyData;
         sectionEl.style.display = hasAnyData ? '' : 'none';
-        if (!hasAnyData) return;
+        if (!hasAnyData) {
+            lastClosedOutsideData = { targetDate: '', list: [] };
+            if (exportBtn) {
+                exportBtn.disabled = true;
+                exportBtn.title = 'Sin cierres para exportar en esta fecha';
+            }
+            return;
+        }
+
+        lastClosedOutsideData = { targetDate: cleanVal(data.targetDate), list };
+        if (exportBtn) {
+            exportBtn.disabled = list.length === 0;
+            exportBtn.title = list.length > 0
+                ? `Exportar ${list.length} cierre(s) del ${data.targetDate || 'día'} a Excel (.xlsx)`
+                : 'Sin cierres para exportar en esta fecha';
+        }
 
         const titleEl = document.getElementById('contratistaClosedOutsideTitle');
         const dateBadgeEl = document.getElementById('contratistaClosedOutsideDateBadge');
@@ -2245,6 +2407,7 @@
             const chartFilterBar = document.getElementById('contratistaActiveChartFilterBar');
             const pendingOmsAlert = document.getElementById('contratistaPendingOmsAlert');
             const btnToggleClosedOutside = document.getElementById('btnToggleClosedOutside');
+            const btnExportClosedOutside = document.getElementById('btnExportClosedOutsideXlsx');
 
             if (searchInput && typeof searchInput.addEventListener === 'function') {
                 const onSearch = typeof debounceUi === 'function'
@@ -2331,6 +2494,11 @@
                         bodyEl.hidden = !isClosedOutsideExpanded;
                         bodyEl.style.display = '';
                     }
+                });
+            }
+            if (btnExportClosedOutside && typeof btnExportClosedOutside.addEventListener === 'function') {
+                btnExportClosedOutside.addEventListener('click', () => {
+                    exportClosedOutsideXlsx(lastClosedOutsideData.list, lastClosedOutsideData.targetDate);
                 });
             }
             if (chartFilterBar && typeof chartFilterBar.addEventListener === 'function') {
@@ -2799,6 +2967,10 @@
         buildContratistaExcelRows,
         exportContratistaXlsx,
         exportContratistaCsv,
+        buildClosedOutsideExcelRows,
+        buildClosedOutsideCsvContent,
+        exportClosedOutsideCsv,
+        exportClosedOutsideXlsx,
         renderContratistaView
     };
 }));
