@@ -66,6 +66,7 @@ function getRowContractor(row) {
 const MORNING_CACHE_TTL_MS = 60 * 1000;
 const DEFAULT_CACHE_TTL_MS = 15 * 60 * 1000;
 const STALE_MAX_AGE_MS = 6 * 60 * 60 * 1000; // Hasta 6h de respaldo stale ante caídas/timeouts de GAS
+const OPERALOG_UPSTREAM_TIMEOUT_MS = 20000;
 const turnApiCache = new Map(); // cacheKey -> { ts, rawRows, serializedByScope: Map }
 
 function getEffectiveOperaLogCacheTtlMs(nowDate = new Date()) {
@@ -189,7 +190,7 @@ const handler = async (req, res) => {
                 const gasResp = await fetchUpstream(targetUrl.toString(), {
                     method: 'GET',
                     redirect: 'follow'
-                }, 12000);
+                }, OPERALOG_UPSTREAM_TIMEOUT_MS);
 
                 if (!gasResp || !gasResp.ok) {
                     return { ok: false, status: 502, message: 'Error consultando OperaLog GAS.' };

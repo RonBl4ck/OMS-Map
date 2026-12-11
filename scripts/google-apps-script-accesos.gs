@@ -288,10 +288,24 @@ function doGet(e) {
     }
     if (action === "get_contractor_logs") {
       var ssContractor = SpreadsheetApp.getActiveSpreadsheet();
-      return jsonResponse({
+      var empresaParam = (e && e.parameter && e.parameter.empresa)
+        ? String(e.parameter.empresa).trim().toUpperCase()
+        : "";
+      var logsPayload = {
         success: true,
-        rows: readContractorLogsFromSheet(ssContractor)
-      });
+        liveSupported: true,
+        rows: readContractorLogsFromSheet(ssContractor, empresaParam)
+      };
+      if (empresaParam) {
+        logsPayload.filteredByEmpresa = empresaParam;
+      }
+      return jsonResponse(logsPayload);
+    }
+    if (action === "get_contractor_closures") {
+      var empresaClosures = (e && e.parameter && e.parameter.empresa)
+        ? String(e.parameter.empresa).trim().toUpperCase()
+        : "";
+      return jsonResponse(readContractorClosuresFromSheets(empresaClosures));
     }
     return jsonResponse({ success: true, status: "OK" });
   } catch (err) {
@@ -1221,7 +1235,8 @@ function upsertContractorEntries(ss, rawEntries) {
   }
 }
 
-function readContractorLogsFromSheet(ss) {
+function readContractorLogsFromSheet(ss, empresaFilter) {
+  var targetEmpresa = empresaFilter ? String(empresaFilter).trim().toUpperCase() : "";
   var targetSs = ss || SpreadsheetApp.getActiveSpreadsheet();
   var sheet = targetSs.getSheetByName(CONTRACTOR_SHEET_NAME)
     || targetSs.getSheetByName(CONTRACTOR_SHEET_NAME.toLowerCase());
@@ -1242,12 +1257,14 @@ function readContractorLogsFromSheet(ss) {
     var row = values[r];
     var ticket = idx.ticket >= 0 ? cleanSupField(row[idx.ticket]) : "";
     if (!ticket) continue;
+    var empresaVal = idx.empresa >= 0 ? cleanSupField(row[idx.empresa]).toUpperCase() : "";
+    if (targetEmpresa && empresaVal !== targetEmpresa) continue;
 
     out.push({
       Fecha_Actualizacion: idx.fecha >= 0 ? formatCellDateLima(row[idx.fecha]) : "",
       Ticket: ticket,
       ODM: idx.odm >= 0 ? cleanSupField(row[idx.odm]) : "",
-      Empresa: idx.empresa >= 0 ? cleanSupField(row[idx.empresa]).toUpperCase() : "",
+      Empresa: empresaVal,
       Estado: idx.estado >= 0 ? cleanSupField(row[idx.estado]).toUpperCase() : "",
       Tecnico: idx.tecnico >= 0 ? cleanSupField(row[idx.tecnico]) : "",
       Codigo: idx.codigo >= 0 ? cleanSupField(row[idx.codigo]) : "",
@@ -1265,6 +1282,82 @@ function readContractorLogsFromSheet(ss) {
     });
   }
   return out;
+}
+
+function readSheetRowsFilteredByEmpresa(spreadsheetId, sheetName, empresaFilter) {
+  var targetEmpresa = empresaFilter ? String(empresaFilter).trim().toUpperCase() : "";
+  var ss = null;
+  try {
+    ss = spreadsheetId ? SpreadsheetApp.openById(spreadsheetId) : SpreadsheetApp.getActiveSpreadsheet();
+  } catch (e) {
+    return [];
+  }
+  if (!ss) return [];
+  var sheet = ss.getSheetByName(sheetName) || ss.getSheetByName(String(sheetName || "").toLowerCase());
+  if (!sheet || sheet.getLastRow() <= 1) return [];
+
+  var lastCol = Math.max(sheet.getLastColumn(), 1);
+  var lastRow = sheet.getLastRow();
+  var values = sheet.getRange(1, 1, lastRow, lastCol).getValues();
+  var headers = (values[0] || []).map(function(h) { return String(h || "").trim(); });
+  var companyColIdx = -1;
+  for (var c = 0; c < headers.length; c++) {
+    var lower = headers[c].toLowerCase();
+    if (lower === "empresa" || lower === "contratista") {
+      companyColIdx = c;
+      break;
+    }
+  }
+
+  var out = [];
+  for (var r = 1; r < values.length; r++) {
+    var row = values[r];
+    if (targetEmpresa && companyColIdx >= 0) {
+      var emp = cleanSupField(row[companyColIdx]).toUpperCase();
+      if (emp !== targetEmpresa) continue;
+    } else if (targetEmpresa && companyColIdx < 0) {
+      continue;
+    }
+    var obj = {};
+    var hasAny = false;
+    for (var k = 0; k < headers.length; k++) {
+      var hdr = headers[k];
+      if (!hdr) continue;
+      var val = row[k];
+      var strVal = (val instanceof Date && !isNaN(val.getTime())) ? formatCellDateLima(val) : (val !== undefined && val !== null ? String(val).trim() : "");
+      if (strVal !== "") hasAny = true;
+      obj[hdr] = strVal;
+    }
+    if (hasAny) out.push(obj);
+  }
+  return out;
+}
+
+function readContractorClosuresFromSheets(empresaFilter) {
+  var targetEmpresa = empresaFilter ? String(empresaFilter).trim().toUpperCase() : "";
+  var props = null;
+  try {
+    props = PropertiesService.getScriptProperties();
+  } catch (e) {}
+  var cerrarId = (props ? String(props.getProperty("CERRAR_OMS_SPREADSHEET_ID") || "").trim() : "")
+    || String(CERRAR_OMS_SPREADSHEET_ID || "").trim();
+  var closedId = (props ? String(props.getProperty("CLOSED_CONTRACTOR_SPREADSHEET_ID") || "").trim() : "")
+    || String(CLOSED_CONTRACTOR_SPREADSHEET_ID || "").trim();
+
+  var cierreOmsRows = readSheetRowsFilteredByEmpresa(cerrarId, CERRAR_OMS_SHEET_NAME, targetEmpresa);
+  var contractorClosedRows = readSheetRowsFilteredByEmpresa(closedId, CONTRACTOR_CLOSED_SHEET_NAME, targetEmpresa);
+
+  var res = {
+    success: true,
+    closuresSupported: true,
+    scope: "closures",
+    cierreOmsRows: cierreOmsRows,
+    contractorClosedRows: contractorClosedRows
+  };
+  if (targetEmpresa) {
+    res.filteredByEmpresa = targetEmpresa;
+  }
+  return res;
 }
 
 function deleteContractorEntries(ss, rawTickets, empresaRestriction) {

@@ -1662,9 +1662,28 @@
                 btnRefreshJc.textContent = '⏳';
                 try {
                     const res = await svc.loadContractorOperaLogTurns(true);
-                    const rows = extractTurnsArray(res);
-                    if (rows.length > 0) _cachedTurns = rows;
-                    if (inTecnico) renderBulkJcDropdown(inTecnico.value);
+                    if (res && res.ok) {
+                        const rows = extractTurnsArray(res);
+                        if (rows.length > 0) _cachedTurns = rows;
+                        if (inTecnico) renderBulkJcDropdown(inTecnico.value);
+                        if (feedback && feedback.textContent && feedback.textContent.includes('OperaLog')) {
+                            feedback.textContent = '';
+                            feedback.hidden = true;
+                            feedback.className = 'sup-save-feedback';
+                            if (feedback.style) {
+                                feedback.style.color = '';
+                                feedback.style.display = 'none';
+                            }
+                        }
+                    } else if (feedback) {
+                        feedback.textContent = '⚠️ OperaLog no respondió a tiempo. Reintenta actualizar los JC.';
+                        feedback.hidden = false;
+                        feedback.className = 'sup-save-feedback sup-save-feedback--error';
+                        if (feedback.style) {
+                            feedback.style.color = '';
+                            feedback.style.display = '';
+                        }
+                    }
                 } finally {
                     btnRefreshJc.disabled = false;
                     btnRefreshJc.textContent = origText;

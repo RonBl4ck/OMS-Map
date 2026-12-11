@@ -611,6 +611,35 @@ function isPageReloadNavigation() {
     return false;
 }
 
+async function fetchDirectGvizCsvRows(url, fetchFn) {
+    const cleanUrl = String(url || '').trim();
+    if (!cleanUrl || !cleanUrl.includes('gviz/tq') || cleanUrl.includes('/pub')) {
+        return { ok: false, rows: [] };
+    }
+    if (typeof Papa === 'undefined' || typeof Papa.parse !== 'function') {
+        return { ok: false, rows: [] };
+    }
+    const targetUrl = cleanUrl + (cleanUrl.includes('?') ? '&' : '?') + '_nocache=' + Date.now();
+    try {
+        const resp = await fetchFn(targetUrl, { method: 'GET' });
+        if (!resp || !resp.ok) return { ok: false, rows: [] };
+        const csvText = typeof resp.text === 'function' ? await resp.text() : '';
+        const trimmed = String(csvText || '').replace(/^\uFEFF/, '').trimStart();
+        if (!trimmed || trimmed.startsWith('<')) return { ok: false, rows: [] };
+        const parsed = await new Promise((resolve) => {
+            Papa.parse(csvText, {
+                header: true,
+                skipEmptyLines: true,
+                complete: (res) => resolve({ ok: true, rows: Array.isArray(res && res.data) ? res.data : [] }),
+                error: () => resolve({ ok: false, rows: [] })
+            });
+        });
+        return parsed;
+    } catch (_) {
+        return { ok: false, rows: [] };
+    }
+}
+
 async function loadContractorClosureHistory(options = {}) {
     const forceRefresh = Boolean(options && options.forceRefresh);
     if (typeof CONTRACTOR_SUPERVISION_ACTIVE === 'undefined' || !CONTRACTOR_SUPERVISION_ACTIVE) {
@@ -669,6 +698,56 @@ async function loadContractorClosureHistory(options = {}) {
         const fetchFn = typeof fetchWithTimeout === 'function'
             ? (url, opts) => fetchWithTimeout(url, opts, 12000)
             : (url, opts) => fetch(url, opts);
+
+        const currentRole = String((typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('oms_user_role') : '') || '').trim().toLowerCase();
+        const directCierreUrl = (typeof window !== 'undefined' && window.GOOGLE_SHEET_CIERRE_OMS_URL)
+            ? window.GOOGLE_SHEET_CIERRE_OMS_URL
+            : (typeof globalThis !== 'undefined' ? globalThis.GOOGLE_SHEET_CIERRE_OMS_URL : '');
+        const directClosedUrl = (typeof window !== 'undefined' && window.GOOGLE_SHEET_CONTRACTOR_CLOSED_URL)
+            ? window.GOOGLE_SHEET_CONTRACTOR_CLOSED_URL
+            : (typeof globalThis !== 'undefined' ? globalThis.GOOGLE_SHEET_CONTRACTOR_CLOSED_URL : '');
+
+        if (
+            currentRole === 'admin' &&
+            directCierreUrl &&
+            directClosedUrl &&
+            directCierreUrl.includes('gviz/tq') &&
+            directClosedUrl.includes('gviz/tq') &&
+            !directCierreUrl.includes('/pub') &&
+            !directClosedUrl.includes('/pub') &&
+            typeof Papa !== 'undefined' &&
+            typeof Papa.parse === 'function'
+        ) {
+            const [cierreDirect, closedDirect] = await Promise.all([
+                fetchDirectGvizCsvRows(directCierreUrl, fetchFn),
+                fetchDirectGvizCsvRows(directClosedUrl, fetchFn)
+            ]);
+            if (cierreDirect.ok && closedDirect.ok) {
+                const cierreOmsRows = cierreDirect.rows;
+                const contractorClosedRows = closedDirect.rows;
+                setSessionCache('oms_contractor_closures_v1', { cierreOmsRows, contractorClosedRows });
+                if (typeof window !== 'undefined') {
+                    window.contractorCierreOmsRecords = cierreOmsRows;
+                    window.contractorClosedHistoryRecords = contractorClosedRows;
+                } else if (typeof globalThis !== 'undefined') {
+                    globalThis.contractorCierreOmsRecords = cierreOmsRows;
+                    globalThis.contractorClosedHistoryRecords = contractorClosedRows;
+                }
+                if (typeof omsStore !== 'undefined' && typeof omsStore.setState === 'function') {
+                    omsStore.setState({
+                        contractorCierreOmsRecords: cierreOmsRows,
+                        contractorClosedHistoryRecords: contractorClosedRows
+                    });
+                }
+                console.log(`📦 [Historial Cierres Directo gviz] CIERRE_OMS: ${cierreOmsRows.length} | CERRADOS: ${contractorClosedRows.length}`);
+                if (typeof renderContratistaView === 'function') {
+                    renderContratistaView();
+                } else if (typeof window !== 'undefined' && typeof window.renderContratistaView === 'function') {
+                    window.renderContratistaView();
+                }
+                return { success: true, cierreOmsRows, contractorClosedRows, directGviz: true };
+            }
+        }
 
         const closuresUrl = forceRefresh
             ? '/api/update-contractor-status?scope=closures&force=1'
@@ -733,6 +812,18 @@ if (typeof window !== 'undefined') {
 
 function _resetReloadCacheFlagForTests() {
     _reloadCacheClearedOnce = false;
+}
+
+function shouldLoadContractorLogsInCurrentView({ isAdmin, isSilent, forceApiRefresh, activeView } = {}) {
+    if (!isAdmin || !isSilent || forceApiRefresh) return true;
+    const view = String(activeView || 'map').trim();
+    return view === 'map' || view === 'contratista' || view === 'tdOms' || view === '';
+}
+
+function canUseDirectGvizForContractorLogs({ isAdmin, sheetUrl } = {}) {
+    if (!isAdmin) return false;
+    const url = String(sheetUrl || '').trim();
+    return Boolean(url && url.includes('docs.google.com/spreadsheets') && url.includes('gviz/tq') && !url.includes('/pub'));
 }
 
 async function loadData(options = {}) {
@@ -812,10 +903,17 @@ async function loadData(options = {}) {
             CONTRACTOR_SUPERVISION_ACTIVE = Boolean(cfg.contractor_supervision_active);
             CONTRACTOR_SUPERVISION_ENABLED = Array.isArray(cfg.contractor_supervision_enabled) ? cfg.contractor_supervision_enabled : [];
             GOOGLE_SHEET_CONTRACTOR_SUPERVISOR_URL = (CONTRACTOR_SUPERVISION_ACTIVE && cfg.sheets_url_contractor_supervisor) ? String(cfg.sheets_url_contractor_supervisor).trim() : "";
+            const cierreOmsUrl = (isAdmin && cfg.sheets_url_cierre_oms) ? String(cfg.sheets_url_cierre_oms).trim() : "";
+            const contractorClosedUrl = (isAdmin && cfg.sheets_url_contractor_closed) ? String(cfg.sheets_url_contractor_closed).trim() : "";
             if (typeof window !== 'undefined') {
                 window.CONTRACTOR_SUPERVISION_ACTIVE = CONTRACTOR_SUPERVISION_ACTIVE;
                 window.CONTRACTOR_SUPERVISION_ENABLED = CONTRACTOR_SUPERVISION_ENABLED;
                 window.GOOGLE_SHEET_CONTRACTOR_SUPERVISOR_URL = GOOGLE_SHEET_CONTRACTOR_SUPERVISOR_URL;
+                window.GOOGLE_SHEET_CIERRE_OMS_URL = cierreOmsUrl;
+                window.GOOGLE_SHEET_CONTRACTOR_CLOSED_URL = contractorClosedUrl;
+            } else if (typeof globalThis !== 'undefined') {
+                globalThis.GOOGLE_SHEET_CIERRE_OMS_URL = cierreOmsUrl;
+                globalThis.GOOGLE_SHEET_CONTRACTOR_CLOSED_URL = contractorClosedUrl;
             }
             if (typeof omsStore !== 'undefined' && typeof omsStore.setState === 'function') {
                 omsStore.setState({
@@ -1114,11 +1212,33 @@ async function loadData(options = {}) {
 
         const contractorSupervisorPromise = (async () => {
             if (CONTRACTOR_SUPERVISION_ACTIVE) {
-                const isContratistaViewActive = typeof document !== 'undefined' && document.body && document.body.dataset && document.body.dataset.primaryView === 'contratista';
+                const activePrimaryView = (typeof document !== 'undefined' && document.body && document.body.dataset)
+                    ? String(document.body.dataset.primaryView || 'map')
+                    : 'map';
+                const isContratistaViewActive = activePrimaryView === 'contratista';
                 if (forceApiRefresh || isContratistaViewActive) {
                     loadContractorClosureHistory({ forceRefresh: forceApiRefresh }).catch((err) => {
                         console.warn("⚠️ Error no bloqueante cargando historial de cierres de contratista:", err);
                     });
+                }
+
+                if (!shouldLoadContractorLogsInCurrentView({ isAdmin, isSilent, forceApiRefresh, activeView: activePrimaryView })) {
+                    return;
+                }
+
+                if (canUseDirectGvizForContractorLogs({ isAdmin, sheetUrl: GOOGLE_SHEET_CONTRACTOR_SUPERVISOR_URL })) {
+                    const directRes = await fetchDirectGvizCsvRows(GOOGLE_SHEET_CONTRACTOR_SUPERVISOR_URL, fetchWithTimeout);
+                    if (directRes.ok) {
+                        if (typeof ContractorSupervisionService !== 'undefined' && typeof ContractorSupervisionService.buildContractorMapFromRows === 'function') {
+                            ContractorSupervisionService.buildContractorMapFromRows(
+                                directRes.rows,
+                                typeof contractorRecordsMap !== 'undefined' ? contractorRecordsMap : null,
+                                { fromLiveApi: true }
+                            );
+                        }
+                        console.log(`👷 [Supervisión Contratista Directo gviz] ${typeof contractorRecordsMap !== 'undefined' ? contractorRecordsMap.size : directRes.rows.length} tickets cargados.`);
+                        return;
+                    }
                 }
 
                 if (typeof ContractorSupervisionService !== 'undefined' && typeof ContractorSupervisionService.loadContractorLogsLive === 'function') {
@@ -1653,6 +1773,8 @@ if (typeof module !== 'undefined' && module.exports) {
         hydrateSessionFromLocalStorage,
         clearPersistedSession,
         loadContractorClosureHistory,
+        shouldLoadContractorLogsInCurrentView,
+        canUseDirectGvizForContractorLogs,
         get omsRecordsByTicketMap() {
             return (typeof window !== 'undefined' && window.omsRecordsByTicketMap)
                 || (typeof globalThis !== 'undefined' && globalThis.omsRecordsByTicketMap)

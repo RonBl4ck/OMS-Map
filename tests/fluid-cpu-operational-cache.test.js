@@ -224,6 +224,15 @@ test('update-contractor-status: POST upsert and POST delete invalidate both live
                 }
             };
         }
+        if (String(url).includes('action=get_contractor_closures')) {
+            return {
+                ok: true,
+                status: 200,
+                async text() {
+                    return JSON.stringify({ success: true, status: 'OK' });
+                }
+            };
+        }
         liveFetchCount += 1;
         return {
             ok: true,
@@ -287,9 +296,9 @@ test('update-contractor-status: POST upsert and POST delete invalidate both live
                 url: '/api/update-contractor-status?scope=closures',
                 headers: { authorization: `Bearer ${alfacoToken}` }
             }, resCl2);
-            assert.equal(closureFetchCount, 4, 'POST upsert must invalidate closuresCache');
+            assert.equal(closureFetchCount, 2, 'POST upsert normal must preserve closuresCache');
 
-            // POST delete must also invalidate both caches
+            // POST delete must invalidate liveLogsCache while preserving closuresCache
             const resDelete = createMockRes();
             await handler({
                 method: 'POST',
@@ -313,7 +322,32 @@ test('update-contractor-status: POST upsert and POST delete invalidate both live
                 url: '/api/update-contractor-status?scope=closures',
                 headers: { authorization: `Bearer ${alfacoToken}` }
             }, resCl3);
-            assert.equal(closureFetchCount, 6, 'POST delete must invalidate closuresCache');
+            assert.equal(closureFetchCount, 2, 'POST delete must preserve closuresCache');
+
+            // POST with closeOms:true MUST invalidate closuresCache
+            const resClose = createMockRes();
+            await handler({
+                method: 'POST',
+                headers: { authorization: `Bearer ${alfacoToken}` },
+                body: {
+                    ticket: 'T-NEW-1',
+                    estado: 'EJECUTADO',
+                    tecnico: 'JUAN',
+                    codigo: '01',
+                    horaRestauracion: '10/12/2026 12:00',
+                    descargo: 'OK',
+                    closeOms: true
+                }
+            }, resClose);
+            assert.equal(resClose.getStatus(), 200);
+
+            const resCl4 = createMockRes();
+            await handler({
+                method: 'GET',
+                url: '/api/update-contractor-status?scope=closures',
+                headers: { authorization: `Bearer ${alfacoToken}` }
+            }, resCl4);
+            assert.equal(closureFetchCount, 4, 'POST closeOms:true must invalidate closuresCache');
         });
     } finally {
         handler._clearContractorStatusCache();
@@ -335,8 +369,12 @@ test('update-contractor-status (scope=closures): 2 GETs make 2 fetches total, fo
     let fetchCount = 0;
 
     global.fetch = async (url) => {
+        const u = String(url);
+        if (!u.includes('/gviz/tq')) {
+            return { ok: false, status: 404, async text() { return ''; } };
+        }
         fetchCount += 1;
-        if (String(url).includes('sheet=CIERRE_OMS')) {
+        if (u.includes('sheet=CIERRE_OMS')) {
             return {
                 ok: true,
                 status: 200,

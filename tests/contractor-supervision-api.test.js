@@ -852,7 +852,7 @@ test('update-contractor-status (GET): filtra estrictamente por contratista, perm
             assert.equal(bodyContractor.success, true);
             assert.equal(bodyContractor.liveSupported, true);
             assert.deepEqual(bodyContractor.rows.map((r) => r.Ticket), ['T-1', 'T-3'], 'Contratista solo debe recibir sus propias filas');
-            assert.equal(requestedUrls[0], 'https://script.google.com/macros/s/test-live-get/exec?action=get_contractor_logs');
+            assert.equal(requestedUrls[0], 'https://script.google.com/macros/s/test-live-get/exec?action=get_contractor_logs&empresa=ALFACO');
 
             const resAdmin = createMockRes();
             await handler({ method: 'GET', headers: { authorization: `Bearer ${adminToken}` } }, resAdmin);

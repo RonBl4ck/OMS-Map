@@ -9,6 +9,8 @@ const { readLocalConfig } = require('./local-config');
 const DEFAULT_SED_CRITICAS_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRzHH9n7otRwazt1x3iWe9qDNVHeHBo0oMGM4i9LiO-Y3VM504bgNx7GihLR0Yb81DtqoiLt3QIRrmY/pub?output=csv&single=true&gid=1398943131';
 const DEFAULT_SUMINISTROS_IMPORTANTES_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRzHH9n7otRwazt1x3iWe9qDNVHeHBo0oMGM4i9LiO-Y3VM504bgNx7GihLR0Yb81DtqoiLt3QIRrmY/pub?output=csv&single=true&gid=1845027694';
 const DEFAULT_SUPERVISOR_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRzHH9n7otRwazt1x3iWe9qDNVHeHBo0oMGM4i9LiO-Y3VM504bgNx7GihLR0Yb81DtqoiLt3QIRrmY/pub?output=csv&single=true&gid=143086031';
+const DEFAULT_CERRAR_OMS_SPREADSHEET_ID = '1hR3RHiGCnW9sstyz0VFRK41Nez2BIvqxxWwTyYQJjtU';
+const DEFAULT_CLOSED_CONTRACTOR_SPREADSHEET_ID = '1aGzQcrE_bRONsWSygQPK_J2wfjoZRz0uZkVIdkupqy0';
 
 const CONFIG_MEMO_TTL_MS = 30 * 1000;
 const MAX_MEMO_ENTRIES = 32;
@@ -76,6 +78,8 @@ function buildEnvSignature(cfgRef) {
         process.env.SHEETS_URL_BITACORA_SED || '',
         process.env.SHEETS_URL_CREACION_ODM || '',
         process.env.OPERALOG_GAS_URL || '',
+        process.env.CERRAR_OMS_SPREADSHEET_ID || '',
+        process.env.CLOSED_CONTRACTOR_SPREADSHEET_ID || '',
         hasEnabledEnv ? `1:${process.env.CONTRACTOR_SUPERVISION_ENABLED}` : '0',
         resolveCartoApiKeyFromEnv(),
         cfgRef ? 'cfg:1' : 'cfg:0'
@@ -173,6 +177,23 @@ function buildUserConfigResult({ role = '', contractor = '', cartoApiKeyOverride
 
     const contractorSupervisionActive = enabledList.length > 0 && (isAdmin || isContractorEnabled);
 
+    const cerrarOmsId = String(
+        process.env.CERRAR_OMS_SPREADSHEET_ID ||
+        (cfg && cfg.cerrar_oms_spreadsheet_id) ||
+        DEFAULT_CERRAR_OMS_SPREADSHEET_ID
+    ).trim();
+    const closedContractorId = String(
+        process.env.CLOSED_CONTRACTOR_SPREADSHEET_ID ||
+        (cfg && cfg.closed_contractor_spreadsheet_id) ||
+        DEFAULT_CLOSED_CONTRACTOR_SPREADSHEET_ID
+    ).trim();
+    const sheetsUrlCierreOms = cerrarOmsId
+        ? `https://docs.google.com/spreadsheets/d/${cerrarOmsId}/gviz/tq?tqx=out:csv&sheet=CIERRE_OMS`
+        : '';
+    const sheetsUrlContractorClosed = closedContractorId
+        ? `https://docs.google.com/spreadsheets/d/${closedContractorId}/gviz/tq?tqx=out:csv&sheet=SEGUIMIENTO_CONTRATISTA_CERRADOS`
+        : '';
+
     const obj = {
         sheets_url: sheetsUrl,
         sheets_url_ejecutados: isOca ? '' : sheetsUrlEjecutados,
@@ -182,6 +203,8 @@ function buildUserConfigResult({ role = '', contractor = '', cartoApiKeyOverride
         sheets_url_suministros_importantes: isAdmin ? sheetsUrlSuministrosImportantes : '',
         sheets_url_supervisor: (isAdmin || isOca) ? sheetsUrlSupervisor : '',
         sheets_url_contractor_supervisor: contractorSupervisionActive ? sheetsUrlContractorSupervisor : '',
+        sheets_url_cierre_oms: isAdmin ? sheetsUrlCierreOms : '',
+        sheets_url_contractor_closed: isAdmin ? sheetsUrlContractorClosed : '',
         contractor_supervision_enabled: isAdmin ? enabledList : (contractorSupervisionActive ? matchedEnabledContractors : []),
         contractor_supervision_active: contractorSupervisionActive,
         sheets_url_bitacora_sed: isAdmin ? sheetsUrlBitacoraSed : '',

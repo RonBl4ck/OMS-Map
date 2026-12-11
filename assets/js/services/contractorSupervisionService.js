@@ -2314,8 +2314,13 @@
                 btnRefreshJc.textContent = '⏳ Cargando...';
                 try {
                     const res = await loadContractorOperaLogTurns(true);
-                    if (inTecnico && res && res.ok) {
-                        renderContractorJcDropdown(inTecnico.value);
+                    if (res && res.ok) {
+                        if (inTecnico) renderContractorJcDropdown(inTecnico.value);
+                        if (feedback && feedback.textContent && feedback.textContent.includes('OperaLog')) {
+                            setSupFeedback(feedback, '', '');
+                        }
+                    } else {
+                        setSupFeedback(feedback, '⚠️ OperaLog no respondió a tiempo. Reintenta actualizar los JC.', 'error');
                     }
                 } finally {
                     btnRefreshJc.disabled = false;

@@ -29,9 +29,17 @@ const STALE_FALLBACK_MAX_AGE_MS = 30 * 60 * 1000;
 const liveLogsCache = new Map();
 const closuresCache = new Map();
 
-function clearContractorStatusCache() {
+function clearLiveLogsCache() {
     liveLogsCache.clear();
+}
+
+function clearClosuresCache() {
     closuresCache.clear();
+}
+
+function clearContractorStatusCache() {
+    clearLiveLogsCache();
+    clearClosuresCache();
 }
 
 function getEnabledContractors(cfg) {
@@ -507,31 +515,70 @@ const handler = async (req, res) => {
                     (localCfg && localCfg.closed_contractor_spreadsheet_id) ||
                     DEFAULT_CLOSED_CONTRACTOR_SPREADSHEET_ID;
 
-                const closuresCacheKey = `${cerrarOmsSpreadsheetId}|${closedContractorSpreadsheetId}`;
-                const existingClosures = closuresCache.get(closuresCacheKey);
+                const scopeSuffix = tokenRole === 'contractor' ? `contractor:${tokenContractorUpper}` : 'admin:*';
+                const sharedClosuresKey = `${cerrarOmsSpreadsheetId}|${closedContractorSpreadsheetId}`;
+                const scopedClosuresKey = `${sharedClosuresKey}|${scopeSuffix}`;
+                const existingClosures = closuresCache.get(scopedClosuresKey) || closuresCache.get(sharedClosuresKey);
 
                 if (
                     !forceRefresh &&
                     existingClosures &&
                     (Date.now() - existingClosures.ts) < CLOSURES_CACHE_TTL_MS &&
-                    Array.isArray(existingClosures.rawCierreOmsRows) &&
-                    Array.isArray(existingClosures.rawContractorClosedRows)
+                    (existingClosures.serializedByScope.has(scopeSuffix) ||
+                        (Array.isArray(existingClosures.rawCierreOmsRows) && Array.isArray(existingClosures.rawContractorClosedRows)))
                 ) {
                     return sendRawJson(res, 200, buildSerializedClosuresResponse(existingClosures, tokenRole, tokenContractorUpper));
                 }
 
-                const closuresFlightKey = `contractor-closures:${closuresCacheKey}:${forceRefresh ? 'force' : 'normal'}`;
+                const webhookUrl = resolveWebhookUrl('', localCfg);
+                const closuresFlightKey = `contractor-closures:${scopedClosuresKey}:${forceRefresh ? 'force' : 'normal'}`;
                 const closuresEntry = await coalesceInFlight(closuresFlightKey, async () => {
                     if (!forceRefresh) {
-                        const warm = closuresCache.get(closuresCacheKey);
+                        const warm = closuresCache.get(scopedClosuresKey) || closuresCache.get(sharedClosuresKey);
                         if (
                             warm &&
                             (Date.now() - warm.ts) < CLOSURES_CACHE_TTL_MS &&
-                            Array.isArray(warm.rawCierreOmsRows) &&
-                            Array.isArray(warm.rawContractorClosedRows)
+                            (warm.serializedByScope.has(scopeSuffix) ||
+                                (Array.isArray(warm.rawCierreOmsRows) && Array.isArray(warm.rawContractorClosedRows)))
                         ) {
                             return warm;
                         }
+                    }
+
+                    // Para contratistas, intentar primero filtrado en Google Apps Script (pass-through sin parseo CSV en Vercel)
+                    if (tokenRole === 'contractor' && webhookUrl && webhookUrl.startsWith('http')) {
+                        const sep = webhookUrl.includes('?') ? '&' : '?';
+                        const gasClosuresUrl = `${webhookUrl}${sep}action=get_contractor_closures&empresa=${encodeURIComponent(tokenContractorUpper)}`;
+                        try {
+                            const gasResp = await fetchUpstream(gasClosuresUrl, {
+                                method: 'GET',
+                                redirect: 'follow'
+                            }, 14000);
+                            if (gasResp && gasResp.ok) {
+                                const rawText = typeof gasResp.text === 'function' ? await gasResp.text() : '';
+                                let gasData = null;
+                                if (rawText) {
+                                    try { gasData = JSON.parse(rawText); } catch (_) {}
+                                }
+                                if (
+                                    gasData &&
+                                    gasData.success &&
+                                    gasData.closuresSupported === true &&
+                                    String(gasData.filteredByEmpresa || '').trim().toUpperCase() === tokenContractorUpper &&
+                                    Array.isArray(gasData.cierreOmsRows) &&
+                                    Array.isArray(gasData.contractorClosedRows)
+                                ) {
+                                    const passThroughEntry = {
+                                        ts: Date.now(),
+                                        rawCierreOmsRows: gasData.cierreOmsRows,
+                                        rawContractorClosedRows: gasData.contractorClosedRows,
+                                        serializedByScope: new Map([[scopeSuffix, rawText]])
+                                    };
+                                    closuresCache.set(scopedClosuresKey, passThroughEntry);
+                                    return passThroughEntry;
+                                }
+                            }
+                        } catch (_) {}
                     }
 
                     const [cierreRes, closedRes] = await Promise.all([
@@ -554,7 +601,7 @@ const handler = async (req, res) => {
                         rawContractorClosedRows: closedRes.rows,
                         serializedByScope: new Map()
                     };
-                    closuresCache.set(closuresCacheKey, entry);
+                    closuresCache.set(sharedClosuresKey, entry);
                     return entry;
                 });
 
@@ -566,22 +613,36 @@ const handler = async (req, res) => {
                 return sendJson(res, 200, { success: true, liveSupported: false, rows: [] });
             }
 
-            const existingLive = liveLogsCache.get(webhookUrl);
-            if (!forceRefresh && existingLive && (Date.now() - existingLive.ts) < LIVE_LOGS_CACHE_TTL_MS && Array.isArray(existingLive.rawRows)) {
+            const liveScopeSuffix = tokenRole === 'contractor' ? `contractor:${tokenContractorUpper}` : 'admin:*';
+            const scopedLiveCacheKey = `${webhookUrl}|${liveScopeSuffix}`;
+            const sharedLiveCacheKey = webhookUrl;
+            const existingLive = liveLogsCache.get(scopedLiveCacheKey) || liveLogsCache.get(sharedLiveCacheKey);
+            if (
+                !forceRefresh &&
+                existingLive &&
+                (Date.now() - existingLive.ts) < LIVE_LOGS_CACHE_TTL_MS &&
+                (existingLive.serializedByScope.has(liveScopeSuffix) || Array.isArray(existingLive.rawRows))
+            ) {
                 return sendRawJson(res, 200, buildSerializedLiveResponse(existingLive, tokenRole, tokenContractorUpper));
             }
 
-            const liveFlightKey = `contractor-live:${webhookUrl}:${forceRefresh ? 'force' : 'normal'}`;
+            const liveFlightKey = `contractor-live:${scopedLiveCacheKey}:${forceRefresh ? 'force' : 'normal'}`;
             const liveOutcome = await coalesceInFlight(liveFlightKey, async () => {
                 if (!forceRefresh) {
-                    const warm = liveLogsCache.get(webhookUrl);
-                    if (warm && (Date.now() - warm.ts) < LIVE_LOGS_CACHE_TTL_MS && Array.isArray(warm.rawRows)) {
+                    const warm = liveLogsCache.get(scopedLiveCacheKey) || liveLogsCache.get(sharedLiveCacheKey);
+                    if (
+                        warm &&
+                        (Date.now() - warm.ts) < LIVE_LOGS_CACHE_TTL_MS &&
+                        (warm.serializedByScope.has(liveScopeSuffix) || Array.isArray(warm.rawRows))
+                    ) {
                         return { supported: true, entry: warm };
                     }
                 }
 
                 const sep = webhookUrl.includes('?') ? '&' : '?';
-                const liveUrl = `${webhookUrl}${sep}action=get_contractor_logs`;
+                const liveUrl = tokenRole === 'contractor'
+                    ? `${webhookUrl}${sep}action=get_contractor_logs&empresa=${encodeURIComponent(tokenContractorUpper)}`
+                    : `${webhookUrl}${sep}action=get_contractor_logs`;
 
                 try {
                     const gasResp = await fetchUpstream(liveUrl, {
@@ -589,20 +650,35 @@ const handler = async (req, res) => {
                         redirect: 'follow'
                     }, 14000);
                     if (gasResp && gasResp.ok) {
-                        const data = await parseGasJsonResponse(gasResp);
+                        const rawText = typeof gasResp.text === 'function' ? await gasResp.text() : '';
+                        let data = null;
+                        if (rawText) {
+                            try { data = JSON.parse(rawText); } catch (_) {}
+                        }
                         if (data && data.success && Array.isArray(data.rows)) {
+                            const isPreFilteredPassThrough =
+                                tokenRole === 'contractor' &&
+                                data.liveSupported === true &&
+                                String(data.filteredByEmpresa || '').trim().toUpperCase() === tokenContractorUpper;
                             const entry = {
                                 ts: Date.now(),
                                 rawRows: data.rows,
-                                serializedByScope: new Map()
+                                serializedByScope: isPreFilteredPassThrough
+                                    ? new Map([[liveScopeSuffix, rawText]])
+                                    : new Map()
                             };
-                            liveLogsCache.set(webhookUrl, entry);
+                            liveLogsCache.set(isPreFilteredPassThrough ? scopedLiveCacheKey : sharedLiveCacheKey, entry);
                             return { supported: true, entry };
                         }
                     }
                 } catch (_) {}
 
-                if (!forceRefresh && existingLive && Array.isArray(existingLive.rawRows) && (Date.now() - existingLive.ts) < STALE_FALLBACK_MAX_AGE_MS) {
+                if (
+                    !forceRefresh &&
+                    existingLive &&
+                    (existingLive.serializedByScope.has(liveScopeSuffix) || Array.isArray(existingLive.rawRows)) &&
+                    (Date.now() - existingLive.ts) < STALE_FALLBACK_MAX_AGE_MS
+                ) {
                     return { supported: true, entry: existingLive };
                 }
 
@@ -699,7 +775,7 @@ const handler = async (req, res) => {
             }
 
             deleteFromLocalBackup(tickets, targetEmpresa);
-            clearContractorStatusCache();
+            clearLiveLogsCache();
 
             return sendJson(res, 200, {
                 success: true,
@@ -782,7 +858,10 @@ const handler = async (req, res) => {
             }
 
             appendLocalBackup(sanitizedEntries);
-            clearContractorStatusCache();
+            clearLiveLogsCache();
+            if (sanitizedEntries.some(e => e && e.closeOms === true)) {
+                clearClosuresCache();
+            }
 
             return sendJson(res, 200, {
                 success: true,
@@ -866,7 +945,10 @@ const handler = async (req, res) => {
 
         // 5. Respaldo local (solo fuera de Vercel)
         appendLocalBackup([entry]);
-        clearContractorStatusCache();
+        clearLiveLogsCache();
+        if (isCloseOms) {
+            clearClosuresCache();
+        }
 
         const responsePayload = {
             success: true,
@@ -884,5 +966,7 @@ const handler = async (req, res) => {
     }
 };
 
+handler._clearLiveLogsCache = clearLiveLogsCache;
+handler._clearClosuresCache = clearClosuresCache;
 handler._clearContractorStatusCache = clearContractorStatusCache;
 module.exports = handler;
