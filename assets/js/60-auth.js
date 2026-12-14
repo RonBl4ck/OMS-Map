@@ -3,10 +3,12 @@
 // ==========================================
 
 const OMS_CACHE_TTL_MS = 5 * 60 * 1000;
-const CONFIG_DATA_CACHE_TTL_MS = 60 * 60 * 1000;
+const CONFIG_DATA_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const SED_LAYERS_CACHE_TTL_MS = 45 * 60 * 1000;
-const CONTRACTOR_CLOSURES_CACHE_TTL_MS = 10 * 60 * 1000;
+const CONTRACTOR_CLOSURES_CACHE_TTL_MS = 20 * 60 * 1000;
+const CONTRACTOR_LIVE_SILENT_REFRESH_MS = 10 * 60 * 1000;
 const PERSISTED_SESSION_KEY = 'oms_persisted_session_v1';
+let _lastSilentContractorLogsFetchAt = 0;
 
 function decodeAuthTokenExp(token) {
     if (typeof token !== 'string' || !token) return null;
@@ -1094,11 +1096,11 @@ async function loadData(options = {}) {
 
         const sedLayersPromise = (async () => {
             if (isAdmin) {
-                let cachedLayers = forceApiRefresh ? null : getSessionCache('oms_config_data_sed_layers', SED_LAYERS_CACHE_TTL_MS);
+                let cachedLayers = getSessionCache('oms_config_data_sed_layers', SED_LAYERS_CACHE_TTL_MS);
                 if (!cachedLayers) {
                     try {
                         const token = (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('oms_auth_token') : null) || '';
-                        const sedLayersUrl = `/api/sed-layers?role=${encodeURIComponent(userRole)}${forceApiRefresh ? '&force=1' : ''}`;
+                        const sedLayersUrl = `/api/sed-layers?role=${encodeURIComponent(userRole)}`;
                         const resp = await fetchWithTimeout(sedLayersUrl, {
                             headers: {
                                 'Authorization': `Bearer ${token}`,
@@ -1136,7 +1138,7 @@ async function loadData(options = {}) {
 
         // Precarga paralela y no bloqueante de Bitácora Permanente por SED (exclusivo PLUZ / admin)
         if (isAdmin && !isSilent && typeof SedBitacoraService !== 'undefined' && typeof SedBitacoraService.loadSedBitacoraFromApi === 'function') {
-            SedBitacoraService.loadSedBitacoraFromApi(forceApiRefresh).catch((e) => {
+            SedBitacoraService.loadSedBitacoraFromApi(false).catch((e) => {
                 console.warn("⚠️ No se pudo precargar BITACORA_SED desde /api/sed-bitacora:", e);
             });
         } else if (!isAdmin && typeof SedBitacoraService !== 'undefined' && typeof SedBitacoraService.setSedBitacoraEntries === 'function') {
@@ -1242,9 +1244,13 @@ async function loadData(options = {}) {
                 }
 
                 if (typeof ContractorSupervisionService !== 'undefined' && typeof ContractorSupervisionService.loadContractorLogsLive === 'function') {
+                    if (isSilent && !forceApiRefresh && _lastSilentContractorLogsFetchAt > 0 && (Date.now() - _lastSilentContractorLogsFetchAt) < CONTRACTOR_LIVE_SILENT_REFRESH_MS) {
+                        return;
+                    }
                     try {
                         const liveRes = await ContractorSupervisionService.loadContractorLogsLive({ forceRefresh: forceApiRefresh });
                         if (liveRes && liveRes.ok && liveRes.liveSupported) {
+                            _lastSilentContractorLogsFetchAt = Date.now();
                             console.log(`👷 [Supervisión Contratista] ${typeof contractorRecordsMap !== 'undefined' ? contractorRecordsMap.size : liveRes.rows.length} tickets con reporte contratista cargados en vivo.`);
                             return;
                         }
@@ -1505,8 +1511,6 @@ async function refreshLiveOmsData(options = {}) {
             storage.removeItem('oms_contractor_supervisor_csv');
             if (!options.silent) {
                 storage.removeItem('oms_contractor_live_logs_v1');
-                storage.removeItem('oms_sed_bitacora_cache_v1');
-                storage.removeItem('oms_config_data_sed_layers');
                 storage.removeItem('oms_contractor_closures_v1');
             }
         }

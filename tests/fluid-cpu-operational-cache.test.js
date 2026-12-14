@@ -195,7 +195,7 @@ test('update-contractor-status (live logs): ?force=1 and ?force=true bypass cach
     }
 });
 
-test('update-contractor-status: POST upsert and POST delete invalidate both live and closures caches', async () => {
+test('update-contractor-status: POST upsert and POST delete patch liveLogsCache in memory while preserving closuresCache', async () => {
     const handler = require('../api/update-contractor-status.js');
     handler._clearContractorStatusCache();
 
@@ -280,15 +280,16 @@ test('update-contractor-status: POST upsert and POST delete invalidate both live
             }, resUpsert);
             assert.equal(resUpsert.getStatus(), 200);
 
-            // Next GETs must re-fetch fresh data
+            // Next GETs must serve patched liveLogsCache without extra GAS fetch
             const resLive2 = createMockRes();
             await handler({
                 method: 'GET',
                 url: '/api/update-contractor-status',
                 headers: { authorization: `Bearer ${alfacoToken}` }
             }, resLive2);
-            assert.equal(liveFetchCount, 2, 'POST upsert must invalidate liveLogsCache');
-            assert.equal(resLive2.getJson().rows[0].Ticket, 'LV-2');
+            assert.equal(liveFetchCount, 1, 'POST upsert must patch liveLogsCache without re-fetching GAS');
+            const rows2 = resLive2.getJson().rows || [];
+            assert.ok(rows2.some(r => r.Ticket === 'T-NEW-1' && r.Estado === 'EN CAMINO'), 'patched ticket must appear in GET');
 
             const resCl2 = createMockRes();
             await handler({
@@ -298,7 +299,7 @@ test('update-contractor-status: POST upsert and POST delete invalidate both live
             }, resCl2);
             assert.equal(closureFetchCount, 2, 'POST upsert normal must preserve closuresCache');
 
-            // POST delete must invalidate liveLogsCache while preserving closuresCache
+            // POST delete must remove ticket from liveLogsCache without extra GAS fetch while preserving closuresCache
             const resDelete = createMockRes();
             await handler({
                 method: 'POST',
@@ -313,8 +314,9 @@ test('update-contractor-status: POST upsert and POST delete invalidate both live
                 url: '/api/update-contractor-status',
                 headers: { authorization: `Bearer ${alfacoToken}` }
             }, resLive3);
-            assert.equal(liveFetchCount, 3, 'POST delete must invalidate liveLogsCache');
-            assert.equal(resLive3.getJson().rows[0].Ticket, 'LV-3');
+            assert.equal(liveFetchCount, 1, 'POST delete must patch liveLogsCache without re-fetching GAS');
+            const rows3 = resLive3.getJson().rows || [];
+            assert.ok(!rows3.some(r => r.Ticket === 'T-NEW-1'), 'deleted ticket must be removed from liveLogsCache');
 
             const resCl3 = createMockRes();
             await handler({
@@ -452,23 +454,23 @@ test('update-contractor-status (scope=closures): 2 GETs make 2 fetches total, fo
 // 3. api/operalog-turns.js — Adaptive Lima-hour TTL & cache behavior
 // ---------------------------------------------------------------------------
 
-test('operalog-turns: _getEffectiveCacheTtlMs returns 60s during 06:00-10:59 Lima and 15m otherwise', () => {
+test('operalog-turns: _getEffectiveCacheTtlMs returns 5m during 06:00-10:59 Lima and 30m otherwise', () => {
     const handler = require('../api/operalog-turns.js');
     assert.equal(typeof handler._getEffectiveCacheTtlMs, 'function');
 
     // 08:30 America/Lima = 13:30 UTC
-    assert.equal(handler._getEffectiveCacheTtlMs(new Date('2026-12-08T13:30:00Z')), 60 * 1000);
+    assert.equal(handler._getEffectiveCacheTtlMs(new Date('2026-12-08T13:30:00Z')), 5 * 60 * 1000);
     // 06:00 America/Lima = 11:00 UTC (lower bound inclusive)
-    assert.equal(handler._getEffectiveCacheTtlMs(new Date('2026-12-08T11:00:00Z')), 60 * 1000);
+    assert.equal(handler._getEffectiveCacheTtlMs(new Date('2026-12-08T11:00:00Z')), 5 * 60 * 1000);
     // 10:59 America/Lima = 15:59 UTC (upper bound inclusive)
-    assert.equal(handler._getEffectiveCacheTtlMs(new Date('2026-12-08T15:59:00Z')), 60 * 1000);
+    assert.equal(handler._getEffectiveCacheTtlMs(new Date('2026-12-08T15:59:00Z')), 5 * 60 * 1000);
 
     // 14:00 America/Lima = 19:00 UTC
-    assert.equal(handler._getEffectiveCacheTtlMs(new Date('2026-12-08T19:00:00Z')), 15 * 60 * 1000);
+    assert.equal(handler._getEffectiveCacheTtlMs(new Date('2026-12-08T19:00:00Z')), 30 * 60 * 1000);
     // 11:00 America/Lima = 16:00 UTC (outside morning window)
-    assert.equal(handler._getEffectiveCacheTtlMs(new Date('2026-12-08T16:00:00Z')), 15 * 60 * 1000);
+    assert.equal(handler._getEffectiveCacheTtlMs(new Date('2026-12-08T16:00:00Z')), 30 * 60 * 1000);
     // 05:59 America/Lima = 10:59 UTC (outside morning window)
-    assert.equal(handler._getEffectiveCacheTtlMs(new Date('2026-12-08T10:59:00Z')), 15 * 60 * 1000);
+    assert.equal(handler._getEffectiveCacheTtlMs(new Date('2026-12-08T10:59:00Z')), 30 * 60 * 1000);
 });
 
 test('operalog-turns: consecutive GET reuses cache and ?force=1 bypasses cache', async () => {

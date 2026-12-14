@@ -23,8 +23,8 @@ function sendJson(res, statusCode, obj) {
     return sendRawJson(res, statusCode, JSON.stringify(obj));
 }
 
-const LIVE_LOGS_CACHE_TTL_MS = 90 * 1000;
-const CLOSURES_CACHE_TTL_MS = 5 * 60 * 1000;
+const LIVE_LOGS_CACHE_TTL_MS = 5 * 60 * 1000;
+const CLOSURES_CACHE_TTL_MS = 15 * 60 * 1000;
 const STALE_FALLBACK_MAX_AGE_MS = 30 * 60 * 1000;
 const liveLogsCache = new Map();
 const closuresCache = new Map();
@@ -40,6 +40,105 @@ function clearClosuresCache() {
 function clearContractorStatusCache() {
     clearLiveLogsCache();
     clearClosuresCache();
+}
+
+function entryToLiveCacheRow(entry) {
+    if (!entry || typeof entry !== 'object') return null;
+    const row = {
+        Fecha_Hora: entry.fecha || '',
+        Ticket: entry.ticket || '',
+        ODM: entry.odm || '',
+        Empresa: entry.empresa || '',
+        Estado: entry.estado || '',
+        Tecnico: entry.tecnico || '',
+        Telefono_Tecnico: entry.tecnicoTelefono || '',
+        Info_Tecnico: entry.tecnicoInfo || '',
+        Codigo: entry.codigo || '',
+        Hora_Inicio: entry.horaInicio || '',
+        Hora_Restauracion: entry.horaRestauracion || '',
+        Descargo: entry.descargo || '',
+        SED: entry.sed || '',
+        Suministro: entry.suministro || '',
+        Intervalo: entry.intervalo || '',
+        Usuario: entry.usuario || ''
+    };
+    if (entry.ordenRuta !== undefined) {
+        row.Orden_Ruta = entry.ordenRuta;
+    }
+    return row;
+}
+
+function getRowTicketUpper(row) {
+    if (!row || typeof row !== 'object') return '';
+    return String(row.Ticket ?? row.ticket ?? row.TICKET ?? '').trim().toUpperCase();
+}
+
+function extractScopedContractorFromCacheKey(cacheKey) {
+    const marker = '|contractor:';
+    const idx = String(cacheKey || '').lastIndexOf(marker);
+    if (idx === -1) return '';
+    return String(cacheKey).slice(idx + marker.length).trim().toUpperCase();
+}
+
+function patchLiveLogsCacheOnUpsert(entries) {
+    if (liveLogsCache.size === 0 || !Array.isArray(entries) || entries.length === 0) return;
+
+    for (const [cacheKey, cacheEntry] of liveLogsCache.entries()) {
+        if (!cacheEntry || !Array.isArray(cacheEntry.rawRows)) continue;
+        const scopedContractor = extractScopedContractorFromCacheKey(cacheKey);
+        let modified = false;
+
+        for (const entry of entries) {
+            if (!entry || typeof entry !== 'object') continue;
+            const entryEmpresa = String(entry.empresa || '').trim().toUpperCase();
+            if (scopedContractor && entryEmpresa !== scopedContractor) continue;
+
+            const row = entryToLiveCacheRow(entry);
+            if (!row) continue;
+            const targetTicketUpper = getRowTicketUpper(row);
+            if (!targetTicketUpper) continue;
+
+            const existingIdx = cacheEntry.rawRows.findIndex((r) => {
+                if (getRowTicketUpper(r) !== targetTicketUpper) return false;
+                if (!entryEmpresa) return true;
+                return getRowCompanyUpper(r) === entryEmpresa;
+            });
+
+            if (existingIdx >= 0) {
+                cacheEntry.rawRows[existingIdx] = row;
+            } else {
+                cacheEntry.rawRows.push(row);
+            }
+            modified = true;
+        }
+
+        if (modified && cacheEntry.serializedByScope && typeof cacheEntry.serializedByScope.clear === 'function') {
+            cacheEntry.serializedByScope.clear();
+        }
+    }
+}
+
+function patchLiveLogsCacheOnDelete(tickets, targetEmpresa) {
+    if (liveLogsCache.size === 0 || !Array.isArray(tickets) || tickets.length === 0) return;
+    const targetSet = new Set(tickets.map(t => String(t || '').trim().toUpperCase()).filter(Boolean));
+    if (targetSet.size === 0) return;
+    const empUpper = String(targetEmpresa || '').trim().toUpperCase();
+
+    for (const cacheEntry of liveLogsCache.values()) {
+        if (!cacheEntry || !Array.isArray(cacheEntry.rawRows)) continue;
+        const prevLen = cacheEntry.rawRows.length;
+        cacheEntry.rawRows = cacheEntry.rawRows.filter((row) => {
+            const ticketUpper = getRowTicketUpper(row);
+            if (!targetSet.has(ticketUpper)) return true;
+            if (empUpper) {
+                return getRowCompanyUpper(row) !== empUpper;
+            }
+            return false;
+        });
+        if (cacheEntry.rawRows.length !== prevLen && cacheEntry.serializedByScope && typeof cacheEntry.serializedByScope.clear === 'function') {
+            cacheEntry.serializedByScope.clear();
+        }
+    }
 }
 
 function getEnabledContractors(cfg) {
@@ -775,7 +874,7 @@ const handler = async (req, res) => {
             }
 
             deleteFromLocalBackup(tickets, targetEmpresa);
-            clearLiveLogsCache();
+            patchLiveLogsCacheOnDelete(tickets, targetEmpresa);
 
             return sendJson(res, 200, {
                 success: true,
@@ -858,7 +957,7 @@ const handler = async (req, res) => {
             }
 
             appendLocalBackup(sanitizedEntries);
-            clearLiveLogsCache();
+            patchLiveLogsCacheOnUpsert(sanitizedEntries);
             if (sanitizedEntries.some(e => e && e.closeOms === true)) {
                 clearClosuresCache();
             }
@@ -945,7 +1044,7 @@ const handler = async (req, res) => {
 
         // 5. Respaldo local (solo fuera de Vercel)
         appendLocalBackup([entry]);
-        clearLiveLogsCache();
+        patchLiveLogsCacheOnUpsert([entry]);
         if (isCloseOms) {
             clearClosuresCache();
         }

@@ -8,7 +8,7 @@ const { readLocalConfig } = require('./_lib/local-config');
 const { getPeruDateTimeString } = require('./_lib/lima-time');
 const { fetchUpstream, coalesceInFlight } = require('./_lib/upstream-fetch');
 
-const SED_LAYERS_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutos
+const SED_LAYERS_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutos
 const sedLayersCache = new Map(); // webhookUrl -> { layers, serialized, fetchedAt }
 let localLayersMemo = { backupPath: '', mtimeMs: -1, layers: [] };
 

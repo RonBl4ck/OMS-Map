@@ -3,7 +3,7 @@
 
 const { fetchUpstream, coalesceInFlight } = require('./upstream-fetch');
 
-const USERS_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutos
+const USERS_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutos
 const usersCache = new Map(); // sheetUrl -> { users, fetchedAt }
 
 async function getCachedUsers({ sheetUrl, parseUsersCsv, forceRefresh = false } = {}) {

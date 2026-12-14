@@ -63,8 +63,8 @@ function getRowContractor(row) {
     return String(val).trim().toUpperCase();
 }
 
-const MORNING_CACHE_TTL_MS = 60 * 1000;
-const DEFAULT_CACHE_TTL_MS = 15 * 60 * 1000;
+const MORNING_CACHE_TTL_MS = 5 * 60 * 1000;
+const DEFAULT_CACHE_TTL_MS = 30 * 60 * 1000;
 const STALE_MAX_AGE_MS = 6 * 60 * 60 * 1000; // Hasta 6h de respaldo stale ante caídas/timeouts de GAS
 const OPERALOG_UPSTREAM_TIMEOUT_MS = 20000;
 const turnApiCache = new Map(); // cacheKey -> { ts, rawRows, serializedByScope: Map }
@@ -166,6 +166,7 @@ const handler = async (req, res) => {
         const effectiveTtlMs = getEffectiveOperaLogCacheTtlMs();
         const existingCached = turnApiCache.get(cacheKey);
         if (!forceRefresh && existingCached && (Date.now() - existingCached.ts) < effectiveTtlMs && Array.isArray(existingCached.rawRows)) {
+            res.setHeader('Cache-Control', 'private, max-age=300');
             const payload = buildSerializedTurnResponse(existingCached, role, tokenContractorUpper, requestedContractor);
             return sendRawJson(res, 200, payload);
         }
@@ -228,6 +229,7 @@ const handler = async (req, res) => {
         if (!fetchOutcome.ok) {
             // Respaldo stale-if-error para evitar picos de error 502/504 cuando GAS está saturado o lento
             if (!forceRefresh && existingCached && Array.isArray(existingCached.rawRows) && (Date.now() - existingCached.ts) < STALE_MAX_AGE_MS) {
+                res.setHeader('Cache-Control', 'private, max-age=300');
                 const stalePayload = buildSerializedTurnResponse(existingCached, role, tokenContractorUpper, requestedContractor);
                 return sendRawJson(res, 200, stalePayload);
             }
@@ -241,6 +243,9 @@ const handler = async (req, res) => {
             });
         }
 
+        if (!forceRefresh) {
+            res.setHeader('Cache-Control', 'private, max-age=300');
+        }
         const payload = buildSerializedTurnResponse(fetchOutcome.entry, role, tokenContractorUpper, requestedContractor);
         return sendRawJson(res, 200, payload);
     } catch (error) {

@@ -6627,7 +6627,7 @@
     const OPERALOG_CACHE_TTL_MS = 5 * 60 * 1000;
     const EMPTY_OPERALOG_CACHE_TTL_MS = 2 * 60 * 1000;
     const LIVE_LOGS_CLIENT_CACHE_KEY = 'oms_contractor_live_logs_v1';
-    const LIVE_LOGS_CLIENT_TTL_MS = 90 * 1000;
+    const LIVE_LOGS_CLIENT_TTL_MS = 5 * 60 * 1000;
     let _operaLogTurnsCache = [];
     let _operaLogCachedAt = 0;
     let _operaLogCachedKey = '';
@@ -7390,7 +7390,7 @@
         } catch (_) {
             hour = ((target.getUTCHours() - 5) + 24) % 24;
         }
-        return (hour >= 6 && hour < 11) ? (5 * 60 * 1000) : (25 * 60 * 1000);
+        return (hour >= 6 && hour < 11) ? (15 * 60 * 1000) : (45 * 60 * 1000);
     }
 
     function getOperaLogCacheStorage() {
@@ -14624,7 +14624,7 @@
         } catch (_) {
             hour = ((target.getUTCHours() - 5) + 24) % 24;
         }
-        return (hour >= 6 && hour < 11) ? (5 * 60 * 1000) : (25 * 60 * 1000);
+        return (hour >= 6 && hour < 11) ? (15 * 60 * 1000) : (45 * 60 * 1000);
     }
 
     function getCacheStorage() {

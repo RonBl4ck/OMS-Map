@@ -25,7 +25,7 @@ function createMockRes() {
     };
 }
 
-test('Task 1: POST normal (estado en curso) invalida liveLogsCache pero preserva closuresCache; closeOms invalida ambos', async () => {
+test('Task 1: POST normal (estado en curso) parchea liveLogsCache sin re-consultar GAS y preserva closuresCache; closeOms invalida closuresCache', async () => {
     const handler = require('../api/update-contractor-status.js');
     handler._clearContractorStatusCache();
 
@@ -88,10 +88,12 @@ test('Task 1: POST normal (estado en curso) invalida liveLogsCache pero preserva
         await handler({ method: 'GET', url: '/api/update-contractor-status?scope=closures', headers: { authorization: `Bearer ${token}` } }, rClosures2);
         assert.equal(gvizFetches, 2, 'POST normal no debe invalidar closuresCache');
 
-        // 4. liveLogsCache sí debe haberse invalidado (1 fetch GAS nuevo)
+        // 4. liveLogsCache debe haberse actualizado por patch incremental (0 fetches GAS nuevos) y reflejar el nuevo estado
         const rLive2 = createMockRes();
         await handler({ method: 'GET', url: '/api/update-contractor-status', headers: { authorization: `Bearer ${token}` } }, rLive2);
-        assert.equal(gasGetFetches, 2, 'POST normal debe invalidar liveLogsCache');
+        assert.equal(gasGetFetches, 1, 'POST normal debe parchear liveLogsCache sin re-consultar GAS');
+        const patchedRow = (rLive2.getJson().rows || []).find(r => r.Ticket === 'T1');
+        assert.equal(patchedRow && patchedRow.Estado, 'EN CAMPO', 'GET debe reflejar el estado parcheado');
 
         // 5. POST con closeOms=true sí debe invalidar closuresCache
         const rClose = createMockRes();

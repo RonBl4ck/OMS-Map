@@ -9,7 +9,7 @@ const { getPeruDateTimeString } = require('./_lib/lima-time');
 const { fetchUpstream, coalesceInFlight } = require('./_lib/upstream-fetch');
 
 const DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyUkkCUBRkPU6q0mM36l43LPWc5vUiKVlB2uz0d8p942T37B7YEz75w2YIl8K_O9X__/exec';
-const SED_BITACORA_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutos
+const SED_BITACORA_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutos
 const sedBitacoraCache = new Map(); // webhookUrl -> { entries, serializedAll, fetchedAt }
 let localBackupMemo = { backupPath: '', mtimeMs: -1, entries: [] };
 

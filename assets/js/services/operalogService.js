@@ -101,7 +101,7 @@
         } catch (_) {
             hour = ((target.getUTCHours() - 5) + 24) % 24;
         }
-        return (hour >= 6 && hour < 11) ? (5 * 60 * 1000) : (25 * 60 * 1000);
+        return (hour >= 6 && hour < 11) ? (15 * 60 * 1000) : (45 * 60 * 1000);
     }
 
     function getCacheStorage() {

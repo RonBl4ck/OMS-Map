@@ -87,6 +87,7 @@ module.exports = async (req, res) => {
         }
 
         const result = buildUserConfigResult({ role, contractor });
+        res.setHeader('Cache-Control', 'private, max-age=1800');
         if (typeof res.status === 'function') return res.status(200).send(result.json);
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         return res.end(result.json);

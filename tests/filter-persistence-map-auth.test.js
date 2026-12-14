@@ -337,7 +337,7 @@ test('refreshLiveOmsData({ silent: true }) preserva oms_config_data_sed_layers m
     assert.equal(global.sessionStorage.getItem('oms_config_data_sed_layers'), '{"layers":[]}', 'NO debe limpiar oms_config_data_sed_layers en modo silent');
 });
 
-test('refreshLiveOmsData() sin silent:true sí limpia oms_config_data_sed_layers además de los CSVs', async () => {
+test('refreshLiveOmsData() sin silent:true preserva oms_config_data_sed_layers mientras limpia los CSVs operativos', async () => {
     class MockSessionStorage {
         constructor() { this.store = new Map(); }
         getItem(k) { return this.store.has(k) ? this.store.get(k) : null; }
@@ -362,5 +362,5 @@ test('refreshLiveOmsData() sin silent:true sí limpia oms_config_data_sed_layers
 
     assert.equal(global.sessionStorage.getItem('oms_seds_criticas_csv'), null);
     assert.equal(global.sessionStorage.getItem('oms_supervisor_csv'), null);
-    assert.equal(global.sessionStorage.getItem('oms_config_data_sed_layers'), null, 'Debe limpiar oms_config_data_sed_layers cuando no es silent');
+    assert.equal(global.sessionStorage.getItem('oms_config_data_sed_layers'), '{"layers":[]}', 'Debe preservar oms_config_data_sed_layers en recarga general OMS');
 });

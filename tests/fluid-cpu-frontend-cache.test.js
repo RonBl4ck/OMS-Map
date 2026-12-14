@@ -180,7 +180,7 @@ test('ContractorSupervisionService.loadContractorLogsLive appends ?force=1 when 
     }
 });
 
-test('Adaptive Lima-hour TTL returns 5 min during 06:00-10:59 Lima and 25 min during 11:00-05:59 Lima', () => {
+test('Adaptive Lima-hour TTL returns 15 min during 06:00-10:59 Lima and 45 min during 11:00-05:59 Lima', () => {
     assert.equal(typeof ContractorSupervisionService.getOperaLogClientCacheTtlMs, 'function');
     assert.equal(typeof OperaLogService.getOperaLogClientCacheTtlMs, 'function');
 
@@ -189,15 +189,15 @@ test('Adaptive Lima-hour TTL returns 5 min during 06:00-10:59 Lima and 25 min du
     const lima0559 = new Date('2026-12-08T10:59:00Z'); // 05:59 America/Lima
     const lima1100 = new Date('2026-12-08T16:00:00Z'); // 11:00 America/Lima
 
-    assert.equal(ContractorSupervisionService.getOperaLogClientCacheTtlMs(lima0830), 5 * 60 * 1000);
-    assert.equal(ContractorSupervisionService.getOperaLogClientCacheTtlMs(lima1400), 25 * 60 * 1000);
-    assert.equal(ContractorSupervisionService.getOperaLogClientCacheTtlMs(lima0559), 25 * 60 * 1000);
-    assert.equal(ContractorSupervisionService.getOperaLogClientCacheTtlMs(lima1100), 25 * 60 * 1000);
+    assert.equal(ContractorSupervisionService.getOperaLogClientCacheTtlMs(lima0830), 15 * 60 * 1000);
+    assert.equal(ContractorSupervisionService.getOperaLogClientCacheTtlMs(lima1400), 45 * 60 * 1000);
+    assert.equal(ContractorSupervisionService.getOperaLogClientCacheTtlMs(lima0559), 45 * 60 * 1000);
+    assert.equal(ContractorSupervisionService.getOperaLogClientCacheTtlMs(lima1100), 45 * 60 * 1000);
 
-    assert.equal(OperaLogService.getOperaLogClientCacheTtlMs(lima0830), 5 * 60 * 1000);
-    assert.equal(OperaLogService.getOperaLogClientCacheTtlMs(lima1400), 25 * 60 * 1000);
-    assert.equal(OperaLogService.getOperaLogClientCacheTtlMs(lima0559), 25 * 60 * 1000);
-    assert.equal(OperaLogService.getOperaLogClientCacheTtlMs(lima1100), 25 * 60 * 1000);
+    assert.equal(OperaLogService.getOperaLogClientCacheTtlMs(lima0830), 15 * 60 * 1000);
+    assert.equal(OperaLogService.getOperaLogClientCacheTtlMs(lima1400), 45 * 60 * 1000);
+    assert.equal(OperaLogService.getOperaLogClientCacheTtlMs(lima0559), 45 * 60 * 1000);
+    assert.equal(OperaLogService.getOperaLogClientCacheTtlMs(lima1100), 45 * 60 * 1000);
 });
 
 test('50-navigation.js lazy-loads contractor closures in showContratistaView', () => {

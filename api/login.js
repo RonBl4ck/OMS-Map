@@ -6,7 +6,10 @@ const { getCachedUsers } = require('./_lib/users-cache');
 const { readLocalConfig } = require('./_lib/local-config');
 const { buildUserConfigResult, resolveCartoApiKeyFromEnv } = require('./_lib/config-builder');
 
-module.exports = async (req, res) => {
+const LOGIN_FAIL_REFRESH_COOLDOWN_MS = 60 * 1000;
+const lastFailedRefreshAtByUrl = new Map();
+
+const handler = async (req, res) => {
     // Cabeceras CORS
     res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Access-Control-Allow-Origin', '*');
@@ -126,10 +129,15 @@ module.exports = async (req, res) => {
         let match = findUserMatch(users);
 
         if (!match && usersSheetUrl && usersFromCache) {
-            const refreshed = await getCachedUsers({ sheetUrl: usersSheetUrl, parseUsersCsv, forceRefresh: true });
-            if (refreshed.users && refreshed.users.length > 0) {
-                users = refreshed.users;
-                match = findUserMatch(users);
+            const now = Date.now();
+            const lastRefreshAt = lastFailedRefreshAtByUrl.get(usersSheetUrl) || 0;
+            if ((now - lastRefreshAt) >= LOGIN_FAIL_REFRESH_COOLDOWN_MS) {
+                lastFailedRefreshAtByUrl.set(usersSheetUrl, now);
+                const refreshed = await getCachedUsers({ sheetUrl: usersSheetUrl, parseUsersCsv, forceRefresh: true });
+                if (refreshed.users && refreshed.users.length > 0) {
+                    users = refreshed.users;
+                    match = findUserMatch(users);
+                }
             }
         }
 
@@ -181,6 +189,9 @@ module.exports = async (req, res) => {
         return res.end(payload);
     }
 };
+
+handler._clearLoginFailRefreshCooldown = () => lastFailedRefreshAtByUrl.clear();
+module.exports = handler;
 
 function normalizeUserRole(rawRole, user) {
     const clean = String(rawRole || '').trim().toLowerCase();
