@@ -23,6 +23,7 @@ const JS_MODULES = [
   'assets/js/components/contractorExcelBulkManager.js',
   'assets/js/components/contractorChartsManager.js',
   'assets/js/services/sedBitacoraService.js',
+  'assets/js/services/districtAlertsService.js',
   'assets/js/services/operalogService.js',
   'assets/js/services/seguimientoDiaService.js',
   'assets/js/components/chartsManager.js',

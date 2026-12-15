@@ -219,6 +219,55 @@ function doPost(e) {
     }
 
     // --------------------------------------------------------------------------
+    // 2A. ALERTAS GLOBALES DE NUEVOS PENDIENTES POR DISTRITO (ALERTAS_DISTRITOS)
+    // --------------------------------------------------------------------------
+    if (data.action === "save_district_alerts") {
+      var alertSheet = ss.getSheetByName("ALERTAS_DISTRITOS") || ss.getSheetByName("alertas_distritos");
+      if (!alertSheet) {
+        alertSheet = ss.insertSheet("ALERTAS_DISTRITOS");
+      }
+
+      alertSheet.clearContents();
+      var rawDistricts = Array.isArray(data.districts)
+        ? data.districts
+        : String(data.districts || "").split(/[\r\n,;]+/);
+      var nowAlertStr = Utilities.formatDate(new Date(), "GMT-5", "yyyy-MM-dd HH:mm:ss");
+      var alertUserStr = String(data.usuario || "PLUZ").trim() || "PLUZ";
+
+      var seenDistricts = {};
+      var cleanDistricts = [];
+      var alertRows = [["Distrito", "Activo", "Usuario", "Fecha_Actualizacion"]];
+
+      rawDistricts.forEach(function(item) {
+        var d = String(item || "").replace(/\s+/g, " ").trim().toUpperCase();
+        if (!d || d === "N/A" || d === "--") return;
+        var key = d;
+        if (typeof d.normalize === "function") {
+          key = d.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+        }
+        if (seenDistricts[key]) return;
+        seenDistricts[key] = true;
+        cleanDistricts.push(d);
+        alertRows.push([d, "SI", alertUserStr, nowAlertStr]);
+      });
+
+      alertSheet.getRange(1, 1, alertRows.length, 4).setValues(alertRows);
+
+      return jsonResponse({
+        success: true,
+        districts: cleanDistricts,
+        message: "Alertas de distritos sincronizadas en ALERTAS_DISTRITOS (" + cleanDistricts.length + " distritos)."
+      });
+    }
+
+    if (data.action === "get_district_alerts") {
+      return jsonResponse({
+        success: true,
+        districts: readDistrictAlertsFromSheet(ss)
+      });
+    }
+
+    // --------------------------------------------------------------------------
     // 2B. BITÁCORA PERMANENTE POR SED (APPEND-ONLY EN HOJA BITACORA_SED)
     // --------------------------------------------------------------------------
     if (data.action === "append_sed_bitacora") {
@@ -277,6 +326,13 @@ function doGet(e) {
       return jsonResponse({
         success: true,
         layers: readCapasSedFromSheet(ss)
+      });
+    }
+    if (action === "get_district_alerts") {
+      var ssAlert = SpreadsheetApp.getActiveSpreadsheet();
+      return jsonResponse({
+        success: true,
+        districts: readDistrictAlertsFromSheet(ssAlert)
       });
     }
     if (action === "get_sed_bitacora") {
@@ -755,6 +811,31 @@ function readCapasSedFromSheet(ss) {
     });
   }
   return layers;
+}
+
+function readDistrictAlertsFromSheet(ss) {
+  var alertSheet = ss.getSheetByName("ALERTAS_DISTRITOS") || ss.getSheetByName("alertas_distritos");
+  if (!alertSheet || alertSheet.getLastRow() < 2) {
+    return [];
+  }
+  var values = alertSheet.getDataRange().getValues();
+  var seen = {};
+  var districts = [];
+  for (var r = 1; r < values.length; r++) {
+    var row = values[r];
+    var dist = String(row[0] || "").replace(/\s+/g, " ").trim().toUpperCase();
+    var activo = String(row[1] === undefined || row[1] === null ? "SI" : row[1]).trim().toUpperCase();
+    if (!dist || dist === "N/A" || dist === "--") continue;
+    if (activo === "NO" || activo === "FALSE" || activo === "0") continue;
+    var key = dist;
+    if (typeof dist.normalize === "function") {
+      key = dist.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    }
+    if (seen[key]) continue;
+    seen[key] = true;
+    districts.push(dist);
+  }
+  return districts;
 }
 
 function ensureBitacoraSedSheet(ss) {

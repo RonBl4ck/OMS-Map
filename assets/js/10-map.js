@@ -232,8 +232,10 @@
             // Detectar Fecha y Hora de la última subida (Día/Mes y Hora) desde el dataset original antes del filtro
             let lastUploadTime = "";
             let lastUploadTimeRaw = "";
+            let lastPrevUploadTimeRaw = "";
             if (fullDataset.length > 0) {
                 lastUploadTimeRaw = fullDataset[0].FECHA_ACTUALIZACION_SISTEMA || fullDataset[0].fecha_actualizacion || fullDataset[0].FECHA_ACTUALIZACION || "";
+                lastPrevUploadTimeRaw = fullDataset[0].FECHA_ACTUALIZACION_ANTERIOR || fullDataset[0].fecha_actualizacion_anterior || "";
                 lastUploadTime = lastUploadTimeRaw;
             }
             if (!lastUploadTime) {
@@ -264,6 +266,7 @@
             if (typeof window !== 'undefined') {
                 window.lastUploadTime = lastUploadTime;
                 window.lastUploadTimeRaw = lastUploadTimeRaw;
+                window.lastPrevUploadTimeRaw = lastPrevUploadTimeRaw;
             }
 
             const assignedContractor = sessionStorage.getItem("oms_assigned_contractor");
@@ -424,6 +427,8 @@
                     : null;
                 const esSuministroImportante = Boolean(impSuministroInfo);
                 const suministroImportanteTitular = impSuministroInfo ? impSuministroInfo.titular : '';
+                const esNuevoCorteRaw = getProp(item, 'ES_NUEVO_CORTE', 'es_nuevo_corte', 'Es_Nuevo_Corte');
+                const esNuevoCorte = ['SI', 'SÍ', 'TRUE', '1', 'YES'].includes(String(esNuevoCorteRaw || '').trim().toUpperCase());
 
                 const record = {
                     lat, lon, ticket, odm, estado: est, estado_pluz: estadoPluzVal, tecnico_pluz: tecnicoPluzVal, estado_contratista: estadoContratistaVal, jc_contratista: jcContratistaVal, tecnico_fsm: tecnicoFsm, empresa: emp, falla: fal, prioridad, duracion, sla,
@@ -434,7 +439,10 @@
                     direccion, distrito, intervalo, dia, sed: (sedCanonica !== 'N/A' && sedCanonica) ? sedCanonica : sed,
                     alimentador, sed_count: sedCount, sed_reincidente: sedReincidente, es_sed_critica: esCritica, afectacion, llamadas,
                     latitud: latitudVal, longitud: longitudVal, emoji: getEmoji(fal),
-                    fecha_actualizacion: lastUploadTime
+                    fecha_actualizacion: lastUploadTime,
+                    fecha_actualizacion_sistema: lastUploadTimeRaw,
+                    fecha_actualizacion_anterior: lastPrevUploadTimeRaw,
+                    es_nuevo_corte: esNuevoCorte
                 };
 
                 if (!isNaN(lat) && !isNaN(lon) && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180 && !isZeroZero(lat, lon)) {
@@ -567,6 +575,61 @@
                     window.renderSeguimientoDia();
                 }
             }
+            if (typeof window !== 'undefined' && window.DistrictAlertsService && typeof window.DistrictAlertsService.evaluateAndRenderAlerts === 'function') {
+                window.DistrictAlertsService.evaluateAndRenderAlerts(tdOmsRecords, {
+                    currentCutRaw: lastUploadTimeRaw,
+                    previousCutRaw: lastPrevUploadTimeRaw
+                });
+            }
+        }
+
+        function focusMapOnDistrictNewTickets(tickets, districtLabel) {
+            if (typeof setActivePrimaryView === 'function') {
+                setActivePrimaryView('map');
+            }
+            const targetMap = (typeof window !== 'undefined' && window.MapManager && typeof window.MapManager.getMap === 'function' && window.MapManager.getMap())
+                || (typeof leafletMap !== 'undefined' ? leafletMap : null);
+
+            const list = Array.isArray(tickets) ? tickets : [];
+            const validCoords = [];
+            let firstValidTicket = null;
+            list.forEach(t => {
+                const cLat = parseFloat(t && t.lat);
+                const cLon = parseFloat(t && t.lon);
+                if (Number.isFinite(cLat) && Number.isFinite(cLon) && cLat >= -90 && cLat <= 90 && cLon >= -180 && cLon <= 180 && (Math.abs(cLat) >= 0.0001 || Math.abs(cLon) >= 0.0001)) {
+                    validCoords.push([cLat, cLon]);
+                    if (!firstValidTicket) firstValidTicket = t;
+                }
+            });
+
+            if (validCoords.length === 0 || !targetMap) {
+                console.info(`ℹ️ Sin coordenadas georreferenciadas para los nuevos tickets de ${districtLabel || 'distrito'}.`);
+                return;
+            }
+
+            if (validCoords.length === 1) {
+                const ticketKey = String((firstValidTicket && (firstValidTicket.ticket || firstValidTicket.odm)) || '').trim();
+                const focusFn = (typeof focusTicketInMap === 'function')
+                    ? focusTicketInMap
+                    : ((typeof window !== 'undefined' && typeof window.focusTicketInMap === 'function') ? window.focusTicketInMap : null);
+                if (ticketKey && focusFn) {
+                    focusFn(ticketKey, false);
+                    return;
+                }
+                if (typeof targetMap.flyTo === 'function') {
+                    targetMap.flyTo(validCoords[0], 17, { animate: true, duration: 0.7 });
+                } else {
+                    targetMap.setView(validCoords[0], 17, { animate: true });
+                }
+                return;
+            }
+
+            if (typeof L !== 'undefined' && typeof L.latLngBounds === 'function') {
+                targetMap.fitBounds(L.latLngBounds(validCoords), { padding: [80, 80], maxZoom: 16, animate: true });
+            }
+        }
+        if (typeof window !== 'undefined') {
+            window.focusMapOnDistrictNewTickets = focusMapOnDistrictNewTickets;
         }
 
         function setupMapMarkers() {

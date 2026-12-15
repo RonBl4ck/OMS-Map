@@ -150,6 +150,7 @@
                         currentAdminUsers = data.users;
                         syncKnownContractors(currentAdminUsers);
                         renderAdminUsersTable(currentAdminUsers);
+                        loadDistrictAlertsAdminPanel();
                     } else {
                         if (pinErrMsg) {
                             pinErrMsg.innerText = "❌ " + (data.message || "Clave incorrecta");
@@ -198,6 +199,8 @@
             if (btnSaveUsers) {
                 btnSaveUsers.onclick = saveAdminUsers;
             }
+
+            initDistrictAlertsAdminControls();
         }
 
         async function loadAdminUsers(pin) {
@@ -469,4 +472,232 @@
             alertEl.className = "ops-alert " + (type === "success" ? "ops-alert--success" : "ops-alert--error");
             alertEl.style.display = "block";
             setTimeout(() => { alertEl.style.display = "none"; }, 7000);
+        }
+
+        // =====================================================================
+        // GESTIÓN DE ALERTAS GLOBALES POR DISTRITO (SOLO PLUZ ADMIN)
+        // =====================================================================
+        let selectedAlertDistrictMap = new Map(); // normalizedKey -> DISPLAY LABEL
+        let catalogAlertDistrictMap = new Map();  // normalizedKey -> DISPLAY LABEL
+
+        function normalizeDistrictAlertKey(val) {
+            if (typeof DistrictAlertsService !== 'undefined' && typeof DistrictAlertsService.normalizeDistrictKey === 'function') {
+                return DistrictAlertsService.normalizeDistrictKey(val);
+            }
+            return String(val || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toUpperCase();
+        }
+
+        function normalizeDistrictAlertLabel(val) {
+            if (typeof DistrictAlertsService !== 'undefined' && typeof DistrictAlertsService.normalizeDistrictLabel === 'function') {
+                return DistrictAlertsService.normalizeDistrictLabel(val);
+            }
+            const clean = String(val || '').replace(/\s+/g, ' ').trim().toUpperCase();
+            return (!clean || clean === 'N/A' || clean === '--' || clean === '-') ? '' : clean;
+        }
+
+        function showDistrictAlertsAdminFeedback(msg, type) {
+            const alertEl = document.getElementById("districtAlertsSaveAlert");
+            if (!alertEl) return;
+            alertEl.innerText = msg;
+            alertEl.className = "ops-alert " + (type === "success" ? "ops-alert--success" : "ops-alert--error");
+            alertEl.style.display = "block";
+            setTimeout(() => { alertEl.style.display = "none"; }, 7000);
+        }
+
+        function syncDistrictCatalogFromRecords(configuredList) {
+            catalogAlertDistrictMap = new Map();
+            const addEntry = (raw) => {
+                const label = normalizeDistrictAlertLabel(raw);
+                if (!label) return;
+                const key = normalizeDistrictAlertKey(label);
+                if (key && !catalogAlertDistrictMap.has(key)) {
+                    catalogAlertDistrictMap.set(key, label);
+                }
+            };
+
+            if (typeof window !== 'undefined' && Array.isArray(window.tdOmsRecords)) {
+                window.tdOmsRecords.forEach(r => addEntry(r && (r.distrito || r.Distrito2 || r.Distrito)));
+            }
+            if (Array.isArray(configuredList)) {
+                configuredList.forEach(addEntry);
+            }
+            selectedAlertDistrictMap.forEach((label) => addEntry(label));
+        }
+
+        function renderDistrictAlertsAdminUi() {
+            const summaryEl = document.getElementById("districtAlertsSelectedSummary");
+            const gridEl = document.getElementById("districtAlertsCheckboxGrid");
+            const filterInput = document.getElementById("inputFilterDistrictAlerts");
+            const filterQuery = filterInput ? normalizeDistrictAlertKey(filterInput.value) : "";
+
+            if (summaryEl) {
+                const selectedEntries = Array.from(selectedAlertDistrictMap.entries())
+                    .sort((a, b) => a[1].localeCompare(b[1], 'es'));
+                summaryEl.innerHTML = "";
+                if (selectedEntries.length === 0) {
+                    const emptySpan = document.createElement("span");
+                    emptySpan.className = "district-alerts-empty-hint";
+                    emptySpan.textContent = "Sin distritos vigilados actualmente (marca uno o más de la lista).";
+                    summaryEl.appendChild(emptySpan);
+                } else {
+                    const prefix = document.createElement("span");
+                    prefix.className = "district-alerts-summary-label";
+                    prefix.textContent = `Vigilados (${selectedEntries.length}):`;
+                    summaryEl.appendChild(prefix);
+
+                    selectedEntries.forEach(([key, label]) => {
+                        const chip = document.createElement("span");
+                        chip.className = "district-alert-chip";
+
+                        const textNode = document.createElement("span");
+                        textNode.textContent = label;
+                        chip.appendChild(textNode);
+
+                        const rmBtn = document.createElement("button");
+                        rmBtn.type = "button";
+                        rmBtn.className = "district-alert-chip-remove";
+                        rmBtn.textContent = "✕";
+                        rmBtn.title = `Quitar ${label}`;
+                        rmBtn.setAttribute("aria-label", `Quitar ${label}`);
+                        rmBtn.onclick = () => {
+                            selectedAlertDistrictMap.delete(key);
+                            renderDistrictAlertsAdminUi();
+                        };
+                        chip.appendChild(rmBtn);
+                        summaryEl.appendChild(chip);
+                    });
+                }
+            }
+
+            if (!gridEl) return;
+            const entries = Array.from(catalogAlertDistrictMap.entries())
+                .sort((a, b) => a[1].localeCompare(b[1], 'es'))
+                .filter(([key]) => !filterQuery || key.includes(filterQuery));
+
+            gridEl.innerHTML = "";
+            if (entries.length === 0) {
+                const emptyBox = document.createElement("div");
+                emptyBox.className = "admin-table-state";
+                emptyBox.textContent = filterQuery
+                    ? "No hay distritos que coincidan con el filtro."
+                    : "No hay distritos disponibles todavía. Puedes agregar uno manualmente arriba.";
+                gridEl.appendChild(emptyBox);
+                return;
+            }
+
+            entries.forEach(([key, label]) => {
+                const checked = selectedAlertDistrictMap.has(key);
+                const optLabel = document.createElement("label");
+                optLabel.className = "district-alert-option" + (checked ? " is-checked" : "");
+
+                const cb = document.createElement("input");
+                cb.type = "checkbox";
+                cb.checked = checked;
+                cb.value = label;
+                cb.onchange = () => {
+                    if (cb.checked) {
+                        selectedAlertDistrictMap.set(key, label);
+                    } else {
+                        selectedAlertDistrictMap.delete(key);
+                    }
+                    renderDistrictAlertsAdminUi();
+                };
+
+                const span = document.createElement("span");
+                span.textContent = label;
+
+                optLabel.appendChild(cb);
+                optLabel.appendChild(span);
+                gridEl.appendChild(optLabel);
+            });
+        }
+
+        async function loadDistrictAlertsAdminPanel() {
+            const gridEl = document.getElementById("districtAlertsCheckboxGrid");
+            if (gridEl) {
+                gridEl.innerHTML = `<div class="admin-table-state">⏳ Cargando distritos configurados...</div>`;
+            }
+            let configured = [];
+            if (typeof DistrictAlertsService !== 'undefined' && typeof DistrictAlertsService.loadConfiguredDistrictsFromApi === 'function') {
+                configured = await DistrictAlertsService.loadConfiguredDistrictsFromApi({ force: true });
+            }
+            selectedAlertDistrictMap = new Map();
+            (Array.isArray(configured) ? configured : []).forEach(d => {
+                const label = normalizeDistrictAlertLabel(d);
+                const key = normalizeDistrictAlertKey(label);
+                if (label && key) selectedAlertDistrictMap.set(key, label);
+            });
+            syncDistrictCatalogFromRecords(configured);
+            renderDistrictAlertsAdminUi();
+        }
+
+        function initDistrictAlertsAdminControls() {
+            const filterInput = document.getElementById("inputFilterDistrictAlerts");
+            const customInput = document.getElementById("inputAddCustomDistrictAlert");
+            const btnAddCustom = document.getElementById("btnAddCustomDistrictAlert");
+            const btnSaveAlerts = document.getElementById("btnSaveDistrictAlertsConfig");
+
+            if (filterInput) {
+                filterInput.oninput = () => renderDistrictAlertsAdminUi();
+            }
+
+            const handleAddCustomDistrict = () => {
+                if (!customInput) return;
+                const label = normalizeDistrictAlertLabel(customInput.value);
+                const key = normalizeDistrictAlertKey(label);
+                if (!label || !key) {
+                    showDistrictAlertsAdminFeedback("⚠️ Ingresa un nombre de distrito válido.", "error");
+                    return;
+                }
+                catalogAlertDistrictMap.set(key, label);
+                selectedAlertDistrictMap.set(key, label);
+                customInput.value = "";
+                renderDistrictAlertsAdminUi();
+            };
+
+            if (btnAddCustom) {
+                btnAddCustom.onclick = handleAddCustomDistrict;
+            }
+            if (customInput) {
+                customInput.onkeydown = (e) => {
+                    if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleAddCustomDistrict();
+                    }
+                };
+            }
+
+            if (btnSaveAlerts) {
+                btnSaveAlerts.onclick = async () => {
+                    if (typeof DistrictAlertsService === 'undefined' || typeof DistrictAlertsService.saveConfiguredDistrictsToApi !== 'function') {
+                        showDistrictAlertsAdminFeedback("❌ Servicio de alertas no disponible.", "error");
+                        return;
+                    }
+                    const selectedList = Array.from(selectedAlertDistrictMap.values())
+                        .sort((a, b) => a.localeCompare(b, 'es'));
+
+                    btnSaveAlerts.innerText = "⏳ Guardando...";
+                    btnSaveAlerts.disabled = true;
+
+                    try {
+                        const result = await DistrictAlertsService.saveConfiguredDistrictsToApi(selectedList, currentAdminPin);
+                        if (result && result.success) {
+                            showDistrictAlertsAdminFeedback("✅ " + (result.message || "Alertas actualizadas."), "success");
+                            if (typeof window !== 'undefined' && Array.isArray(window.tdOmsRecords) && typeof DistrictAlertsService.evaluateAndRenderAlerts === 'function') {
+                                DistrictAlertsService.evaluateAndRenderAlerts(window.tdOmsRecords, {
+                                    currentCutRaw: window.lastUploadTimeRaw || '',
+                                    previousCutRaw: window.lastPrevUploadTimeRaw || ''
+                                });
+                            }
+                        } else {
+                            showDistrictAlertsAdminFeedback("❌ " + ((result && result.message) || "No se pudieron guardar las alertas."), "error");
+                        }
+                    } catch (err) {
+                        showDistrictAlertsAdminFeedback("❌ Error de red al guardar alertas: " + err.message, "error");
+                    } finally {
+                        btnSaveAlerts.innerText = "💾 Guardar Alertas en Sheets";
+                        btnSaveAlerts.disabled = false;
+                    }
+                };
+            }
         }

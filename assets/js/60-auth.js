@@ -1161,6 +1161,29 @@ async function loadData(options = {}) {
             }
         })();
 
+        // Precarga paralela y no bloqueante de Alertas Globales por Distrito (exclusivo PLUZ / admin)
+        if (isAdmin && typeof DistrictAlertsService !== 'undefined' && typeof DistrictAlertsService.loadConfiguredDistrictsFromApi === 'function') {
+            DistrictAlertsService.loadConfiguredDistrictsFromApi({
+                force: Boolean(options && options.forceReload)
+            }).then(() => {
+                if (typeof window !== 'undefined' && Array.isArray(window.tdOmsRecords) && window.tdOmsRecords.length > 0 && typeof DistrictAlertsService.evaluateAndRenderAlerts === 'function') {
+                    DistrictAlertsService.evaluateAndRenderAlerts(window.tdOmsRecords, {
+                        currentCutRaw: window.lastUploadTimeRaw || '',
+                        previousCutRaw: window.lastPrevUploadTimeRaw || ''
+                    });
+                }
+            }).catch((e) => {
+                console.warn("⚠️ No se pudo precargar ALERTAS_DISTRITOS desde /api/district-alerts:", e);
+            });
+        } else if (!isAdmin && typeof DistrictAlertsService !== 'undefined') {
+            if (typeof DistrictAlertsService.setConfiguredDistricts === 'function') {
+                DistrictAlertsService.setConfiguredDistricts([]);
+            }
+            if (typeof DistrictAlertsService.clearDistrictAlertsUi === 'function') {
+                DistrictAlertsService.clearDistrictAlertsUi();
+            }
+        }
+
         // Precarga paralela y no bloqueante de Bitácora Permanente por SED (exclusivo PLUZ / admin)
         if (isAdmin && !isSilent && typeof SedBitacoraService !== 'undefined' && typeof SedBitacoraService.loadSedBitacoraFromApi === 'function') {
             SedBitacoraService.loadSedBitacoraFromApi(false).catch((e) => {

@@ -25,7 +25,7 @@
     <link rel="stylesheet" href="assets/css/10-map.css?v=134a78ac">
     <link rel="stylesheet" href="assets/css/20-dashboard.css?v=e4600f93">
     <link rel="stylesheet" href="assets/css/40-technicians.css?v=34f5ec1c">
-    <link rel="stylesheet" href="assets/css/90-modern.css?v=c363c1f9">
+    <link rel="stylesheet" href="assets/css/90-modern.css?v=67955345">
     <link rel="stylesheet" href="assets/css/30-responsive.css?v=04dab7d0">
 </head>
 <body>
@@ -1668,6 +1668,40 @@
                 </div>
             </div>
 
+            <!-- TARJETA 2: ALERTAS GLOBALES DE NUEVOS PENDIENTES POR DISTRITO -->
+            <div class="admin-panel-card" id="districtAlertsAdminCard">
+                <div class="admin-panel-card-head">
+                    <div>
+                        <h3 class="admin-panel-card-title">
+                            🔔 Alertas de Nuevos Pendientes por Distrito (Global PLUZ)
+                        </h3>
+                        <p class="admin-panel-card-desc">
+                            Define los distritos vigilados para todos los usuarios PLUZ. En cada actualización aparecerá un aviso independiente por cada distrito con nuevos pendientes hasta que sea cerrado.
+                        </p>
+                    </div>
+                    <div class="admin-panel-actions">
+                        <button id="btnSaveDistrictAlertsConfig" type="button" class="ops-btn ops-btn-success">
+                            💾 Guardar Alertas en Sheets
+                        </button>
+                    </div>
+                </div>
+
+                <div class="admin-catalog-bar district-alerts-toolbar">
+                    <span class="admin-catalog-label">🔍 Filtrar:</span>
+                    <input id="inputFilterDistrictAlerts" class="ops-input ops-input--compact admin-catalog-input" type="text" placeholder="Filtrar distrito...">
+                    <input id="inputAddCustomDistrictAlert" class="ops-input ops-input--compact admin-catalog-input" type="text" placeholder="Agregar otro distrito (ej. COMAS)">
+                    <button id="btnAddCustomDistrictAlert" type="button" class="ops-btn ops-btn-secondary ops-btn-sm">
+                        + Agregar
+                    </button>
+                </div>
+
+                <div id="districtAlertsSaveAlert" class="ops-alert" style="display: none;"></div>
+                <div id="districtAlertsSelectedSummary" class="district-alerts-selected-bar"></div>
+                <div id="districtAlertsCheckboxGrid" class="district-alerts-grid">
+                    <div class="admin-table-state">⏳ Cargando distritos configurados...</div>
+                </div>
+            </div>
+
         </div>
     </div>
 
@@ -1679,11 +1713,11 @@
     <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 
     <!-- Paquete unificado de Estado, Utilidades, Componentes y Servicios Modulares (1 petición en lugar de 13) -->
-    <script src="assets/js/00-modules.bundle.js?v=8818e405"></script>
+    <script src="assets/js/00-modules.bundle.js?v=000fc723"></script>
 
     <script src="assets/js/00-core.js?v=296b88a9"></script>
     <script src="assets/js/sed-geometry.js?v=3bed3b46"></script>
-    <script src="assets/js/10-map.js?v=f3f899cb"></script>
+    <script src="assets/js/10-map.js?v=92ed96b0"></script>
     <script src="assets/js/components/pluz24hMatrix.js?v=ad79a6d9"></script>
     <script src="assets/js/20-dashboard.js?v=7419bd5e"></script>
     <script src="assets/js/22-seguimiento-dia.js?v=affa2fe8"></script>
@@ -1697,8 +1731,8 @@
     <script src="assets/js/45-historial-pluz.js?v=0174e6f1"></script>
     <script src="assets/js/46-contratista-view.js?v=83919d72"></script>
     <script src="assets/js/50-navigation.js?v=3ce96c7d"></script>
-    <script src="assets/js/60-auth.js?v=d4e972fe"></script>
-    <script src="assets/js/70-admin.js?v=9edd46ad"></script>
+    <script src="assets/js/60-auth.js?v=049e4827"></script>
+    <script src="assets/js/70-admin.js?v=79ad589e"></script>
     <script src="assets/js/80-bootstrap.js?v=d0fcc834"></script>
 </body>
 </html>
