@@ -245,6 +245,7 @@
         const mapEst = (typeof mapCtrlEstado !== 'undefined') ? mapCtrlEstado : (typeof window !== 'undefined' ? window.mapCtrlEstado : null);
         const mapEmp = (typeof mapCtrlEmpresa !== 'undefined') ? mapCtrlEmpresa : (typeof window !== 'undefined' ? window.mapCtrlEmpresa : null);
         const mapFal = (typeof mapCtrlFalla !== 'undefined') ? mapCtrlFalla : (typeof window !== 'undefined' ? window.mapCtrlFalla : null);
+        const mapDist = (typeof mapCtrlDistrito !== 'undefined') ? mapCtrlDistrito : (typeof window !== 'undefined' ? window.mapCtrlDistrito : null);
         const mapEstPluz = (typeof mapCtrlEstadoPluz !== 'undefined') ? mapCtrlEstadoPluz : (typeof window !== 'undefined' ? window.mapCtrlEstadoPluz : null);
         const mapTecPluz = (typeof mapCtrlTecnicoPluz !== 'undefined') ? mapCtrlTecnicoPluz : (typeof window !== 'undefined' ? window.mapCtrlTecnicoPluz : null);
         const mapEstContr = (typeof mapCtrlEstadoContratista !== 'undefined') ? mapCtrlEstadoContratista : (typeof window !== 'undefined' ? window.mapCtrlEstadoContratista : null);
@@ -255,6 +256,7 @@
         const selEsts = mapEst ? mapEst.getSelected() : [];
         const selEmps = mapEmp ? mapEmp.getSelected() : [];
         const selFallas = mapFal ? mapFal.getSelected() : [];
+        const selDistritos = mapDist ? mapDist.getSelected() : [];
         const selEstPluz = mapEstPluz ? mapEstPluz.getSelected() : [];
         const selTecPluz = mapTecPluz ? mapTecPluz.getSelected() : [];
         const selEstContr = mapEstContr ? mapEstContr.getSelected() : [];
@@ -298,6 +300,7 @@
             const matchEst = (typeof matchesMultiSelection === 'function') ? matchesMultiSelection(item.estado, selEsts) : true;
             const matchEmp = (typeof matchesMultiSelection === 'function') ? matchesMultiSelection(item.empresa, selEmps) : true;
             const matchFal = (typeof matchesMultiSelection === 'function') ? matchesMultiSelection(item.falla, selFallas) : true;
+            const matchDist = (typeof matchesMultiSelection === 'function') ? matchesMultiSelection(item.distrito, selDistritos) : true;
             const isOca = typeof isCurrentUserOca === 'function' ? isCurrentUserOca() : (typeof sessionStorage !== 'undefined' && String(sessionStorage.getItem('oms_user_role') || '').trim().toLowerCase() === 'oca');
             const canViewEstadoPluz = isAdmin || isOca;
             const itemEstPluz = item.estado_pluz || (typeof getTicketPluzStatus === 'function' ? getTicketPluzStatus(item.ticket) : 'SIN REGISTRO');
@@ -318,7 +321,7 @@
             const isImpSum = isAdmin && Boolean(item.es_suministro_importante || (typeof isSuministroImportante === 'function' && isSuministroImportante(item.suministro)));
             const matchImp = !onlyImpSum || isImpSum;
 
-            return matchQuery && matchDia && matchEst && matchEmp && matchFal && matchEstPluz && matchTecPluz && matchEstContr && matchJcContr && matchCapaSed && matchLlamadas && matchSed && matchSum && matchCrit && matchImp;
+            return matchQuery && matchDia && matchEst && matchEmp && matchFal && matchDist && matchEstPluz && matchTecPluz && matchEstContr && matchJcContr && matchCapaSed && matchLlamadas && matchSed && matchSum && matchCrit && matchImp;
         }
 
         const allRecordsSource = (tdRecords && tdRecords.length > 0) ? tdRecords : locs;

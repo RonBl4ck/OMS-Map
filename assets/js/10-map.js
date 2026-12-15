@@ -185,10 +185,10 @@
             window.getTicketContractorJcForMap = getTicketContractorJcForMap;
         }
 
-        let mapCtrlDia, mapCtrlEstado, mapCtrlEmpresa, mapCtrlFalla, mapCtrlEstadoPluz, mapCtrlTecnicoPluz, mapCtrlEstadoContratista, mapCtrlJcContratista, mapCtrlCapaSed;
-        let tdCtrlDia, tdCtrlIntervalo, tdCtrlEmpresa, tdCtrlFalla, tdCtrlEstado, tdCtrlEstadoPluz, tdCtrlCapaSed;
-        const MAP_FILTER_FIELDS = { dia: 'mapMultiDia', estado: 'mapMultiEstado', empresa: 'mapMultiEmpresa', falla: 'mapMultiFalla', estado_pluz: 'mapMultiEstadoPluz', tecnico_pluz: 'mapMultiTecnicoPluz', estado_contratista: 'mapMultiEstadoContratista', jc_contratista: 'mapMultiJcContratista' };
-        const TD_FILTER_FIELDS = { dia: 'tdMultiDia', intervalo: 'tdMultiIntervalo', empresa: 'tdMultiEmpresa', falla: 'tdMultiFalla', estado: 'tdMultiEstado', estado_pluz: 'tdMultiEstadoPluz' };
+        let mapCtrlDia, mapCtrlEstado, mapCtrlEmpresa, mapCtrlFalla, mapCtrlDistrito, mapCtrlEstadoPluz, mapCtrlTecnicoPluz, mapCtrlEstadoContratista, mapCtrlJcContratista, mapCtrlCapaSed;
+        let tdCtrlDia, tdCtrlIntervalo, tdCtrlEmpresa, tdCtrlFalla, tdCtrlEstado, tdCtrlDistrito, tdCtrlEstadoPluz, tdCtrlCapaSed;
+        const MAP_FILTER_FIELDS = { dia: 'mapMultiDia', estado: 'mapMultiEstado', empresa: 'mapMultiEmpresa', falla: 'mapMultiFalla', distrito: 'mapMultiDistrito', estado_pluz: 'mapMultiEstadoPluz', tecnico_pluz: 'mapMultiTecnicoPluz', estado_contratista: 'mapMultiEstadoContratista', jc_contratista: 'mapMultiJcContratista' };
+        const TD_FILTER_FIELDS = { dia: 'tdMultiDia', intervalo: 'tdMultiIntervalo', empresa: 'tdMultiEmpresa', falla: 'tdMultiFalla', estado: 'tdMultiEstado', distrito: 'tdMultiDistrito', estado_pluz: 'tdMultiEstadoPluz' };
 
         function filterSelections(controls) {
             return Object.fromEntries(Object.entries(controls).map(([id, control]) => [id, control?.isAllSelected() ? [] : (control?.getSelected() || [])]));
@@ -202,13 +202,13 @@
         }
 
         function applyMapFilters() {
-            const controls = { mapMultiDia: mapCtrlDia, mapMultiEstado: mapCtrlEstado, mapMultiEmpresa: mapCtrlEmpresa, mapMultiFalla: mapCtrlFalla, mapMultiEstadoPluz: mapCtrlEstadoPluz, mapMultiTecnicoPluz: mapCtrlTecnicoPluz, mapMultiEstadoContratista: mapCtrlEstadoContratista, mapMultiJcContratista: mapCtrlJcContratista };
+            const controls = { mapMultiDia: mapCtrlDia, mapMultiEstado: mapCtrlEstado, mapMultiEmpresa: mapCtrlEmpresa, mapMultiFalla: mapCtrlFalla, mapMultiDistrito: mapCtrlDistrito, mapMultiEstadoPluz: mapCtrlEstadoPluz, mapMultiTecnicoPluz: mapCtrlTecnicoPluz, mapMultiEstadoContratista: mapCtrlEstadoContratista, mapMultiJcContratista: mapCtrlJcContratista };
             refreshFacetedControls(mapLocations, MAP_FILTER_FIELDS, controls);
             filterMapMarkers();
         }
 
         function applyDashboardFilters() {
-            const controls = { tdMultiDia: tdCtrlDia, tdMultiIntervalo: tdCtrlIntervalo, tdMultiEmpresa: tdCtrlEmpresa, tdMultiFalla: tdCtrlFalla, tdMultiEstado: tdCtrlEstado, tdMultiEstadoPluz: tdCtrlEstadoPluz };
+            const controls = { tdMultiDia: tdCtrlDia, tdMultiIntervalo: tdCtrlIntervalo, tdMultiEmpresa: tdCtrlEmpresa, tdMultiFalla: tdCtrlFalla, tdMultiEstado: tdCtrlEstado, tdMultiDistrito: tdCtrlDistrito, tdMultiEstadoPluz: tdCtrlEstadoPluz };
             refreshFacetedControls(tdOmsRecords, TD_FILTER_FIELDS, controls);
             refreshDashboard();
 
@@ -494,6 +494,14 @@
             mapCtrlEstado = syncMultiSelectControl(mapCtrlEstado, "mapMultiEstado", "Estado", mapLocations.map(m => m.estado), applyMapFilters);
             mapCtrlEmpresa = syncMultiSelectControl(mapCtrlEmpresa, "mapMultiEmpresa", "Empresa", mapLocations.map(m => m.empresa), applyMapFilters);
             mapCtrlFalla = syncMultiSelectControl(mapCtrlFalla, "mapMultiFalla", "Falla", mapLocations.map(m => m.falla), applyMapFilters);
+            mapCtrlDistrito = syncMultiSelectControl(
+                mapCtrlDistrito,
+                "mapMultiDistrito",
+                "Distrito",
+                mapLocations.map(m => m.distrito),
+                applyMapFilters,
+                { searchable: true, searchPlaceholder: "Buscar distrito..." }
+            );
             mapCtrlEstadoPluz = syncMultiSelectControl(mapCtrlEstadoPluz, "mapMultiEstadoPluz", "Estado (PLUZ)", mapLocations.map(m => m.estado_pluz), applyMapFilters);
             mapCtrlTecnicoPluz = syncMultiSelectControl(
                 mapCtrlTecnicoPluz,
@@ -535,6 +543,14 @@
             tdCtrlEmpresa = syncMultiSelectControl(tdCtrlEmpresa, "tdMultiEmpresa", "Empresa", tdOmsRecords.map(r => r.empresa), applyDashboardFilters);
             tdCtrlFalla = syncMultiSelectControl(tdCtrlFalla, "tdMultiFalla", "Falla", tdOmsRecords.map(r => r.falla), applyDashboardFilters);
             tdCtrlEstado = syncMultiSelectControl(tdCtrlEstado, "tdMultiEstado", "Estado", tdOmsRecords.map(r => r.estado), applyDashboardFilters);
+            tdCtrlDistrito = syncMultiSelectControl(
+                tdCtrlDistrito,
+                "tdMultiDistrito",
+                "Distrito",
+                tdOmsRecords.map(r => r.distrito),
+                applyDashboardFilters,
+                { searchable: true, searchPlaceholder: "Buscar distrito..." }
+            );
             tdCtrlEstadoPluz = syncMultiSelectControl(tdCtrlEstadoPluz, "tdMultiEstadoPluz", "Estado (PLUZ)", tdOmsRecords.map(r => r.estado_pluz), applyDashboardFilters);
             if (typeof initSedLayerMultiSelect === 'function') {
                 tdCtrlCapaSed = syncSedLayerControl(tdCtrlCapaSed, "tdMultiCapaSed", "DAM", applyDashboardFilters);
@@ -545,6 +561,7 @@
                 window.mapCtrlEstado = mapCtrlEstado;
                 window.mapCtrlEmpresa = mapCtrlEmpresa;
                 window.mapCtrlFalla = mapCtrlFalla;
+                window.mapCtrlDistrito = mapCtrlDistrito;
                 window.mapCtrlEstadoPluz = mapCtrlEstadoPluz;
                 window.mapCtrlTecnicoPluz = mapCtrlTecnicoPluz;
                 window.mapCtrlEstadoContratista = mapCtrlEstadoContratista;
@@ -555,6 +572,7 @@
                 window.tdCtrlEmpresa = tdCtrlEmpresa;
                 window.tdCtrlFalla = tdCtrlFalla;
                 window.tdCtrlEstado = tdCtrlEstado;
+                window.tdCtrlDistrito = tdCtrlDistrito;
                 window.tdCtrlEstadoPluz = tdCtrlEstadoPluz;
                 window.tdCtrlCapaSed = tdCtrlCapaSed;
             }
@@ -1450,6 +1468,7 @@
             const selEsts = mapCtrlEstado ? mapCtrlEstado.getSelected() : [];
             const selEmps = mapCtrlEmpresa ? mapCtrlEmpresa.getSelected() : [];
             const selFallas = mapCtrlFalla ? mapCtrlFalla.getSelected() : [];
+            const selDistritos = mapCtrlDistrito ? mapCtrlDistrito.getSelected() : [];
             const selEstPluz = mapCtrlEstadoPluz ? mapCtrlEstadoPluz.getSelected() : [];
             const selTecPluz = mapCtrlTecnicoPluz ? mapCtrlTecnicoPluz.getSelected() : [];
             const selEstContr = mapCtrlEstadoContratista ? mapCtrlEstadoContratista.getSelected() : [];
@@ -1498,6 +1517,7 @@
                 const matchEst = matchesMultiSelection(item.estado, selEsts);
                 const matchEmp = matchesMultiSelection(item.empresa, selEmps);
                 const matchFal = matchesMultiSelection(item.falla, selFallas);
+                const matchDist = matchesMultiSelection(item.distrito, selDistritos);
                 const isOca = typeof isCurrentUserOca === 'function' ? isCurrentUserOca() : (typeof sessionStorage !== 'undefined' && String(sessionStorage.getItem('oms_user_role') || '').trim().toLowerCase() === 'oca');
                 const canViewEstadoPluz = isAdmin || isOca;
                 const itemEstPluz = item.estado_pluz || (typeof getTicketPluzStatus === 'function' ? getTicketPluzStatus(item.ticket) : 'SIN REGISTRO');
@@ -1518,7 +1538,7 @@
                 const isImpSum = isAdmin && Boolean(item.es_suministro_importante || (typeof isSuministroImportante === 'function' && isSuministroImportante(item.suministro)));
                 const matchImp = !onlyImpSum || isImpSum;
 
-                return matchQuery && matchDia && matchEst && matchEmp && matchFal && matchEstPluz && matchTecPluz && matchEstContr && matchJcContr && matchCapaSed && matchLlamadas && matchSed && matchSum && matchCrit && matchImp;
+                return matchQuery && matchDia && matchEst && matchEmp && matchFal && matchDist && matchEstPluz && matchTecPluz && matchEstContr && matchJcContr && matchCapaSed && matchLlamadas && matchSed && matchSum && matchCrit && matchImp;
             }
 
             // Contar el total de incidencias que cumplen el filtro (incluyendo las no georreferenciadas / sin GPS)
@@ -1904,6 +1924,7 @@
                 if (mapCtrlEstado) mapCtrlEstado.reset();
                 if (mapCtrlEmpresa) mapCtrlEmpresa.reset();
                 if (mapCtrlFalla) mapCtrlFalla.reset();
+                if (mapCtrlDistrito) mapCtrlDistrito.reset();
                 if (mapCtrlEstadoPluz) mapCtrlEstadoPluz.reset();
                 if (mapCtrlTecnicoPluz) mapCtrlTecnicoPluz.reset();
                 if (mapCtrlEstadoContratista) mapCtrlEstadoContratista.reset();

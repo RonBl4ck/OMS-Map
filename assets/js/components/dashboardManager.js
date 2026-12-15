@@ -510,7 +510,8 @@
             intervalo: 'intervalo',
             empresa: 'empresa',
             falla: 'falla',
-            estado: 'estado'
+            estado: 'estado',
+            distrito: 'distrito'
         };
 
         if (typeof refreshFacetedControls === 'function') {
@@ -541,7 +542,8 @@
             tdMultiIntervalo: (typeof tdCtrlIntervalo !== 'undefined') ? tdCtrlIntervalo : null,
             tdMultiEmpresa: (typeof tdCtrlEmpresa !== 'undefined') ? tdCtrlEmpresa : null,
             tdMultiFalla: (typeof tdCtrlFalla !== 'undefined') ? tdCtrlFalla : null,
-            tdMultiEstado: (typeof tdCtrlEstado !== 'undefined') ? tdCtrlEstado : null
+            tdMultiEstado: (typeof tdCtrlEstado !== 'undefined') ? tdCtrlEstado : null,
+            tdMultiDistrito: (typeof tdCtrlDistrito !== 'undefined') ? tdCtrlDistrito : null
         };
         const records = (typeof tdOmsRecords !== 'undefined' && Array.isArray(tdOmsRecords)) ? tdOmsRecords : [];
         refreshTdFacets(records, controls);

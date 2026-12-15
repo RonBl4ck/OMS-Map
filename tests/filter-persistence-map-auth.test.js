@@ -128,6 +128,7 @@ function createMapContext(overrides = {}) {
         mapCtrlEstado: null,
         mapCtrlEmpresa: null,
         mapCtrlFalla: null,
+        mapCtrlDistrito: null,
         mapCtrlEstadoPluz: null,
         mapCtrlCapaSed: null,
         tdCtrlDia: null,
@@ -135,6 +136,7 @@ function createMapContext(overrides = {}) {
         tdCtrlEmpresa: null,
         tdCtrlFalla: null,
         tdCtrlEstado: null,
+        tdCtrlDistrito: null,
         tdCtrlEstadoPluz: null,
         tdCtrlCapaSed: null,
         ...overrides
@@ -157,6 +159,7 @@ const sampleDataset = [
         Estados: 'PENDIENTE',
         Empresa: 'COBRA',
         Falla: 'FUSIBLE',
+        Distrito: 'LIMA',
         'día': '17/11',
         Intervalo: '08:00-12:00',
         SED: '03033A'
@@ -167,25 +170,26 @@ const sampleDataset = [
         Estados: 'EJECUCION',
         Empresa: 'LARI',
         Falla: 'CABLE',
+        Distrito: 'MIRAFLORES',
         'día': '18/11',
         Intervalo: '12:00-16:00',
         SED: '04512B'
     }
 ];
 
-test('processRawData reutiliza los 14 controles multiselect con setBaseOptions y setOptions sin recrearlos', () => {
+test('processRawData reutiliza los 16 controles multiselect con setBaseOptions y setOptions sin recrearlos', () => {
     const { context, initMultiSelectCalls } = createMapContext();
 
     // Primera carga: inicializa controles
     context.processRawData(sampleDataset);
-    assert.equal(initMultiSelectCalls.length, 14, 'La primera carga debe inicializar los 14 controles');
+    assert.equal(initMultiSelectCalls.length, 16, 'La primera carga debe inicializar los 16 controles');
 
     const mapControlNames = [
-        'mapCtrlDia', 'mapCtrlEstado', 'mapCtrlEmpresa', 'mapCtrlFalla', 'mapCtrlEstadoPluz', 'mapCtrlTecnicoPluz',
+        'mapCtrlDia', 'mapCtrlEstado', 'mapCtrlEmpresa', 'mapCtrlFalla', 'mapCtrlDistrito', 'mapCtrlEstadoPluz', 'mapCtrlTecnicoPluz',
         'mapCtrlEstadoContratista', 'mapCtrlJcContratista'
     ];
     const tdControlNames = [
-        'tdCtrlDia', 'tdCtrlIntervalo', 'tdCtrlEmpresa', 'tdCtrlFalla', 'tdCtrlEstado', 'tdCtrlEstadoPluz'
+        'tdCtrlDia', 'tdCtrlIntervalo', 'tdCtrlEmpresa', 'tdCtrlFalla', 'tdCtrlEstado', 'tdCtrlDistrito', 'tdCtrlEstadoPluz'
     ];
     const allControlNames = [...mapControlNames, ...tdControlNames];
 

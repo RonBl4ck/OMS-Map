@@ -162,6 +162,7 @@
                 <div id="mapMultiEstado" class="custom-multiselect"><button type="button" class="multiselect-btn multiselect-btn--loading" disabled aria-busy="true">Estado: —</button></div>
                 <div id="mapMultiEmpresa" class="custom-multiselect"><button type="button" class="multiselect-btn multiselect-btn--loading" disabled aria-busy="true">Empresa: —</button></div>
                 <div id="mapMultiFalla" class="custom-multiselect"><button type="button" class="multiselect-btn multiselect-btn--loading" disabled aria-busy="true">Falla: —</button></div>
+                <div id="mapMultiDistrito" class="custom-multiselect"><button type="button" class="multiselect-btn multiselect-btn--loading" disabled aria-busy="true">Distrito: —</button></div>
                 <div id="mapMultiEstadoPluz" class="custom-multiselect" style="display: none;"><button type="button" class="multiselect-btn multiselect-btn--loading" disabled aria-busy="true">Estado (PLUZ): —</button></div>
                 <div id="mapMultiEstadoContratista" class="custom-multiselect" style="display: none;"><button type="button" class="multiselect-btn multiselect-btn--loading" disabled aria-busy="true">Estado (Contr.): —</button></div>
                 <div id="mapMultiJcContratista" class="custom-multiselect" style="display: none;"><button type="button" class="multiselect-btn multiselect-btn--loading" disabled aria-busy="true">JC: —</button></div>
@@ -383,6 +384,10 @@
                 <div class="filter-group">
                     <label>Estado</label>
                     <div id="tdMultiEstado"></div>
+                </div>
+                <div class="filter-group">
+                    <label>Distrito</label>
+                    <div id="tdMultiDistrito"></div>
                 </div>
                 <div class="filter-group" id="tdFilterGroupEstadoPluz" style="display: none;">
                     <label>Estado (PLUZ)</label>
@@ -1713,13 +1718,13 @@
     <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 
     <!-- Paquete unificado de Estado, Utilidades, Componentes y Servicios Modulares (1 petición en lugar de 13) -->
-    <script src="assets/js/00-modules.bundle.js?v=bbd5ecc3"></script>
+    <script src="assets/js/00-modules.bundle.js?v=4be15422"></script>
 
     <script src="assets/js/00-core.js?v=296b88a9"></script>
     <script src="assets/js/sed-geometry.js?v=3bed3b46"></script>
-    <script src="assets/js/10-map.js?v=92ed96b0"></script>
+    <script src="assets/js/10-map.js?v=cbaf4ff9"></script>
     <script src="assets/js/components/pluz24hMatrix.js?v=ad79a6d9"></script>
-    <script src="assets/js/20-dashboard.js?v=7419bd5e"></script>
+    <script src="assets/js/20-dashboard.js?v=e7cfb47b"></script>
     <script src="assets/js/22-seguimiento-dia.js?v=affa2fe8"></script>
     <script src="assets/js/23-creacion-ordenes.js?v=47258cd7"></script>
     <script src="assets/js/25-contractor-report.js?v=e0f7c35d"></script>

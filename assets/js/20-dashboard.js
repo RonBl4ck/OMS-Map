@@ -56,6 +56,7 @@
             const selEmps = tdCtrlEmpresa ? tdCtrlEmpresa.getSelected() : [];
             const selFallas = tdCtrlFalla ? tdCtrlFalla.getSelected() : [];
             const selStates = tdCtrlEstado ? tdCtrlEstado.getSelected() : [];
+            const selDistritos = (typeof tdCtrlDistrito !== 'undefined' && tdCtrlDistrito) ? tdCtrlDistrito.getSelected() : (typeof window !== 'undefined' && window.tdCtrlDistrito ? window.tdCtrlDistrito.getSelected() : []);
             const selEstPluz = (typeof tdCtrlEstadoPluz !== 'undefined' && tdCtrlEstadoPluz) ? tdCtrlEstadoPluz.getSelected() : (typeof window !== 'undefined' && window.tdCtrlEstadoPluz ? window.tdCtrlEstadoPluz.getSelected() : []);
             const selCapasSed = (typeof tdCtrlCapaSed !== 'undefined' && tdCtrlCapaSed) ? tdCtrlCapaSed.getSelected() : (typeof window !== 'undefined' && window.tdCtrlCapaSed ? window.tdCtrlCapaSed.getSelected() : []);
             const chk7Modal = document.getElementById("chk7LlamadasModal");
@@ -112,6 +113,7 @@
                     matchesMultiSelection(r.empresa, selEmps) &&
                     matchesMultiSelection(r.falla, selFallas) &&
                     matchesMultiSelection(r.estado, selStates) &&
+                    matchesMultiSelection(r.distrito, selDistritos) &&
                     matchAsignadoFuera &&
                     matchEstPluz &&
                     matchCapaSed &&
@@ -1962,6 +1964,8 @@
             if (tdCtrlEmpresa) tdCtrlEmpresa.reset();
             if (tdCtrlFalla) tdCtrlFalla.reset();
             if (tdCtrlEstado) tdCtrlEstado.reset();
+            if (typeof tdCtrlDistrito !== 'undefined' && tdCtrlDistrito) tdCtrlDistrito.reset();
+            else if (typeof window !== 'undefined' && window.tdCtrlDistrito) window.tdCtrlDistrito.reset();
             if (typeof tdCtrlEstadoPluz !== 'undefined' && tdCtrlEstadoPluz) tdCtrlEstadoPluz.reset();
             else if (typeof window !== 'undefined' && window.tdCtrlEstadoPluz) window.tdCtrlEstadoPluz.reset();
             if (typeof tdCtrlCapaSed !== 'undefined' && tdCtrlCapaSed) tdCtrlCapaSed.reset();
