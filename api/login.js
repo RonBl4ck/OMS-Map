@@ -75,6 +75,12 @@ const handler = async (req, res) => {
 
         const cleanUser = String(user).trim().toUpperCase();
         const cleanPass = String(password).trim();
+        if (process.env.VERCEL === '1') {
+            const reqIp = (req.headers && (req.headers['x-forwarded-for'] || req.headers['x-real-ip'])) || '-';
+            const reqUa = (req.headers && req.headers['user-agent']) || '-';
+            const reqOrigin = (req.headers && (req.headers['origin'] || req.headers['referer'])) || '-';
+            console.log(`[diag:login] user=${cleanUser} ip=${reqIp} origin=${reqOrigin} ua=${reqUa}`);
+        }
 
         // 3. Cuando no hay usuarios configurados en Sheets ni config.json
         if (!users || users.length === 0) {
