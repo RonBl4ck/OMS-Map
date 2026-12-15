@@ -180,19 +180,24 @@ test('DistrictAlertsService genera 1 alerta por distrito con ES_NUEVO_CORTE=SI, 
     assert.equal(alerts[1].message, 'Desde las 15:05 hasta las 15:08, aparecieron 2 pendientes en LIMA');
 });
 
-test('DistrictAlertsService descarta pop-ups de forma independiente por distrito y se reactiva al cambiar el corte', () => {
-    const storage = createMemoryStorage();
+test('DistrictAlertsService descarta pop-ups en memoria por distrito y vuelve a mostrarlos tras recarga o cambio de corte', () => {
+    DistrictAlertsService.resetSessionDismissals();
     const cut1 = '15/12/2026 15:08:33';
     const cut2 = '15/12/2026 15:20:00';
 
-    DistrictAlertsService.dismissDistrictForCut(cut1, 'RIMAC', storage);
+    DistrictAlertsService.dismissDistrictForCut(cut1, 'RIMAC');
 
-    const dismissedCut1 = DistrictAlertsService.getDismissedDistrictsForCut(cut1, storage);
+    const dismissedCut1 = DistrictAlertsService.getDismissedDistrictsForCut(cut1);
     assert.equal(dismissedCut1.has('RIMAC'), true);
     assert.equal(dismissedCut1.has('LIMA'), false);
 
-    const dismissedCut2 = DistrictAlertsService.getDismissedDistrictsForCut(cut2, storage);
+    // Al cambiar el corte se reactivan todos
+    const dismissedCut2 = DistrictAlertsService.getDismissedDistrictsForCut(cut2);
     assert.equal(dismissedCut2.size, 0);
+
+    // Al recargar la página (reset de memoria), vuelve a mostrarse incluso en el mismo corte
+    DistrictAlertsService.resetSessionDismissals();
+    assert.equal(DistrictAlertsService.getDismissedDistrictsForCut(cut1).size, 0);
 });
 
 test('Contrato en Apps Script, index.html y 10-map.js presente', () => {

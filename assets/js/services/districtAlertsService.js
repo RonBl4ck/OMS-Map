@@ -25,6 +25,12 @@
 
     let _configuredDistricts = [];
     let _lastAlertsState = [];
+    let _dismissedCutId = '';
+    let _dismissedDistricts = new Set();
+
+    if (typeof localStorage !== 'undefined' && typeof localStorage.removeItem === 'function') {
+        try { localStorage.removeItem(DISMISSED_STORAGE_KEY); } catch (_) {}
+    }
 
     function cleanText(val) {
         if (val === null || val === undefined) return '';
@@ -220,29 +226,49 @@
     }
 
     function getDismissedDistrictsForCut(cutId, storageObj) {
-        const store = storageObj || (typeof localStorage !== 'undefined' ? localStorage : null);
         const cleanCut = cleanText(cutId);
-        if (!cleanCut || !store) return new Set();
-        const saved = readStorageJson(store, DISMISSED_STORAGE_KEY);
-        if (!saved || cleanText(saved.cutId) !== cleanCut || !Array.isArray(saved.districts)) {
+        if (!cleanCut) return new Set();
+
+        if (storageObj) {
+            const saved = readStorageJson(storageObj, DISMISSED_STORAGE_KEY);
+            if (!saved || cleanText(saved.cutId) !== cleanCut || !Array.isArray(saved.districts)) {
+                return new Set();
+            }
+            return new Set(saved.districts.map(normalizeDistrictKey).filter(Boolean));
+        }
+
+        if (_dismissedCutId !== cleanCut) {
             return new Set();
         }
-        return new Set(saved.districts.map(normalizeDistrictKey).filter(Boolean));
+        return new Set(_dismissedDistricts);
     }
 
     function dismissDistrictForCut(cutId, districtKey, storageObj) {
-        const store = storageObj || (typeof localStorage !== 'undefined' ? localStorage : null);
         const cleanCut = cleanText(cutId);
         const cleanDistKey = normalizeDistrictKey(districtKey);
-        if (!cleanCut || !cleanDistKey || !store) return new Set();
+        if (!cleanCut || !cleanDistKey) return new Set();
 
-        const currentSet = getDismissedDistrictsForCut(cleanCut, store);
-        currentSet.add(cleanDistKey);
-        writeStorageJson(store, DISMISSED_STORAGE_KEY, {
-            cutId: cleanCut,
-            districts: Array.from(currentSet)
-        });
-        return currentSet;
+        if (storageObj) {
+            const currentSet = getDismissedDistrictsForCut(cleanCut, storageObj);
+            currentSet.add(cleanDistKey);
+            writeStorageJson(storageObj, DISMISSED_STORAGE_KEY, {
+                cutId: cleanCut,
+                districts: Array.from(currentSet)
+            });
+            return currentSet;
+        }
+
+        if (_dismissedCutId !== cleanCut) {
+            _dismissedCutId = cleanCut;
+            _dismissedDistricts = new Set();
+        }
+        _dismissedDistricts.add(cleanDistKey);
+        return new Set(_dismissedDistricts);
+    }
+
+    function resetSessionDismissals() {
+        _dismissedCutId = '';
+        _dismissedDistricts = new Set();
     }
 
     function isAdminUser() {
@@ -504,6 +530,7 @@
         buildDistrictAlerts,
         getDismissedDistrictsForCut,
         dismissDistrictForCut,
+        resetSessionDismissals,
         getConfiguredDistricts,
         setConfiguredDistricts,
         loadConfiguredDistrictsFromApi,
