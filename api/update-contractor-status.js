@@ -603,12 +603,6 @@ const handler = async (req, res) => {
             const scope = getQueryParam(req, 'scope').toLowerCase();
             const forceParam = getQueryParam(req, 'force');
             const forceRefresh = forceParam === '1' || forceParam.toLowerCase() === 'true';
-            if (process.env.VERCEL === '1') {
-                const reqIp = (req.headers && (req.headers['x-forwarded-for'] || req.headers['x-real-ip'])) || '-';
-                const reqUa = (req.headers && req.headers['user-agent']) || '-';
-                const reqReferer = (req.headers && (req.headers['referer'] || req.headers['origin'])) || '-';
-                console.log(`[diag:contractor-get] user=${tokenUser || '-'} role=${tokenRole} contr=${tokenContractorUpper || '-'} scope=${scope || 'live'} force=${forceRefresh ? 1 : 0} ip=${reqIp} ref=${reqReferer} ua=${reqUa}`);
-            }
 
             if (scope === 'closures') {
                 const cerrarOmsSpreadsheetId =
@@ -632,6 +626,7 @@ const handler = async (req, res) => {
                     (existingClosures.serializedByScope.has(scopeSuffix) ||
                         (Array.isArray(existingClosures.rawCierreOmsRows) && Array.isArray(existingClosures.rawContractorClosedRows)))
                 ) {
+                    res.setHeader('Cache-Control', 'private, max-age=300');
                     return sendRawJson(res, 200, buildSerializedClosuresResponse(existingClosures, tokenRole, tokenContractorUpper));
                 }
 
@@ -710,6 +705,9 @@ const handler = async (req, res) => {
                     return entry;
                 });
 
+                if (!forceRefresh) {
+                    res.setHeader('Cache-Control', 'private, max-age=300');
+                }
                 return sendRawJson(res, 200, buildSerializedClosuresResponse(closuresEntry, tokenRole, tokenContractorUpper));
             }
 

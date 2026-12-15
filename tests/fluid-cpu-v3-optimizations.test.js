@@ -191,3 +191,149 @@ test('v3: refreshLiveOmsData preserva caché de sed-layers y sed-bitacora y 60-a
         global.loadData = prevLoadData;
     }
 });
+
+test('v3: update-contractor-status emite Cache-Control private max-age=300 solo en scope=closures sin force y mantiene no-store en live', async () => {
+    const handler = require('../api/update-contractor-status.js');
+    handler._clearContractorStatusCache();
+
+    const alfacoToken = createAuthToken({ user: 'sup_alfaco', role: 'contractor', contractor: 'ALFACO' });
+    const originalFetch = global.fetch;
+
+    global.fetch = async (url) => {
+        const u = String(url);
+        if (u.includes('action=get_contractor_closures')) {
+            return {
+                ok: true,
+                status: 200,
+                async text() {
+                    return JSON.stringify({
+                        success: true,
+                        closuresSupported: true,
+                        filteredByEmpresa: 'ALFACO',
+                        cierreOmsRows: [{ Ticket: 'C-1', Empresa: 'ALFACO' }],
+                        contractorClosedRows: []
+                    });
+                }
+            };
+        }
+        return {
+            ok: true,
+            status: 200,
+            async text() {
+                return JSON.stringify({
+                    success: true,
+                    liveSupported: true,
+                    filteredByEmpresa: 'ALFACO',
+                    rows: [{ Ticket: 'L-1', Empresa: 'ALFACO', Estado: 'EN CAMINO' }]
+                });
+            }
+        };
+    };
+
+    try {
+        await withEnv({
+            CONTRACTOR_SUPERVISION_ENABLED: 'ALFACO',
+            GOOGLE_SCRIPT_CONTRACTOR_URL: 'https://script.google.com/macros/s/test-cc-closures/exec'
+        }, async () => {
+            const rClosures1 = createMockRes();
+            await handler({
+                method: 'GET',
+                url: '/api/update-contractor-status?scope=closures',
+                headers: { authorization: `Bearer ${alfacoToken}` }
+            }, rClosures1);
+            assert.equal(rClosures1.getStatus(), 200);
+            assert.equal(rClosures1.getHeaders()['cache-control'], 'private, max-age=300');
+
+            // Hit de caché en closures también mantiene private, max-age=300
+            const rClosures2 = createMockRes();
+            await handler({
+                method: 'GET',
+                url: '/api/update-contractor-status?scope=closures',
+                headers: { authorization: `Bearer ${alfacoToken}` }
+            }, rClosures2);
+            assert.equal(rClosures2.getStatus(), 200);
+            assert.equal(rClosures2.getHeaders()['cache-control'], 'private, max-age=300');
+
+            // ?force=1 en closures mantiene no-store
+            const rClosuresForce = createMockRes();
+            await handler({
+                method: 'GET',
+                url: '/api/update-contractor-status?scope=closures&force=1',
+                headers: { authorization: `Bearer ${alfacoToken}` }
+            }, rClosuresForce);
+            assert.equal(rClosuresForce.getStatus(), 200);
+            assert.equal(rClosuresForce.getHeaders()['cache-control'], 'private, no-cache, no-store, must-revalidate');
+
+            // scope=live siempre mantiene no-store para evitar F5 stale tras guardar
+            const rLive = createMockRes();
+            await handler({
+                method: 'GET',
+                url: '/api/update-contractor-status',
+                headers: { authorization: `Bearer ${alfacoToken}` }
+            }, rLive);
+            assert.equal(rLive.getStatus(), 200);
+            assert.equal(rLive.getHeaders()['cache-control'], 'private, no-cache, no-store, must-revalidate');
+        });
+    } finally {
+        handler._clearContractorStatusCache();
+        global.fetch = originalFetch;
+    }
+});
+
+test('v3: loadContractorClosureHistory usa caché en RAM (20m) incluso si sessionStorage.setItem falla por cuota', async () => {
+    const prevSession = global.sessionStorage;
+    const prevFetch = global.fetch;
+    const prevActive = global.CONTRACTOR_SUPERVISION_ACTIVE;
+
+    const sessionMap = new Map([
+        ['oms_auth_token', 'tok-ram-test'],
+        ['oms_user_role', 'contractor']
+    ]);
+    global.sessionStorage = {
+        getItem: (k) => sessionMap.has(k) ? sessionMap.get(k) : null,
+        setItem: () => { throw new Error('QuotaExceededError'); },
+        removeItem: (k) => sessionMap.delete(k)
+    };
+    global.CONTRACTOR_SUPERVISION_ACTIVE = true;
+
+    let apiCalls = 0;
+    global.fetch = async () => {
+        apiCalls += 1;
+        return {
+            ok: true,
+            status: 200,
+            async json() {
+                return {
+                    success: true,
+                    cierreOmsRows: [{ Ticket: 'T-RAM-1' }],
+                    contractorClosedRows: [{ Ticket: 'T-RAM-2' }]
+                };
+            }
+        };
+    };
+
+    try {
+        const authMod = require('../assets/js/60-auth.js');
+        if (typeof authMod._clearContractorClosuresMemCache === 'function') {
+            authMod._clearContractorClosuresMemCache();
+        }
+
+        const res1 = await authMod.loadContractorClosureHistory();
+        assert.equal(res1.success, true);
+        assert.equal(apiCalls, 1);
+
+        // Segunda llamada sin forceRefresh debe usar RAM aunque sessionStorage falló
+        const res2 = await authMod.loadContractorClosureHistory();
+        assert.equal(res2.success, true);
+        assert.equal(res2.fromCache, true);
+        assert.equal(apiCalls, 1, 'Caché en RAM debe evitar segunda llamada a /api/update-contractor-status?scope=closures');
+    } finally {
+        const authMod = require('../assets/js/60-auth.js');
+        if (typeof authMod._clearContractorClosuresMemCache === 'function') {
+            authMod._clearContractorClosuresMemCache();
+        }
+        global.sessionStorage = prevSession;
+        global.fetch = prevFetch;
+        global.CONTRACTOR_SUPERVISION_ACTIVE = prevActive;
+    }
+});

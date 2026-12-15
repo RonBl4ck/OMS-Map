@@ -9,6 +9,13 @@ const CONTRACTOR_CLOSURES_CACHE_TTL_MS = 20 * 60 * 1000;
 const CONTRACTOR_LIVE_SILENT_REFRESH_MS = 10 * 60 * 1000;
 const PERSISTED_SESSION_KEY = 'oms_persisted_session_v1';
 let _lastSilentContractorLogsFetchAt = 0;
+let _contractorClosuresMemCache = null;
+let _contractorClosuresInFlight = null;
+
+function _clearContractorClosuresMemCache() {
+    _contractorClosuresMemCache = null;
+    _contractorClosuresInFlight = null;
+}
 
 function decodeAuthTokenExp(token) {
     if (typeof token !== 'string' || !token) return null;
@@ -645,6 +652,7 @@ async function fetchDirectGvizCsvRows(url, fetchFn) {
 async function loadContractorClosureHistory(options = {}) {
     const forceRefresh = Boolean(options && options.forceRefresh);
     if (typeof CONTRACTOR_SUPERVISION_ACTIVE === 'undefined' || !CONTRACTOR_SUPERVISION_ACTIVE) {
+        _contractorClosuresMemCache = null;
         if (typeof window !== 'undefined') {
             window.contractorCierreOmsRecords = [];
             window.contractorClosedHistoryRecords = [];
@@ -666,116 +674,7 @@ async function loadContractorClosureHistory(options = {}) {
         return { success: false, cierreOmsRows: [], contractorClosedRows: [] };
     }
 
-    if (!forceRefresh) {
-        const cached = getSessionCache('oms_contractor_closures_v1', CONTRACTOR_CLOSURES_CACHE_TTL_MS);
-        if (cached && Array.isArray(cached.cierreOmsRows) && Array.isArray(cached.contractorClosedRows)) {
-            if (typeof window !== 'undefined') {
-                window.contractorCierreOmsRecords = cached.cierreOmsRows;
-                window.contractorClosedHistoryRecords = cached.contractorClosedRows;
-            } else if (typeof globalThis !== 'undefined') {
-                globalThis.contractorCierreOmsRecords = cached.cierreOmsRows;
-                globalThis.contractorClosedHistoryRecords = cached.contractorClosedRows;
-            }
-            if (typeof omsStore !== 'undefined' && typeof omsStore.setState === 'function') {
-                omsStore.setState({
-                    contractorCierreOmsRecords: cached.cierreOmsRows,
-                    contractorClosedHistoryRecords: cached.contractorClosedRows
-                });
-            }
-            if (typeof renderContratistaView === 'function') {
-                renderContratistaView();
-            } else if (typeof window !== 'undefined' && typeof window.renderContratistaView === 'function') {
-                window.renderContratistaView();
-            }
-            return {
-                success: true,
-                cierreOmsRows: cached.cierreOmsRows,
-                contractorClosedRows: cached.contractorClosedRows,
-                fromCache: true
-            };
-        }
-    }
-
-    try {
-        const fetchFn = typeof fetchWithTimeout === 'function'
-            ? (url, opts) => fetchWithTimeout(url, opts, 12000)
-            : (url, opts) => fetch(url, opts);
-
-        const currentRole = String((typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('oms_user_role') : '') || '').trim().toLowerCase();
-        const directCierreUrl = (typeof window !== 'undefined' && window.GOOGLE_SHEET_CIERRE_OMS_URL)
-            ? window.GOOGLE_SHEET_CIERRE_OMS_URL
-            : (typeof globalThis !== 'undefined' ? globalThis.GOOGLE_SHEET_CIERRE_OMS_URL : '');
-        const directClosedUrl = (typeof window !== 'undefined' && window.GOOGLE_SHEET_CONTRACTOR_CLOSED_URL)
-            ? window.GOOGLE_SHEET_CONTRACTOR_CLOSED_URL
-            : (typeof globalThis !== 'undefined' ? globalThis.GOOGLE_SHEET_CONTRACTOR_CLOSED_URL : '');
-
-        if (
-            currentRole === 'admin' &&
-            directCierreUrl &&
-            directClosedUrl &&
-            directCierreUrl.includes('gviz/tq') &&
-            directClosedUrl.includes('gviz/tq') &&
-            !directCierreUrl.includes('/pub') &&
-            !directClosedUrl.includes('/pub') &&
-            typeof Papa !== 'undefined' &&
-            typeof Papa.parse === 'function'
-        ) {
-            const [cierreDirect, closedDirect] = await Promise.all([
-                fetchDirectGvizCsvRows(directCierreUrl, fetchFn),
-                fetchDirectGvizCsvRows(directClosedUrl, fetchFn)
-            ]);
-            if (cierreDirect.ok && closedDirect.ok) {
-                const cierreOmsRows = cierreDirect.rows;
-                const contractorClosedRows = closedDirect.rows;
-                setSessionCache('oms_contractor_closures_v1', { cierreOmsRows, contractorClosedRows });
-                if (typeof window !== 'undefined') {
-                    window.contractorCierreOmsRecords = cierreOmsRows;
-                    window.contractorClosedHistoryRecords = contractorClosedRows;
-                } else if (typeof globalThis !== 'undefined') {
-                    globalThis.contractorCierreOmsRecords = cierreOmsRows;
-                    globalThis.contractorClosedHistoryRecords = contractorClosedRows;
-                }
-                if (typeof omsStore !== 'undefined' && typeof omsStore.setState === 'function') {
-                    omsStore.setState({
-                        contractorCierreOmsRecords: cierreOmsRows,
-                        contractorClosedHistoryRecords: contractorClosedRows
-                    });
-                }
-                console.log(`📦 [Historial Cierres Directo gviz] CIERRE_OMS: ${cierreOmsRows.length} | CERRADOS: ${contractorClosedRows.length}`);
-                if (typeof renderContratistaView === 'function') {
-                    renderContratistaView();
-                } else if (typeof window !== 'undefined' && typeof window.renderContratistaView === 'function') {
-                    window.renderContratistaView();
-                }
-                return { success: true, cierreOmsRows, contractorClosedRows, directGviz: true };
-            }
-        }
-
-        const closuresUrl = forceRefresh
-            ? '/api/update-contractor-status?scope=closures&force=1'
-            : '/api/update-contractor-status?scope=closures';
-
-        const resp = await fetchFn(closuresUrl, {
-            method: 'GET',
-            headers: {
-                'Authorization': `Bearer ${token}`
-            }
-        });
-
-        if (!resp || !resp.ok) {
-            return { success: false, cierreOmsRows: [], contractorClosedRows: [] };
-        }
-
-        const data = await resp.json();
-        if (!data || !data.success) {
-            return { success: false, cierreOmsRows: [], contractorClosedRows: [] };
-        }
-
-        const cierreOmsRows = Array.isArray(data.cierreOmsRows) ? data.cierreOmsRows : [];
-        const contractorClosedRows = Array.isArray(data.contractorClosedRows) ? data.contractorClosedRows : [];
-
-        setSessionCache('oms_contractor_closures_v1', { cierreOmsRows, contractorClosedRows });
-
+    const applyClosuresToStateAndRender = (cierreOmsRows, contractorClosedRows) => {
         if (typeof window !== 'undefined') {
             window.contractorCierreOmsRecords = cierreOmsRows;
             window.contractorClosedHistoryRecords = contractorClosedRows;
@@ -783,27 +682,153 @@ async function loadContractorClosureHistory(options = {}) {
             globalThis.contractorCierreOmsRecords = cierreOmsRows;
             globalThis.contractorClosedHistoryRecords = contractorClosedRows;
         }
-
         if (typeof omsStore !== 'undefined' && typeof omsStore.setState === 'function') {
             omsStore.setState({
                 contractorCierreOmsRecords: cierreOmsRows,
                 contractorClosedHistoryRecords: contractorClosedRows
             });
         }
-
-        console.log(`📦 [Historial Cierres Contratista] CIERRE_OMS: ${cierreOmsRows.length} | CERRADOS: ${contractorClosedRows.length}`);
-
         if (typeof renderContratistaView === 'function') {
             renderContratistaView();
         } else if (typeof window !== 'undefined' && typeof window.renderContratistaView === 'function') {
             window.renderContratistaView();
         }
+    };
 
-        return { success: true, cierreOmsRows, contractorClosedRows };
-    } catch (e) {
-        console.warn("⚠️ No se pudo cargar historial de cierres de contratista:", e);
-        return { success: false, cierreOmsRows: [], contractorClosedRows: [] };
+    if (!forceRefresh) {
+        if (
+            _contractorClosuresMemCache &&
+            _contractorClosuresMemCache.token === token &&
+            (Date.now() - _contractorClosuresMemCache.ts) < CONTRACTOR_CLOSURES_CACHE_TTL_MS
+        ) {
+            applyClosuresToStateAndRender(
+                _contractorClosuresMemCache.cierreOmsRows,
+                _contractorClosuresMemCache.contractorClosedRows
+            );
+            return {
+                success: true,
+                cierreOmsRows: _contractorClosuresMemCache.cierreOmsRows,
+                contractorClosedRows: _contractorClosuresMemCache.contractorClosedRows,
+                fromCache: true
+            };
+        }
+
+        const cached = getSessionCache('oms_contractor_closures_v1', CONTRACTOR_CLOSURES_CACHE_TTL_MS);
+        if (cached && Array.isArray(cached.cierreOmsRows) && Array.isArray(cached.contractorClosedRows)) {
+            _contractorClosuresMemCache = {
+                ts: Date.now(),
+                token,
+                cierreOmsRows: cached.cierreOmsRows,
+                contractorClosedRows: cached.contractorClosedRows
+            };
+            applyClosuresToStateAndRender(cached.cierreOmsRows, cached.contractorClosedRows);
+            return {
+                success: true,
+                cierreOmsRows: cached.cierreOmsRows,
+                contractorClosedRows: cached.contractorClosedRows,
+                fromCache: true
+            };
+        }
+
+        if (_contractorClosuresInFlight) {
+            return _contractorClosuresInFlight;
+        }
     }
+
+    const runFetch = (async () => {
+        try {
+            const fetchFn = typeof fetchWithTimeout === 'function'
+                ? (url, opts) => fetchWithTimeout(url, opts, 12000)
+                : (url, opts) => fetch(url, opts);
+
+            const currentRole = String((typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('oms_user_role') : '') || '').trim().toLowerCase();
+            const directCierreUrl = (typeof window !== 'undefined' && window.GOOGLE_SHEET_CIERRE_OMS_URL)
+                ? window.GOOGLE_SHEET_CIERRE_OMS_URL
+                : (typeof globalThis !== 'undefined' ? globalThis.GOOGLE_SHEET_CIERRE_OMS_URL : '');
+            const directClosedUrl = (typeof window !== 'undefined' && window.GOOGLE_SHEET_CONTRACTOR_CLOSED_URL)
+                ? window.GOOGLE_SHEET_CONTRACTOR_CLOSED_URL
+                : (typeof globalThis !== 'undefined' ? globalThis.GOOGLE_SHEET_CONTRACTOR_CLOSED_URL : '');
+
+            if (
+                currentRole === 'admin' &&
+                directCierreUrl &&
+                directClosedUrl &&
+                directCierreUrl.includes('gviz/tq') &&
+                directClosedUrl.includes('gviz/tq') &&
+                !directCierreUrl.includes('/pub') &&
+                !directClosedUrl.includes('/pub') &&
+                typeof Papa !== 'undefined' &&
+                typeof Papa.parse === 'function'
+            ) {
+                const [cierreDirect, closedDirect] = await Promise.all([
+                    fetchDirectGvizCsvRows(directCierreUrl, fetchFn),
+                    fetchDirectGvizCsvRows(directClosedUrl, fetchFn)
+                ]);
+                if (cierreDirect.ok && closedDirect.ok) {
+                    const cierreOmsRows = cierreDirect.rows;
+                    const contractorClosedRows = closedDirect.rows;
+                    _contractorClosuresMemCache = {
+                        ts: Date.now(),
+                        token,
+                        cierreOmsRows,
+                        contractorClosedRows
+                    };
+                    setSessionCache('oms_contractor_closures_v1', { cierreOmsRows, contractorClosedRows });
+                    applyClosuresToStateAndRender(cierreOmsRows, contractorClosedRows);
+                    console.log(`📦 [Historial Cierres Directo gviz] CIERRE_OMS: ${cierreOmsRows.length} | CERRADOS: ${contractorClosedRows.length}`);
+                    return { success: true, cierreOmsRows, contractorClosedRows, directGviz: true };
+                }
+            }
+
+            const closuresUrl = forceRefresh
+                ? '/api/update-contractor-status?scope=closures&force=1'
+                : '/api/update-contractor-status?scope=closures';
+
+            const resp = await fetchFn(closuresUrl, {
+                method: 'GET',
+                headers: {
+                    'Authorization': `Bearer ${token}`
+                }
+            });
+
+            if (!resp || !resp.ok) {
+                return { success: false, cierreOmsRows: [], contractorClosedRows: [] };
+            }
+
+            const data = await resp.json();
+            if (!data || !data.success) {
+                return { success: false, cierreOmsRows: [], contractorClosedRows: [] };
+            }
+
+            const cierreOmsRows = Array.isArray(data.cierreOmsRows) ? data.cierreOmsRows : [];
+            const contractorClosedRows = Array.isArray(data.contractorClosedRows) ? data.contractorClosedRows : [];
+
+            _contractorClosuresMemCache = {
+                ts: Date.now(),
+                token,
+                cierreOmsRows,
+                contractorClosedRows
+            };
+            setSessionCache('oms_contractor_closures_v1', { cierreOmsRows, contractorClosedRows });
+            applyClosuresToStateAndRender(cierreOmsRows, contractorClosedRows);
+
+            console.log(`📦 [Historial Cierres Contratista] CIERRE_OMS: ${cierreOmsRows.length} | CERRADOS: ${contractorClosedRows.length}`);
+
+            return { success: true, cierreOmsRows, contractorClosedRows };
+        } catch (e) {
+            console.warn("⚠️ No se pudo cargar historial de cierres de contratista:", e);
+            return { success: false, cierreOmsRows: [], contractorClosedRows: [] };
+        } finally {
+            if (_contractorClosuresInFlight === runFetch) {
+                _contractorClosuresInFlight = null;
+            }
+        }
+    })();
+
+    if (!forceRefresh) {
+        _contractorClosuresInFlight = runFetch;
+    }
+    return runFetch;
 }
 
 if (typeof window !== 'undefined') {
@@ -1510,6 +1535,7 @@ async function refreshLiveOmsData(options = {}) {
             storage.removeItem('oms_supervisor_csv');
             storage.removeItem('oms_contractor_supervisor_csv');
             if (!options.silent) {
+                _contractorClosuresMemCache = null;
                 storage.removeItem('oms_contractor_live_logs_v1');
                 storage.removeItem('oms_contractor_closures_v1');
             }
@@ -1777,6 +1803,7 @@ if (typeof module !== 'undefined' && module.exports) {
         hydrateSessionFromLocalStorage,
         clearPersistedSession,
         loadContractorClosureHistory,
+        _clearContractorClosuresMemCache,
         shouldLoadContractorLogsInCurrentView,
         canUseDirectGvizForContractorLogs,
         get omsRecordsByTicketMap() {
