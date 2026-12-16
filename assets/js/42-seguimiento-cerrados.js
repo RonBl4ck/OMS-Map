@@ -267,8 +267,8 @@
             if (globalFilters.selectedDate && globalFilters.selectedDate !== '7D') {
                 if (row.diaDmy !== globalFilters.selectedDate) return false;
             } else if (Array.isArray(globalFilters.availableDays) && globalFilters.availableDays.length > 0) {
-                const last7 = new Set(globalFilters.availableDays.slice(0, 7));
-                if (row.diaDmy && !last7.has(row.diaDmy)) return false;
+                const windowDays = new Set(globalFilters.availableDays.slice(0, 8));
+                if (row.diaDmy && !windowDays.has(row.diaDmy)) return false;
             }
 
             // 2. Rango horario (Desde / Hasta)

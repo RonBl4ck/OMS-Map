@@ -777,7 +777,7 @@
      * Fallback para desglose diario de los últimos 7 días.
      */
     function generateDailyBreakdownFallback(pendientes, ejecutados, options) {
-        const availableDays = getDaysList(ejecutados, pendientes).slice(0, 7).reverse();
+        const availableDays = getDaysList(ejecutados, pendientes).slice(0, 8).reverse();
         const contractor = (options.contractor && options.contractor !== 'ALL' && options.contractor !== '*') 
             ? String(options.contractor).toUpperCase() : null;
 
@@ -2321,7 +2321,7 @@
     function syncToolbarControls(isAdmin, availableDays, contractors, fallasList, fallasRealesList) {
         const dateSelect = document.getElementById('segdiaSelectDate');
         if (dateSelect) {
-            const desiredHtml = `<option value="7D">Últimos 7 Días</option>`
+            const desiredHtml = `<option value="7D">Hoy + 7 días</option>`
                 + availableDays.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join('');
             if (dateSelect.dataset.sig !== availableDays.join('|')) {
                 dateSelect.innerHTML = desiredHtml;
@@ -2518,7 +2518,7 @@
         let cardTitleA = 'Balance Horario de Flujo (00:00 - 23:00)';
         let cardDescA = 'Ingresos vs. Cierres agrupados por hora del día seleccionado';
         if (isWeek) {
-            cardTitleA = 'Evolución Diaria (Últimos 7 Días)';
+            cardTitleA = 'Evolución Diaria (Hoy + 7 Días Anteriores)';
             cardDescA = 'Ingresos (Azul PLUZ) vs. Cierres (Verde PLUZ) por jornada';
         } else if (isSingleDayAllContractors) {
             cardTitleA = 'Casos Ingresados vs. Cerrados por Contratista';
@@ -2529,7 +2529,7 @@
         }
 
         const cardTitleB = isWeek ? 'Cierres por Contratista (Semana)' : 'Evolución diaria';
-        const cardDescB = isWeek ? 'Producción acumulada de contratistas en los últimos 7 días' : 'Flujo de inventario: Inicial, Nuevos, Intradía, Backlog y Remanente final';
+        const cardDescB = isWeek ? 'Producción acumulada de contratistas (hoy + 7 días anteriores)' : 'Flujo de inventario: Inicial, Nuevos, Intradía, Backlog y Remanente final';
 
         // 1. Renderizar KPIs + Gráficos
         const isInitialEmpty = pendientes.length === 0 && ejecutados.length === 0;
@@ -2547,18 +2547,18 @@
                     <div class="segdia-bento-kpis">
                         <div class="segdia-kpi-card is-ingresos">
                             <div class="segdia-kpi-head">
-                                <span class="segdia-kpi-label">${isWeek ? 'Ingresos (7 Días)' : 'Ingresos del Día'}</span>
+                                <span class="segdia-kpi-label">${isWeek ? 'Ingresos (Hoy + 7D)' : 'Ingresos del Día'}</span>
                             </div>
                             <div class="segdia-kpi-val"${kpiLoadingAttr}>${kpiIngresosVal}</div>
                             <div class="segdia-kpi-sub">
                                 <span class="segdia-pill pill-blue">Nuevos tickets</span>
-                                <span>${isWeek ? 'semana móvil 7D' : 'registrados en fecha'}</span>
+                                <span>${isWeek ? 'hoy + 7 días previos' : 'registrados en fecha'}</span>
                             </div>
                         </div>
 
                         <div class="segdia-kpi-card is-cierres">
                             <div class="segdia-kpi-head">
-                                <span class="segdia-kpi-label">${isWeek ? 'Cierres (7 Días)' : 'Cierres del Día'}</span>
+                                <span class="segdia-kpi-label">${isWeek ? 'Cierres (Hoy + 7D)' : 'Cierres del Día'}</span>
                             </div>
                             <div class="segdia-kpi-val"${kpiLoadingAttr}>${kpiCierresVal}</div>
                             <div class="segdia-kpi-sub">

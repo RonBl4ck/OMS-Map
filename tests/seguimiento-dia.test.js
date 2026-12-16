@@ -426,7 +426,7 @@ test('getRecurrentSeds7D: agrupa, filtra por 7 días y ordena priorizando pendie
 });
 
 test('calculateDailyProductivity: soporte para modo 7D y * con dailyBreakdown y contractorBreakdown', () => {
-    // Dataset con incidencias a lo largo de 7 días (27/10/2026 al 02/11/2026)
+    // Dataset con incidencias a lo largo de 8 días (26/10/2026 al 02/11/2026, lunes a lunes)
     const pendientes = [
         {
             ticket: 'P-1',
@@ -443,7 +443,13 @@ test('calculateDailyProductivity: soporte para modo 7D y * con dailyBreakdown y 
             'Hora de inicio': '30/10/2026 09:00:00',
             Contratista: 'LARI'
         },
-        // Pendiente fuera de la ventana de 7 días (hace 10 días: 23/10/2026)
+        // Pendiente el día 1 de la ventana (7 días antes de 02/11/2026: 26/10/2026)
+        {
+            ticket: 'P-DAY0',
+            'Hora de inicio': '26/10/2026 08:30:00',
+            Contratista: 'LARI'
+        },
+        // Pendiente fuera de la ventana de 8 días (hace 10 días: 23/10/2026)
         {
             ticket: 'P-OLD',
             'Hora de inicio': '23/10/2026 08:00:00',
@@ -473,7 +479,7 @@ test('calculateDailyProductivity: soporte para modo 7D y * con dailyBreakdown y 
             'Hora de restauración': '28/10/2026 12:00:00',
             Contratista: 'DOMINION'
         },
-        // Ejecutado fuera de la ventana de 7 días
+        // Ejecutado fuera de la ventana de 8 días
         {
             ticket: 'E-OLD',
             'Hora de inicio': '10/10/2026 08:00:00',
@@ -491,14 +497,15 @@ test('calculateDailyProductivity: soporte para modo 7D y * con dailyBreakdown y 
     assert.equal(stats7D.is7D, true);
     assert.equal(stats7D.date, '7D');
 
-    // dailyBreakdown: debe tener exactamente 7 elementos cronológicos
+    // dailyBreakdown: debe tener exactamente 8 elementos cronológicos (hoy + 7 días anteriores)
     assert.ok(Array.isArray(stats7D.dailyBreakdown), 'dailyBreakdown debe ser un arreglo');
-    assert.equal(stats7D.dailyBreakdown.length, 7, 'dailyBreakdown debe contener los últimos 7 días');
+    assert.equal(stats7D.dailyBreakdown.length, 8, 'dailyBreakdown debe contener hoy + los 7 días anteriores');
 
     const expectedDates = [
-        '27/10/2026', '28/10/2026', '29/10/2026', '30/10/2026', '31/10/2026', '1/11/2026', '2/11/2026'
+        '26/10/2026', '27/10/2026', '28/10/2026', '29/10/2026', '30/10/2026', '31/10/2026', '1/11/2026', '2/11/2026'
     ];
     assert.deepEqual(stats7D.dailyBreakdown.map(d => d.date), expectedDates, 'dailyBreakdown debe estar ordenado cronológicamente');
+    assert.equal(stats7D.dailyBreakdown[0].ingresos, 1, 'El día -7 (26/10/2026) debe incluirse en la ventana');
 
     // Comprobar estructura de cada item en dailyBreakdown
     stats7D.dailyBreakdown.forEach(item => {
@@ -540,7 +547,7 @@ test('calculateDailyProductivity: soporte para modo 7D y * con dailyBreakdown y 
         referenceDate: '02/11/2026'
     });
     assert.equal(statsWildcard.is7D, true);
-    assert.equal(statsWildcard.dailyBreakdown.length, 7);
+    assert.equal(statsWildcard.dailyBreakdown.length, 8);
     assert.equal(statsWildcard.ingresosTotal, stats7D.ingresosTotal);
     assert.equal(statsWildcard.cierresTotal, stats7D.cierresTotal);
 });

@@ -529,7 +529,7 @@
 
             const dailyMap = new Map();
             const daysList = [];
-            const numDays = 7;
+            const numDays = 8;
             for (let i = numDays - 1; i >= 0; i--) {
                 const d = new Date(refDateObj.getFullYear(), refDateObj.getMonth(), refDateObj.getDate() - i);
                 const dStr = `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
