@@ -21,7 +21,7 @@
     const DISMISSED_STORAGE_KEY = 'oms_dismissed_district_alerts_v1';
     const CONFIG_BACKUP_STORAGE_KEY = 'oms_district_alerts_config_backup';
     const SESSION_CACHE_KEY = 'oms_config_data_district_alerts';
-    const CACHE_TTL_MS = 5 * 60 * 1000;
+    const CACHE_TTL_MS = 30 * 60 * 1000;
 
     let _configuredDistricts = [];
     let _lastAlertsState = [];

@@ -846,7 +846,7 @@ test('update-contractor-status (GET): filtra estrictamente por contratista, perm
             const resContractor = createMockRes();
             await handler({ method: 'GET', headers: { authorization: `Bearer ${alfacoToken}` } }, resContractor);
             assert.equal(resContractor.getStatus(), 200);
-            assert.match(resContractor.getHeaders()['cache-control'] || '', /no-store/);
+            assert.equal(resContractor.getHeaders()['cache-control'], 'private, max-age=120');
             assert.match(resContractor.getHeaders()['access-control-allow-methods'] || '', /GET/);
             const bodyContractor = resContractor.getJson();
             assert.equal(bodyContractor.success, true);

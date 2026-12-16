@@ -192,7 +192,7 @@ test('v3: refreshLiveOmsData preserva caché de sed-layers y sed-bitacora y 60-a
     }
 });
 
-test('v3: update-contractor-status emite Cache-Control private max-age=300 solo en scope=closures sin force y mantiene no-store en live', async () => {
+test('v3: update-contractor-status emite Cache-Control private max-age=300 en closures y max-age=120 en live sin force (no-store con force=1)', async () => {
     const handler = require('../api/update-contractor-status.js');
     handler._clearContractorStatusCache();
 
@@ -264,7 +264,7 @@ test('v3: update-contractor-status emite Cache-Control private max-age=300 solo 
             assert.equal(rClosuresForce.getStatus(), 200);
             assert.equal(rClosuresForce.getHeaders()['cache-control'], 'private, no-cache, no-store, must-revalidate');
 
-            // scope=live siempre mantiene no-store para evitar F5 stale tras guardar
+            // scope=live sin force emite private, max-age=120; con force=1 mantiene no-store
             const rLive = createMockRes();
             await handler({
                 method: 'GET',
@@ -272,7 +272,16 @@ test('v3: update-contractor-status emite Cache-Control private max-age=300 solo 
                 headers: { authorization: `Bearer ${alfacoToken}` }
             }, rLive);
             assert.equal(rLive.getStatus(), 200);
-            assert.equal(rLive.getHeaders()['cache-control'], 'private, no-cache, no-store, must-revalidate');
+            assert.equal(rLive.getHeaders()['cache-control'], 'private, max-age=120');
+
+            const rLiveForce = createMockRes();
+            await handler({
+                method: 'GET',
+                url: '/api/update-contractor-status?force=1',
+                headers: { authorization: `Bearer ${alfacoToken}` }
+            }, rLiveForce);
+            assert.equal(rLiveForce.getStatus(), 200);
+            assert.equal(rLiveForce.getHeaders()['cache-control'], 'private, no-cache, no-store, must-revalidate');
         });
     } finally {
         handler._clearContractorStatusCache();

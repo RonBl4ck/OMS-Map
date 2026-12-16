@@ -187,6 +187,7 @@ const handler = async (req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,POST');
     res.setHeader('Access-Control-Allow-Headers', 'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version, X-User-Role, Authorization, X-Auth-Token');
+    res.setHeader('Cache-Control', 'private, no-cache, no-store, must-revalidate');
 
     if (req.method === 'OPTIONS') {
         if (typeof res.status === 'function') return res.status(200).end();
@@ -221,6 +222,9 @@ const handler = async (req, res) => {
         if (!forceRefresh && webhookUrl) {
             const cached = sedBitacoraCache.get(webhookUrl);
             if (cached && (Date.now() - cached.fetchedAt) < SED_BITACORA_CACHE_TTL_MS) {
+                if (req.method === 'GET') {
+                    res.setHeader('Cache-Control', 'private, max-age=300');
+                }
                 if (!sedFilter && cached.serializedAll) {
                     return sendRawJson(res, 200, cached.serializedAll);
                 }
@@ -282,6 +286,9 @@ const handler = async (req, res) => {
             return { entries: localEntries, source: 'local', serializedAll: null };
         });
 
+        if (req.method === 'GET' && !forceRefresh) {
+            res.setHeader('Cache-Control', 'private, max-age=300');
+        }
         if (!sedFilter && result.serializedAll) {
             return sendRawJson(res, 200, result.serializedAll);
         }

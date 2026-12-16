@@ -65,6 +65,9 @@ function entryToLiveCacheRow(entry) {
     if (entry.ordenRuta !== undefined) {
         row.Orden_Ruta = entry.ordenRuta;
     }
+    if (entry.closedOms === true || entry.closeOms === true) {
+        row.Cerrado_OMS = 'SI';
+    }
     return row;
 }
 
@@ -726,6 +729,7 @@ const handler = async (req, res) => {
                 (Date.now() - existingLive.ts) < LIVE_LOGS_CACHE_TTL_MS &&
                 (existingLive.serializedByScope.has(liveScopeSuffix) || Array.isArray(existingLive.rawRows))
             ) {
+                res.setHeader('Cache-Control', 'private, max-age=120');
                 return sendRawJson(res, 200, buildSerializedLiveResponse(existingLive, tokenRole, tokenContractorUpper));
             }
 
@@ -789,6 +793,9 @@ const handler = async (req, res) => {
             });
 
             if (liveOutcome.supported && liveOutcome.entry) {
+                if (!forceRefresh) {
+                    res.setHeader('Cache-Control', 'private, max-age=120');
+                }
                 return sendRawJson(res, 200, buildSerializedLiveResponse(liveOutcome.entry, tokenRole, tokenContractorUpper));
             }
             return sendJson(res, 200, { success: true, liveSupported: false, rows: [] });

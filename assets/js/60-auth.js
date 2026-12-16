@@ -42,6 +42,15 @@ function decodeAuthTokenExp(token) {
     }
 }
 
+function isAuthTokenExpired(token) {
+    if (typeof token !== 'string' || !token) return false;
+    const exp = decodeAuthTokenExp(token);
+    if (typeof exp === 'number' && Number.isFinite(exp)) {
+        return Date.now() >= exp;
+    }
+    return false;
+}
+
 function persistSessionToLocalStorage({ token, user, contractor, role, cartoApiKey } = {}) {
     const localStorageRef = (typeof localStorage !== 'undefined') ? localStorage : (typeof window !== 'undefined' ? window.localStorage : null);
     if (!localStorageRef || !token) return;
@@ -63,7 +72,13 @@ function persistSessionToLocalStorage({ token, user, contractor, role, cartoApiK
 
 function hydrateSessionFromLocalStorage() {
     const storage = (typeof sessionStorage !== 'undefined') ? sessionStorage : (typeof window !== 'undefined' ? window.sessionStorage : null);
-    if (storage && storage.getItem('oms_auth_token')) {
+    const existingToken = storage ? storage.getItem('oms_auth_token') : null;
+    if (existingToken) {
+        if (isAuthTokenExpired(existingToken)) {
+            try { storage.removeItem('oms_auth_token'); } catch (_) {}
+            clearPersistedSession();
+            return false;
+        }
         return true;
     }
     const localStorageRef = (typeof localStorage !== 'undefined') ? localStorage : (typeof window !== 'undefined' ? window.localStorage : null);
@@ -791,6 +806,11 @@ async function loadContractorClosureHistory(options = {}) {
                 }
             });
 
+            if (resp && resp.status === 401) {
+                handleAuthUnauthorized();
+                return { success: false, status: 401, cierreOmsRows: [], contractorClosedRows: [] };
+            }
+
             if (!resp || !resp.ok) {
                 return { success: false, cierreOmsRows: [], contractorClosedRows: [] };
             }
@@ -901,6 +921,10 @@ async function loadData(options = {}) {
                         'Authorization': `Bearer ${token}`
                     }
                 }, 12000);
+                if (cfgResp && cfgResp.status === 401 && token) {
+                    handleAuthUnauthorized();
+                    return;
+                }
                 if (cfgResp && cfgResp.ok) {
                     cfg = await cfgResp.json();
                     setSessionCache('oms_config_data_' + userRole, cfg);
@@ -1132,6 +1156,10 @@ async function loadData(options = {}) {
                                 'x-user-role': userRole
                             }
                         }, 10000);
+                        if (resp && resp.status === 401 && token) {
+                            handleAuthUnauthorized();
+                            return;
+                        }
                         if (resp && resp.ok) {
                             const json = await resp.json();
                             if (json && Array.isArray(json.layers)) {
@@ -1561,6 +1589,9 @@ async function refreshLiveOmsData(options = {}) {
                 _contractorClosuresMemCache = null;
                 storage.removeItem('oms_contractor_live_logs_v1');
                 storage.removeItem('oms_contractor_closures_v1');
+                if (typeof ContractorSupervisionService !== 'undefined' && typeof ContractorSupervisionService.clearContractorLiveLogsClientCache === 'function') {
+                    ContractorSupervisionService.clearContractorLiveLogsClientCache();
+                }
             }
         }
 
@@ -1596,17 +1627,56 @@ async function refreshLiveOmsData(options = {}) {
     }
 }
 
-function startLiveOmsAutoRefresh() {
+function stopLiveOmsAutoRefresh() {
     if (_liveOmsAutoRefreshTimer) {
         clearInterval(_liveOmsAutoRefreshTimer);
         _liveOmsAutoRefreshTimer = null;
     }
+}
+
+let _handlingAuthUnauthorized = false;
+function handleAuthUnauthorized() {
+    stopLiveOmsAutoRefresh();
+    _contractorClosuresMemCache = null;
+    clearPersistedSession();
+    const storage = (typeof sessionStorage !== 'undefined') ? sessionStorage : (typeof window !== 'undefined' ? window.sessionStorage : null);
+    if (storage) {
+        try { storage.removeItem('oms_auth_token'); } catch (_) {}
+    }
+    if (_handlingAuthUnauthorized) return;
+    _handlingAuthUnauthorized = true;
+    try {
+        if (typeof document !== 'undefined') {
+            const authOverlay = document.getElementById('authModalOverlay');
+            if (authOverlay && typeof checkAuthentication === 'function') {
+                checkAuthentication();
+            } else if (authOverlay) {
+                authOverlay.style.display = 'flex';
+            }
+            const errMsg = document.getElementById('authErrMsg');
+            if (errMsg) {
+                errMsg.innerText = '⚠️ Tu sesión expiró. Vuelve a iniciar sesión.';
+                errMsg.style.display = 'block';
+            }
+        }
+    } finally {
+        _handlingAuthUnauthorized = false;
+    }
+}
+
+function startLiveOmsAutoRefresh() {
+    stopLiveOmsAutoRefresh();
 
     _liveOmsAutoRefreshTimer = setInterval(() => {
         try {
             const isVisible = (typeof document === 'undefined' || document.visibilityState !== 'hidden');
             const storage = (typeof sessionStorage !== 'undefined') ? sessionStorage : (typeof window !== 'undefined' ? window.sessionStorage : null);
-            const isAuth = Boolean(storage && storage.getItem('oms_auth_token'));
+            const rawToken = storage ? storage.getItem('oms_auth_token') : '';
+            if (rawToken && isAuthTokenExpired(rawToken)) {
+                handleAuthUnauthorized();
+                return;
+            }
+            const isAuth = Boolean(rawToken);
 
             if (isVisible && isAuth) {
                 refreshLiveOmsData({ silent: true });
@@ -1803,10 +1873,17 @@ if (typeof window !== 'undefined') {
     window.loadData = loadData;
     window.refreshLiveOmsData = refreshLiveOmsData;
     window.startLiveOmsAutoRefresh = startLiveOmsAutoRefresh;
+    window.stopLiveOmsAutoRefresh = stopLiveOmsAutoRefresh;
+    window.handleAuthUnauthorized = handleAuthUnauthorized;
+    window.isAuthTokenExpired = isAuthTokenExpired;
     window.initAuth = initAuth;
     window.persistSessionToLocalStorage = persistSessionToLocalStorage;
     window.hydrateSessionFromLocalStorage = hydrateSessionFromLocalStorage;
     window.clearPersistedSession = clearPersistedSession;
+} else if (typeof globalThis !== 'undefined') {
+    globalThis.stopLiveOmsAutoRefresh = stopLiveOmsAutoRefresh;
+    globalThis.handleAuthUnauthorized = handleAuthUnauthorized;
+    globalThis.isAuthTokenExpired = isAuthTokenExpired;
 }
 
 if (typeof module !== 'undefined' && module.exports) {
@@ -1822,6 +1899,7 @@ if (typeof module !== 'undefined' && module.exports) {
         isPageReloadNavigation,
         _resetReloadCacheFlagForTests,
         decodeAuthTokenExp,
+        isAuthTokenExpired,
         persistSessionToLocalStorage,
         hydrateSessionFromLocalStorage,
         clearPersistedSession,
@@ -1841,6 +1919,8 @@ if (typeof module !== 'undefined' && module.exports) {
         updateUserBadge,
         refreshLiveOmsData,
         startLiveOmsAutoRefresh,
+        stopLiveOmsAutoRefresh,
+        handleAuthUnauthorized,
         initAuth
     };
 }
