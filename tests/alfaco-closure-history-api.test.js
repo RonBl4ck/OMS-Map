@@ -111,7 +111,7 @@ test('closures scope: contratista ALFACO recibe SOLO filas ALFACO de CIERRE_OMS 
             const gvizUrls = fetchedUrls.filter(u => u.includes('/gviz/tq'));
             assert.equal(gvizUrls.length, 2);
             assert.ok(gvizUrls.some(u => u === 'https://docs.google.com/spreadsheets/d/TEST_CIERRE_SHEET_ID/gviz/tq?tqx=out:csv&sheet=CIERRE_OMS'));
-            assert.ok(gvizUrls.some(u => u === 'https://docs.google.com/spreadsheets/d/TEST_CLOSED_SHEET_ID/gviz/tq?tqx=out:csv&sheet=SEGUIMIENTO_CONTRATISTA_CERRADOS'));
+            assert.ok(gvizUrls.some(u => u === 'https://docs.google.com/spreadsheets/d/TEST_CLOSED_SHEET_ID/gviz/tq?tqx=out:csv&sheet=SEGUIMIENTO_CONTRATISTA_CERRADOS&tq=select%20B%2CD%2CH'));
 
             // 2) Via req.query.scope
             const resQuery = createMockRes();

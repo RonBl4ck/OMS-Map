@@ -191,7 +191,7 @@ function buildUserConfigResult({ role = '', contractor = '', cartoApiKeyOverride
         ? `https://docs.google.com/spreadsheets/d/${cerrarOmsId}/gviz/tq?tqx=out:csv&sheet=CIERRE_OMS`
         : '';
     const sheetsUrlContractorClosed = closedContractorId
-        ? `https://docs.google.com/spreadsheets/d/${closedContractorId}/gviz/tq?tqx=out:csv&sheet=SEGUIMIENTO_CONTRATISTA_CERRADOS`
+        ? `https://docs.google.com/spreadsheets/d/${closedContractorId}/gviz/tq?tqx=out:csv&sheet=SEGUIMIENTO_CONTRATISTA_CERRADOS&tq=select%20B%2CD%2CH`
         : '';
 
     const obj = {
@@ -203,8 +203,8 @@ function buildUserConfigResult({ role = '', contractor = '', cartoApiKeyOverride
         sheets_url_suministros_importantes: isAdmin ? sheetsUrlSuministrosImportantes : '',
         sheets_url_supervisor: (isAdmin || isOca) ? sheetsUrlSupervisor : '',
         sheets_url_contractor_supervisor: contractorSupervisionActive ? sheetsUrlContractorSupervisor : '',
-        sheets_url_cierre_oms: isAdmin ? sheetsUrlCierreOms : '',
-        sheets_url_contractor_closed: isAdmin ? sheetsUrlContractorClosed : '',
+        sheets_url_cierre_oms: contractorSupervisionActive ? sheetsUrlCierreOms : '',
+        sheets_url_contractor_closed: contractorSupervisionActive ? sheetsUrlContractorClosed : '',
         contractor_supervision_enabled: isAdmin ? enabledList : (contractorSupervisionActive ? matchedEnabledContractors : []),
         contractor_supervision_active: contractorSupervisionActive,
         sheets_url_bitacora_sed: isAdmin ? sheetsUrlBitacoraSed : '',

@@ -764,8 +764,12 @@ async function loadContractorClosureHistory(options = {}) {
                 ? window.GOOGLE_SHEET_CONTRACTOR_CLOSED_URL
                 : (typeof globalThis !== 'undefined' ? globalThis.GOOGLE_SHEET_CONTRACTOR_CLOSED_URL : '');
 
+            const directFetchFn = typeof fetchWithTimeout === 'function'
+                ? (url, opts) => fetchWithTimeout(url, opts, 20000)
+                : (url, opts) => fetch(url, opts);
+
             if (
-                currentRole === 'admin' &&
+                (currentRole === 'admin' || currentRole === 'contractor') &&
                 directCierreUrl &&
                 directClosedUrl &&
                 directCierreUrl.includes('gviz/tq') &&
@@ -776,8 +780,8 @@ async function loadContractorClosureHistory(options = {}) {
                 typeof Papa.parse === 'function'
             ) {
                 const [cierreDirect, closedDirect] = await Promise.all([
-                    fetchDirectGvizCsvRows(directCierreUrl, fetchFn),
-                    fetchDirectGvizCsvRows(directClosedUrl, fetchFn)
+                    fetchDirectGvizCsvRows(directCierreUrl, directFetchFn),
+                    fetchDirectGvizCsvRows(directClosedUrl, directFetchFn)
                 ]);
                 if (cierreDirect.ok && closedDirect.ok) {
                     const cierreOmsRows = cierreDirect.rows;

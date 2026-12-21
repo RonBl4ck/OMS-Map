@@ -149,17 +149,21 @@ test('Task 2 & 5: shouldLoadContractorLogsInCurrentView y canUseDirectGvizForCon
     assert.equal(authMod.canUseDirectGvizForContractorLogs({ isAdmin: true, sheetUrl: '' }), false);
 });
 
-test('Task 3: config-builder expone URLs gviz de closures solo a admin y las oculta a contractor/oca', () => {
+test('Task 3: config-builder expone URLs gviz de closures (con select B,D,H) a admin y contratistas habilitados, ocultándolas a oca/no habilitados', () => {
     const { buildUserConfigResult, _clearConfigMemoCache } = require('../api/_lib/config-builder.js');
     _clearConfigMemoCache();
 
     const adminCfg = buildUserConfigResult({ role: 'admin', contractor: '*' }).obj;
     assert.match(adminCfg.sheets_url_cierre_oms, /\/gviz\/tq\?tqx=out:csv&sheet=CIERRE_OMS$/);
-    assert.match(adminCfg.sheets_url_contractor_closed, /\/gviz\/tq\?tqx=out:csv&sheet=SEGUIMIENTO_CONTRATISTA_CERRADOS$/);
+    assert.match(adminCfg.sheets_url_contractor_closed, /\/gviz\/tq\?tqx=out:csv&sheet=SEGUIMIENTO_CONTRATISTA_CERRADOS&tq=select%20B%2CD%2CH$/);
 
     const alfacoCfg = buildUserConfigResult({ role: 'contractor', contractor: 'ALFACO' }).obj;
-    assert.equal(alfacoCfg.sheets_url_cierre_oms, '');
-    assert.equal(alfacoCfg.sheets_url_contractor_closed, '');
+    assert.match(alfacoCfg.sheets_url_cierre_oms, /\/gviz\/tq\?tqx=out:csv&sheet=CIERRE_OMS$/);
+    assert.match(alfacoCfg.sheets_url_contractor_closed, /\/gviz\/tq\?tqx=out:csv&sheet=SEGUIMIENTO_CONTRATISTA_CERRADOS&tq=select%20B%2CD%2CH$/);
+
+    const otherCfg = buildUserConfigResult({ role: 'contractor', contractor: 'OTRA' }).obj;
+    assert.equal(otherCfg.sheets_url_cierre_oms, '');
+    assert.equal(otherCfg.sheets_url_contractor_closed, '');
 
     const ocaCfg = buildUserConfigResult({ role: 'oca', contractor: '*' }).obj;
     assert.equal(ocaCfg.sheets_url_cierre_oms, '');
@@ -186,7 +190,7 @@ test('Task 3b: loadContractorClosureHistory usa descarga directa gviz/tq para ad
     };
     global.CONTRACTOR_SUPERVISION_ACTIVE = true;
     global.GOOGLE_SHEET_CIERRE_OMS_URL = 'https://docs.google.com/spreadsheets/d/1ABC/gviz/tq?tqx=out:csv&sheet=CIERRE_OMS';
-    global.GOOGLE_SHEET_CONTRACTOR_CLOSED_URL = 'https://docs.google.com/spreadsheets/d/1DEF/gviz/tq?tqx=out:csv&sheet=SEGUIMIENTO_CONTRATISTA_CERRADOS';
+    global.GOOGLE_SHEET_CONTRACTOR_CLOSED_URL = 'https://docs.google.com/spreadsheets/d/1DEF/gviz/tq?tqx=out:csv&sheet=SEGUIMIENTO_CONTRATISTA_CERRADOS&tq=select%20B%2CD%2CH';
     global.Papa = {
         parse: (text, opts) => {
             if (opts && typeof opts.complete === 'function') {
@@ -215,6 +219,120 @@ test('Task 3b: loadContractorClosureHistory usa descarga directa gviz/tq para ad
         global.CONTRACTOR_SUPERVISION_ACTIVE = prevFlag;
         global.GOOGLE_SHEET_CIERRE_OMS_URL = prevCierreUrl;
         global.GOOGLE_SHEET_CONTRACTOR_CLOSED_URL = prevClosedUrl;
+    }
+});
+
+test('Task 3c: loadContractorClosureHistory usa descarga directa gviz/tq para contratista habilitado y hace fallback a Vercel si falla', async () => {
+    const authMod = require('../assets/js/60-auth.js');
+    const prevFetch = global.fetch;
+    const prevSession = global.sessionStorage;
+    const prevPapa = global.Papa;
+    const prevFlag = global.CONTRACTOR_SUPERVISION_ACTIVE;
+    const prevCierreUrl = global.GOOGLE_SHEET_CIERRE_OMS_URL;
+    const prevClosedUrl = global.GOOGLE_SHEET_CONTRACTOR_CLOSED_URL;
+
+    const storeMap = new Map([
+        ['oms_auth_token', 'tok-alfaco'],
+        ['oms_user_role', 'contractor']
+    ]);
+    global.sessionStorage = {
+        getItem: (k) => (storeMap.has(k) ? storeMap.get(k) : null),
+        setItem: (k, v) => storeMap.set(k, String(v)),
+        removeItem: (k) => storeMap.delete(k)
+    };
+    global.CONTRACTOR_SUPERVISION_ACTIVE = true;
+    global.GOOGLE_SHEET_CIERRE_OMS_URL = 'https://docs.google.com/spreadsheets/d/1ABC/gviz/tq?tqx=out:csv&sheet=CIERRE_OMS';
+    global.GOOGLE_SHEET_CONTRACTOR_CLOSED_URL = 'https://docs.google.com/spreadsheets/d/1DEF/gviz/tq?tqx=out:csv&sheet=SEGUIMIENTO_CONTRATISTA_CERRADOS&tq=select%20B%2CD%2CH';
+    global.Papa = {
+        parse: (text, opts) => {
+            if (opts && typeof opts.complete === 'function') {
+                opts.complete({ data: [{ Ticket: 'T200', Empresa: 'ALFACO', Hora_Restauracion: '2026-12-20 10:00' }] });
+            }
+        }
+    };
+
+    try {
+        // Caso 1: gviz directo responde OK -> 0 llamadas a Vercel
+        const directUrls = [];
+        global.fetch = async (url) => {
+            directUrls.push(String(url));
+            return { ok: true, status: 200, text: async () => 'Ticket,Empresa,Hora_Restauracion\nT200,ALFACO,2026-12-20 10:00\n' };
+        };
+        const resDirect = await authMod.loadContractorClosureHistory({ forceRefresh: true });
+        assert.equal(resDirect.success, true);
+        assert.equal(resDirect.directGviz, true);
+        assert.equal(directUrls.length, 2);
+        assert.ok(directUrls.every((u) => u.includes('/gviz/tq')));
+        assert.ok(directUrls.some((u) => u.includes('SEGUIMIENTO_CONTRATISTA_CERRADOS&tq=select%20B%2CD%2CH')));
+
+        // Caso 2: gviz directo falla -> fallback a /api/update-contractor-status?scope=closures
+        const fallbackUrls = [];
+        global.fetch = async (url) => {
+            const u = String(url);
+            fallbackUrls.push(u);
+            if (u.includes('/gviz/tq')) {
+                return { ok: false, status: 503, text: async () => '' };
+            }
+            return {
+                ok: true,
+                status: 200,
+                json: async () => ({
+                    success: true,
+                    cierreOmsRows: [{ Ticket: 'C-FB', Empresa: 'ALFACO' }],
+                    contractorClosedRows: [{ Ticket: 'CC-FB', Empresa: 'ALFACO' }]
+                })
+            };
+        };
+        const resFallback = await authMod.loadContractorClosureHistory({ forceRefresh: true });
+        assert.equal(resFallback.success, true);
+        assert.equal(resFallback.directGviz, undefined);
+        assert.equal(resFallback.cierreOmsRows[0].Ticket, 'C-FB');
+        assert.ok(fallbackUrls.some((u) => u.startsWith('/api/update-contractor-status?scope=closures')));
+    } finally {
+        global.fetch = prevFetch;
+        global.sessionStorage = prevSession;
+        global.Papa = prevPapa;
+        global.CONTRACTOR_SUPERVISION_ACTIVE = prevFlag;
+        global.GOOGLE_SHEET_CIERRE_OMS_URL = prevCierreUrl;
+        global.GOOGLE_SHEET_CONTRACTOR_CLOSED_URL = prevClosedUrl;
+    }
+});
+
+test('Task 3d: fallback gviz en update-contractor-status usa &tq=select%20B%2CD%2CH para SEGUIMIENTO_CONTRATISTA_CERRADOS', async () => {
+    const handler = require('../api/update-contractor-status.js');
+    handler._clearContractorStatusCache();
+
+    const originalFetch = global.fetch;
+    const capturedUrls = [];
+    global.fetch = async (url) => {
+        const u = String(url);
+        capturedUrls.push(u);
+        if (u.includes('action=get_contractor_closures')) {
+            return { ok: false, status: 500, text: async () => '' };
+        }
+        if (u.includes('sheet=CIERRE_OMS')) {
+            return { ok: true, status: 200, text: async () => 'Ticket,Empresa\nT1,ALFACO\n' };
+        }
+        if (u.includes('sheet=SEGUIMIENTO_CONTRATISTA_CERRADOS')) {
+            return { ok: true, status: 200, text: async () => 'Ticket,Empresa,Hora_Restauracion\nT2,ALFACO,2026-12-20 11:00\n' };
+        }
+        return { ok: false, status: 404, text: async () => '' };
+    };
+
+    try {
+        const token = createAuthToken({ user: 'sup_alfaco', role: 'contractor', contractor: 'ALFACO' });
+        const res = createMockRes();
+        await handler({ method: 'GET', url: '/api/update-contractor-status?scope=closures&force=1', headers: { authorization: `Bearer ${token}` } }, res);
+        assert.equal(res.getStatus(), 200);
+        assert.ok(
+            capturedUrls.some((u) => u.includes('sheet=SEGUIMIENTO_CONTRATISTA_CERRADOS&tq=select%20B%2CD%2CH')),
+            `URL fallback debe incluir &tq=select%20B%2CD%2CH. Recibidas: ${capturedUrls.join(', ')}`
+        );
+        const body = res.getJson();
+        assert.equal(body.cierreOmsRows.length, 1);
+        assert.equal(body.contractorClosedRows.length, 1);
+    } finally {
+        global.fetch = originalFetch;
     }
 });
 

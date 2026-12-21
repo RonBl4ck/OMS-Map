@@ -524,10 +524,11 @@ function buildSerializedClosuresResponse(cacheEntry, tokenRole, tokenContractorU
     return serialized;
 }
 
-async function fetchGvizCsvRows(spreadsheetId, sheetName) {
+async function fetchGvizCsvRows(spreadsheetId, sheetName, tqQuery = '') {
     const cleanId = String(spreadsheetId || '').trim();
     if (!cleanId) return { ok: true, rows: [] };
-    const url = `https://docs.google.com/spreadsheets/d/${cleanId}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(sheetName)}`;
+    const tqParam = tqQuery ? `&tq=${encodeURIComponent(tqQuery)}` : '';
+    const url = `https://docs.google.com/spreadsheets/d/${cleanId}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(sheetName)}${tqParam}`;
     try {
         const resp = await fetchUpstream(url, {
             method: 'GET',
@@ -686,7 +687,7 @@ const handler = async (req, res) => {
 
                     const [cierreRes, closedRes] = await Promise.all([
                         fetchGvizCsvRows(cerrarOmsSpreadsheetId, 'CIERRE_OMS'),
-                        fetchGvizCsvRows(closedContractorSpreadsheetId, 'SEGUIMIENTO_CONTRATISTA_CERRADOS')
+                        fetchGvizCsvRows(closedContractorSpreadsheetId, 'SEGUIMIENTO_CONTRATISTA_CERRADOS', 'select B,D,H')
                     ]);
 
                     if (
