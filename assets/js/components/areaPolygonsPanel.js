@@ -312,12 +312,16 @@
                 scrollWheelZoom: false
             });
 
-            const cartoKey = (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('oms_carto_key'))
+            let cartoKey = (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('oms_carto_key'))
                 ? String(sessionStorage.getItem('oms_carto_key')).trim()
                 : '';
+            if (cartoKey === 'undefined' || cartoKey === 'null') {
+                cartoKey = '';
+            }
 
             if (cartoKey) {
-                const keyParam = `?api_key=${encodeURIComponent(cartoKey)}`;
+                const cleanKey = encodeURIComponent(cartoKey);
+                const keyParam = `?key=${cleanKey}&api_key=${cleanKey}`;
                 L.tileLayer(`https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png${keyParam}`, {
                     attribution: '&copy; OpenStreetMap &copy; CARTO',
                     subdomains: 'abcd',
