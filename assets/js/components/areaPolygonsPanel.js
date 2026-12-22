@@ -191,6 +191,8 @@
         geojson: null,
         geojsonLoading: false,
         map: null,
+        hasInitialFit: false,
+        resizeObserver: null,
         geoLayer: null,
         labelGroup: null,
         layerByArea: new Map(),
@@ -278,10 +280,21 @@
         if (body) body.hidden = !state.expanded;
 
         if (state.expanded) {
-            ensureMapLoaded();
+            const scheduleInit = (typeof requestAnimationFrame === 'function')
+                ? requestAnimationFrame
+                : (fn => setTimeout(fn, 16));
+            scheduleInit(() => {
+                ensureMapLoaded();
+                if (state.map && typeof state.map.invalidateSize === 'function') {
+                    state.map.invalidateSize(false);
+                }
+            });
             setTimeout(() => {
                 if (state.map && typeof state.map.invalidateSize === 'function') {
-                    state.map.invalidateSize();
+                    state.map.invalidateSize(false);
+                    if (state.geoLayer && !state.hasInitialFit) {
+                        fitMapZones(['Z1', 'Z2', 'Z3', 'Z4']);
+                    }
                 }
             }, 240);
         }
@@ -295,15 +308,27 @@
         if (!state.map) {
             state.map = L.map(container, {
                 zoomControl: true,
-                preferCanvas: true,
+                preferCanvas: false,
                 scrollWheelZoom: false
             });
 
-            L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
-                attribution: '&copy; OpenStreetMap &copy; CARTO',
-                subdomains: 'abcd',
-                maxZoom: 19
-            }).addTo(state.map);
+            const cartoKey = (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('oms_carto_key'))
+                ? String(sessionStorage.getItem('oms_carto_key')).trim()
+                : '';
+
+            if (cartoKey) {
+                const keyParam = `?api_key=${encodeURIComponent(cartoKey)}`;
+                L.tileLayer(`https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png${keyParam}`, {
+                    attribution: '&copy; OpenStreetMap &copy; CARTO',
+                    subdomains: 'abcd',
+                    maxZoom: 20
+                }).addTo(state.map);
+            } else {
+                L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                    attribution: '&copy; OpenStreetMap contributors',
+                    maxZoom: 19
+                }).addTo(state.map);
+            }
 
             // Avoid scroll-hijacking: enable wheel zoom only after clicking inside map
             state.map.on('click', () => {
@@ -312,6 +337,19 @@
             container.addEventListener('mouseleave', () => {
                 if (state.map && state.map.scrollWheelZoom) state.map.scrollWheelZoom.disable();
             });
+
+            if (typeof ResizeObserver === 'function' && !state.resizeObserver) {
+                state.resizeObserver = new ResizeObserver(() => {
+                    if (!state.map) return;
+                    if (container.clientWidth > 50 && container.clientHeight > 50) {
+                        state.map.invalidateSize(false);
+                        if (state.geoLayer && !state.hasInitialFit) {
+                            fitMapZones(['Z1', 'Z2', 'Z3', 'Z4']);
+                        }
+                    }
+                });
+                state.resizeObserver.observe(container);
+            }
 
             state.labelGroup = L.layerGroup().addTo(state.map);
             state.map.setView([-11.98, -77.05], 11);
@@ -484,9 +522,16 @@
             }
         });
         if (layers.length > 0 && typeof L !== 'undefined') {
+            const container = document.getElementById('areaPolyMap');
+            if (typeof state.map.invalidateSize === 'function') {
+                state.map.invalidateSize(false);
+            }
             const bounds = L.featureGroup(layers).getBounds();
             if (bounds && bounds.isValid()) {
                 state.map.fitBounds(bounds, { padding: [14, 14] });
+                if (container && container.clientWidth > 50 && container.clientHeight > 50) {
+                    state.hasInitialFit = true;
+                }
             }
         }
     }
