@@ -24,6 +24,8 @@
 
         // === 4 GRÁFICOS & KPIS TD OMS ESTILO PLUZ ===
         let tdFilterDia = null;
+        let tdFilterAreas = new Set();
+        if (typeof window !== 'undefined') window.tdFilterAreas = tdFilterAreas;
 
         function resolveChartStatusLabel(record) {
             const baseEstado = record && record.estado ? record.estado : '';
@@ -50,7 +52,8 @@
             return baseEstado;
         }
 
-        function getFilteredTdOms() {
+        function getFilteredTdOms(options) {
+            const ignoreAreaFilter = Boolean(options && options.ignoreAreaFilter);
             const selDias = tdCtrlDia ? tdCtrlDia.getSelected() : [];
             const selIntervalos = tdCtrlIntervalo ? tdCtrlIntervalo.getSelected() : [];
             const selEmps = tdCtrlEmpresa ? tdCtrlEmpresa.getSelected() : [];
@@ -108,6 +111,15 @@
                 const isAsignadoFueraFilter = Boolean(typeof window !== 'undefined' && window.tdFilterAsignadoPorFuera === true);
                 const matchAsignadoFuera = !isAsignadoFueraFilter || resolveChartStatusLabel(r) === 'Asignado por fuera';
 
+                let matchAreaPoligono = true;
+                if (!ignoreAreaFilter && tdFilterAreas && tdFilterAreas.size > 0) {
+                    const areaPanel = (typeof window !== 'undefined' && window.AreaPolygonsPanel) ? window.AreaPolygonsPanel : null;
+                    const recArea = (areaPanel && typeof areaPanel.resolveRecordArea === 'function')
+                        ? areaPanel.resolveRecordArea(r)
+                        : (r.area_poligono || 'Sin área');
+                    matchAreaPoligono = tdFilterAreas.has(recArea);
+                }
+
                 return (
                     matchesMultiSelection(r.intervalo, selIntervalos) &&
                     matchesMultiSelection(r.empresa, selEmps) &&
@@ -115,6 +127,7 @@
                     matchesMultiSelection(r.estado, selStates) &&
                     matchesMultiSelection(r.distrito, selDistritos) &&
                     matchAsignadoFuera &&
+                    matchAreaPoligono &&
                     matchEstPluz &&
                     matchCapaSed &&
                     matchLlamadas &&
@@ -1138,10 +1151,51 @@
             }
         }
 
+        let areaPolygonsInitialized = false;
+
+        function ensureAreaPolygonsInit() {
+            if (areaPolygonsInitialized) return;
+            const areaPanel = (typeof window !== 'undefined' && window.AreaPolygonsPanel) ? window.AreaPolygonsPanel : null;
+            if (!areaPanel || typeof areaPanel.init !== 'function') return;
+            areaPolygonsInitialized = true;
+            areaPanel.init({
+                onToggleArea: (area, opts) => {
+                    const multi = Boolean(opts && opts.multi);
+                    if (multi) {
+                        if (tdFilterAreas.has(area)) tdFilterAreas.delete(area);
+                        else tdFilterAreas.add(area);
+                    } else if (tdFilterAreas.size === 1 && tdFilterAreas.has(area)) {
+                        tdFilterAreas.clear();
+                    } else {
+                        tdFilterAreas.clear();
+                        tdFilterAreas.add(area);
+                    }
+                    refreshDashboard();
+                },
+                onClearAreas: () => {
+                    tdFilterAreas.clear();
+                    refreshDashboard();
+                },
+                onFallbackLoaded: () => {
+                    refreshDashboard();
+                }
+            });
+        }
+
         function refreshDashboard() {
-            const records = getFilteredTdOms();
+            ensureAreaPolygonsInit();
+            const baseRecords = getFilteredTdOms({ ignoreAreaFilter: true });
+            const records = (tdFilterAreas && tdFilterAreas.size > 0) ? getFilteredTdOms() : baseRecords;
             updateKpiCards(records);
             renderModernCharts(records);
+            const areaPanel = (typeof window !== 'undefined' && window.AreaPolygonsPanel) ? window.AreaPolygonsPanel : null;
+            if (areaPanel && typeof areaPanel.render === 'function') {
+                areaPanel.render({
+                    baseRecords: baseRecords,
+                    filteredRecords: records,
+                    selectedAreas: tdFilterAreas
+                });
+            }
             renderPluz24hPanel(records);
             renderTdOmsTable(records);
             updateCopyContractorButtonState();
@@ -1943,6 +1997,7 @@
 
         document.getElementById("btnResetFilters").addEventListener("click", () => {
             tdFilterDia = null;
+            tdFilterAreas.clear();
             if (typeof window !== 'undefined') window.tdFilterAsignadoPorFuera = false;
             if (tdCtrlDia) tdCtrlDia.reset();
             const chk7Mod = document.getElementById("chk7LlamadasModal");

@@ -26,7 +26,7 @@ config.local.json
 !config.example.json
 
 # Datos generados localmente (Google Sheets / APIs externas son la fuente)
-data/
+/data/
 data.json
 data_*.json
 

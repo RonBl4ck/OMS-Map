@@ -403,6 +403,13 @@
                 const rawFechaLim = getProp(item, 'FECHA_LIMITE_SLA', 'fecha_limite_sla');
                 const fechaLimiteSla = rawFechaLim !== 'N/A' ? rawFechaLim : undefined;
                 const sedCanonica = getProp(item, 'SED_CANONICA', 'sed_canonica');
+                const rawAreaPoligono = getProp(item, 'Area_Poligono', 'area_poligono', 'CUADRILLA_SAE', 'Cuadrilla_SAE', 'AREA_POLIGONO');
+                const normAreaRaw = String(rawAreaPoligono == null ? '' : rawAreaPoligono).trim().toUpperCase();
+                const cleanedAreaPoligono = (!normAreaRaw || ['N/A', '-', 'NONE', 'NULL', 'NAN'].includes(normAreaRaw))
+                    ? ''
+                    : (normAreaRaw === 'SJLNO' ? 'MC_SJLNOR_Z3' : normAreaRaw);
+                const areaPoligonoFromSheet = Boolean(cleanedAreaPoligono);
+                const areaPoligono = cleanedAreaPoligono || 'Sin área';
 
                 const sla = calculateTicketSla({
                     falla: fal,
@@ -437,6 +444,7 @@
                     es_suministro_importante: esSuministroImportante, suministro_importante_titular: suministroImportanteTitular,
                     fecha_inicio: fechaIni, hora_inicio: fechaIni,
                     direccion, distrito, intervalo, dia, sed: (sedCanonica !== 'N/A' && sedCanonica) ? sedCanonica : sed,
+                    area_poligono: areaPoligono, area_poligono_from_sheet: areaPoligonoFromSheet,
                     alimentador, sed_count: sedCount, sed_reincidente: sedReincidente, es_sed_critica: esCritica, afectacion, llamadas,
                     latitud: latitudVal, longitud: longitudVal, emoji: getEmoji(fal),
                     fecha_actualizacion: lastUploadTime,

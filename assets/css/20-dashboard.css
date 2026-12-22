@@ -3464,3 +3464,619 @@
                 transform: none;
             }
         }
+
+/* === Panel Distribución por Área BT (Polígonos CUADRILLA_SAE) === */
+.area-poly-card {
+    max-width: 1320px;
+    margin: 16px auto 0;
+    background: #ffffff;
+    border: 1px solid #dfe5ef;
+    border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 1px 4px rgba(17, 28, 56, 0.05);
+}
+
+.area-poly-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 44px;
+    padding: 6px 12px;
+    background: #ffffff;
+    flex-wrap: wrap;
+}
+
+.area-poly-card.is-expanded .area-poly-header {
+    border-bottom: 1px solid #dfe5ef;
+}
+
+.area-poly-title-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.area-poly-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: none;
+    background: transparent;
+    color: #17213a;
+    font-family: Outfit, Inter, system-ui, sans-serif;
+    font-size: 0.9rem;
+    font-weight: 700;
+    padding: 4px 6px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background-color 140ms cubic-bezier(0.23, 1, 0.32, 1), transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.area-poly-toggle:hover {
+    background: #edf2fa;
+}
+
+.area-poly-toggle:active {
+    transform: scale(0.97);
+}
+
+.area-poly-chevron {
+    color: #3c5a9f;
+    transition: transform 220ms cubic-bezier(0.23, 1, 0.32, 1);
+    flex-shrink: 0;
+}
+
+.area-poly-card.is-expanded .area-poly-chevron {
+    transform: rotate(90deg);
+}
+
+.area-poly-total-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 26px;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 9999px;
+    background: #edf2fa;
+    color: #3c5a9f;
+    font-size: 0.75rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.area-poly-active-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: 1px solid #3c5a9f;
+    background: #111c38;
+    color: #ffffff;
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 9999px;
+    cursor: pointer;
+    transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1), opacity 140ms ease;
+}
+
+.area-poly-active-pill:active {
+    transform: scale(0.97);
+}
+
+.area-poly-active-pill[hidden],
+.area-poly-body[hidden],
+.area-poly-map-status[hidden] {
+    display: none !important;
+}
+
+.area-poly-active-pill .pill-x {
+    font-size: 0.85rem;
+    line-height: 1;
+    opacity: 0.85;
+}
+
+.area-poly-top-chips {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.area-poly-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: 1px solid #dfe5ef;
+    background: #f8f9fa;
+    color: #17213a;
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-variant-numeric: tabular-nums;
+    transition: background-color 140ms ease, border-color 140ms ease, transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.area-poly-chip:hover {
+    background: #edf2fa;
+    border-color: #3c5a9f;
+}
+
+.area-poly-chip:active {
+    transform: scale(0.97);
+}
+
+.area-poly-chip.is-selected {
+    background: #3c5a9f;
+    border-color: #3c5a9f;
+    color: #ffffff;
+}
+
+.area-poly-chip .chip-count {
+    font-weight: 700;
+    color: #3c5a9f;
+}
+
+.area-poly-chip.is-selected .chip-count {
+    color: #fbc140;
+}
+
+.area-poly-chip.is-sin-area {
+    background: #fef7e0;
+    border-color: #fbc140;
+}
+
+.area-poly-chip.is-sin-area.is-selected {
+    background: #d97706;
+    border-color: #d97706;
+    color: #ffffff;
+}
+
+.area-poly-chip.is-sin-area .chip-count {
+    color: #92400e;
+}
+
+.area-poly-chip.is-sin-area.is-selected .chip-count {
+    color: #ffffff;
+}
+
+.area-poly-body {
+    padding: 12px;
+    background: #f8f9fa;
+}
+
+.area-poly-split {
+    display: grid;
+    grid-template-columns: minmax(280px, 38%) minmax(0, 62%);
+    gap: 12px;
+    height: 420px;
+}
+
+.area-poly-table-pane {
+    display: flex;
+    flex-direction: column;
+    background: #ffffff;
+    border: 1px solid #dfe5ef;
+    border-radius: 8px;
+    overflow: hidden;
+    min-height: 0;
+}
+
+.area-poly-search-row {
+    padding: 8px;
+    border-bottom: 1px solid #dfe5ef;
+    background: #ffffff;
+}
+
+.area-poly-search {
+    width: 100%;
+    height: 30px;
+    padding: 0 9px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    font-size: 0.78rem;
+    color: #17213a;
+    background: #f8f9fa;
+    outline: none;
+}
+
+.area-poly-search:focus {
+    border-color: #3c5a9f;
+    background: #ffffff;
+}
+
+.area-poly-table-scroll {
+    flex: 1;
+    overflow-y: auto;
+    min-height: 0;
+}
+
+.area-poly-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.75rem;
+}
+
+.area-poly-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: #f1f5f9;
+    color: #475569;
+    font-weight: 700;
+    text-align: left;
+    padding: 6px 8px;
+    border-bottom: 1px solid #dfe5ef;
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+}
+
+.area-poly-table thead th.col-num,
+.area-poly-table tbody td.col-num,
+.area-poly-table tfoot td.col-num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+}
+
+.area-poly-table tbody tr,
+.area-poly-table tfoot tr {
+    border-bottom: 1px solid #f1f5f9;
+    cursor: pointer;
+    transition: background-color 120ms ease;
+}
+
+.area-poly-table tbody tr:hover,
+.area-poly-table tfoot tr:hover {
+    background: #edf2fa;
+}
+
+.area-poly-table tbody tr.is-selected,
+.area-poly-table tfoot tr.is-selected {
+    background: #edf2fa;
+    outline: 1.5px solid #3c5a9f;
+    outline-offset: -1.5px;
+}
+
+.area-poly-table td {
+    padding: 5px 8px;
+    color: #17213a;
+    vertical-align: middle;
+}
+
+.area-row-name {
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.area-zone-tag {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 9999px;
+    color: #ffffff;
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+}
+
+.area-pct-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    justify-content: flex-end;
+}
+
+.area-pct-bar {
+    width: 44px;
+    height: 6px;
+    background: #edf2fa;
+    border-radius: 9999px;
+    overflow: hidden;
+    flex-shrink: 0;
+}
+
+.area-pct-bar span {
+    display: block;
+    height: 100%;
+    background: #3c5a9f;
+    border-radius: 9999px;
+}
+
+.area-pct-bar.is-muted span {
+    background: #d97706;
+}
+
+.area-pct-txt {
+    min-width: 34px;
+    text-align: right;
+    color: #475569;
+    font-variant-numeric: tabular-nums;
+}
+
+.area-sin-area-row {
+    background: #fef7e0;
+    font-weight: 600;
+    border-top: 1px solid #fbc140;
+}
+
+.area-empty-row td {
+    text-align: center;
+    padding: 20px 8px;
+    color: #64748b;
+    cursor: default;
+}
+
+.area-poly-map-pane {
+    display: flex;
+    flex-direction: column;
+    background: #ffffff;
+    border: 1px solid #dfe5ef;
+    border-radius: 8px;
+    overflow: hidden;
+    min-height: 0;
+}
+
+.area-poly-map-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 6px 8px;
+    border-bottom: 1px solid #dfe5ef;
+    background: #ffffff;
+    flex-wrap: wrap;
+}
+
+.area-poly-btn-group {
+    display: inline-flex;
+    background: #f1f5f9;
+    border: 1px solid #dfe5ef;
+    border-radius: 6px;
+    padding: 2px;
+    gap: 2px;
+}
+
+.area-poly-ctrl {
+    border: none;
+    background: transparent;
+    color: #475569;
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 4px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 140ms ease, color 140ms ease, transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.area-poly-ctrl:hover {
+    background: #dfe5ef;
+    color: #17213a;
+}
+
+.area-poly-ctrl:active {
+    transform: scale(0.97);
+}
+
+.area-poly-ctrl.is-active {
+    background: #3c5a9f;
+    color: #ffffff;
+}
+
+.area-poly-map-wrap {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+}
+
+.area-poly-map {
+    width: 100%;
+    height: 100%;
+    background: #edf2fa;
+}
+
+.area-poly-map-status {
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 650;
+    background: #111c38;
+    color: #ffffff;
+    padding: 4px 10px;
+    border-radius: 9999px;
+    font-size: 0.72rem;
+    font-weight: 600;
+}
+
+.area-poly-legend {
+    position: absolute;
+    right: 10px;
+    bottom: 10px;
+    z-index: 600;
+    background: rgba(255, 255, 255, 0.94);
+    border: 1px solid #dfe5ef;
+    border-radius: 7px;
+    padding: 6px 8px;
+    font-size: 0.68rem;
+    color: #17213a;
+    box-shadow: 0 2px 6px rgba(17, 28, 56, 0.1);
+}
+
+.area-poly-legend-title {
+    font-weight: 700;
+    margin-bottom: 4px;
+    color: #111c38;
+}
+
+.area-poly-legend-bar {
+    width: 104px;
+    height: 8px;
+    border-radius: 4px;
+    background: linear-gradient(90deg, #edf2fa, #fbc140, #d97706, #e63946);
+    border: 1px solid rgba(17, 28, 56, 0.1);
+    margin-bottom: 2px;
+}
+
+.area-poly-legend-scale {
+    display: flex;
+    justify-content: space-between;
+    font-variant-numeric: tabular-nums;
+    color: #475569;
+}
+
+.area-poly-legend-zones {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.area-poly-legend-zones span {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-weight: 700;
+}
+
+.area-poly-legend-zones i {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+}
+
+.area-poly-div-icon {
+    background: transparent;
+    border: none;
+    pointer-events: none;
+}
+
+.area-poly-map-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    transform: translate(-50%, -50%);
+    padding: 2px 6px;
+    border-radius: 9999px;
+    background: rgba(17, 28, 56, 0.88);
+    color: #ffffff;
+    border: 1.5px solid #ffffff;
+    font-size: 0.68rem;
+    font-weight: 700;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    box-shadow: 0 1px 3px rgba(17, 28, 56, 0.28);
+}
+
+.area-poly-map-badge.is-zero {
+    background: rgba(71, 85, 105, 0.68);
+}
+
+.area-poly-map-badge.is-dim {
+    opacity: 0.45;
+}
+
+.area-poly-map-badge.is-selected {
+    background: #3c5a9f;
+    border-color: #fbc140;
+    font-size: 0.74rem;
+    padding: 3px 7px;
+}
+
+.area-poly-map-badge .area-code {
+    font-size: 0.62rem;
+    opacity: 0.9;
+}
+
+.leaflet-tooltip.area-poly-tooltip {
+    background: #111c38;
+    color: #ffffff;
+    border: none;
+    border-radius: 7px;
+    padding: 6px 9px;
+    font-size: 0.74rem;
+    box-shadow: 0 4px 12px rgba(17, 28, 56, 0.28);
+}
+
+.leaflet-tooltip.area-poly-tooltip::before {
+    border-top-color: #111c38;
+}
+
+.leaflet-tooltip.area-poly-tooltip .tt-zone {
+    opacity: 0.78;
+}
+
+.leaflet-tooltip.area-poly-tooltip .tt-meta {
+    opacity: 0.82;
+    font-size: 0.68rem;
+}
+
+/* Tema oscuro */
+[data-theme="dark"] .area-poly-card,
+[data-theme="dark"] .area-poly-header,
+[data-theme="dark"] .area-poly-table-pane,
+[data-theme="dark"] .area-poly-map-pane,
+[data-theme="dark"] .area-poly-search-row,
+[data-theme="dark"] .area-poly-map-toolbar {
+    background: #1e293b;
+    border-color: #334155;
+    color: #f8fafc;
+}
+
+[data-theme="dark"] .area-poly-body {
+    background: #0f172a;
+}
+
+[data-theme="dark"] .area-poly-toggle,
+[data-theme="dark"] .area-poly-table td,
+[data-theme="dark"] .area-poly-search {
+    color: #f8fafc;
+}
+
+[data-theme="dark"] .area-poly-table thead th,
+[data-theme="dark"] .area-poly-btn-group,
+[data-theme="dark"] .area-poly-search {
+    background: #0f172a;
+    border-color: #334155;
+    color: #94a3b8;
+}
+
+[data-theme="dark"] .area-poly-chip {
+    background: #0f172a;
+    border-color: #334155;
+    color: #f8fafc;
+}
+
+[data-theme="dark"] .area-poly-table tbody tr:hover,
+[data-theme="dark"] .area-poly-table tbody tr.is-selected {
+    background: rgba(60, 90, 159, 0.25);
+}
+
+[data-theme="dark"] .area-poly-legend {
+    background: rgba(30, 41, 59, 0.94);
+    border-color: #334155;
+    color: #f8fafc;
+}
+
+[data-theme="dark"] .area-poly-legend-title {
+    color: #f8fafc;
+}
+
+@media (max-width: 960px) {
+    .area-poly-split {
+        grid-template-columns: 1fr;
+        height: auto;
+    }
+    .area-poly-table-pane {
+        max-height: 240px;
+    }
+    .area-poly-map-pane {
+        height: 340px;
+    }
+}

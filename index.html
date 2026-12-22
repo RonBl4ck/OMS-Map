@@ -23,7 +23,7 @@
     <link rel="stylesheet" href="assets/css/00-tokens.css?v=48f476e7">
     <link rel="stylesheet" href="assets/css/00-foundation.css?v=29194fe5">
     <link rel="stylesheet" href="assets/css/10-map.css?v=134a78ac">
-    <link rel="stylesheet" href="assets/css/20-dashboard.css?v=e4600f93">
+    <link rel="stylesheet" href="assets/css/20-dashboard.css?v=52179b73">
     <link rel="stylesheet" href="assets/css/40-technicians.css?v=34f5ec1c">
     <link rel="stylesheet" href="assets/css/90-modern.css?v=67955345">
     <link rel="stylesheet" href="assets/css/30-responsive.css?v=04dab7d0">
@@ -450,6 +450,67 @@
         </div>
 
         <div id="tdOmsCharts" class="charts-grid"></div>
+
+        <div id="areaPolygonsPanel" class="area-poly-card">
+            <div class="area-poly-header">
+                <div class="area-poly-title-group">
+                    <button type="button" id="btnToggleAreaPolygons" class="area-poly-toggle" aria-expanded="false" aria-controls="areaPolygonsBody">
+                        <svg class="area-poly-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="9 18 15 12 9 6"></polyline>
+                        </svg>
+                        <span class="area-poly-title">Distribución por Área BT</span>
+                    </button>
+                    <span id="areaPolyTotalBadge" class="area-poly-total-badge" title="Total de tickets en el filtro base">0</span>
+                    <button type="button" id="areaPolyActivePill" class="area-poly-active-pill" hidden></button>
+                </div>
+                <div id="areaPolyTopChips" class="area-poly-top-chips" aria-label="Áreas con más tickets"></div>
+            </div>
+            <div id="areaPolygonsBody" class="area-poly-body" hidden>
+                <div class="area-poly-split">
+                    <div class="area-poly-table-pane">
+                        <div class="area-poly-search-row">
+                            <input type="text" id="areaPolySearch" class="area-poly-search" placeholder="Buscar área o zona..." aria-label="Buscar área BT">
+                        </div>
+                        <div class="area-poly-table-scroll">
+                            <table id="areaPolyTable" class="area-poly-table">
+                                <thead>
+                                    <tr>
+                                        <th data-sort="area">Área ↕</th>
+                                        <th data-sort="zone">Zona ↕</th>
+                                        <th class="col-num" data-sort="count">Tickets ↕</th>
+                                        <th class="col-pct" data-sort="count">%</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="areaPolyTbody"></tbody>
+                                <tfoot id="areaPolyTfoot"></tfoot>
+                            </table>
+                        </div>
+                    </div>
+                    <div class="area-poly-map-pane">
+                        <div class="area-poly-map-toolbar">
+                            <div class="area-poly-btn-group" role="group" aria-label="Vista del mapa">
+                                <button type="button" id="btnAreaViewLima" class="area-poly-ctrl is-active">Lima / Callao</button>
+                                <button type="button" id="btnAreaViewZ5" class="area-poly-ctrl">Norte Chico</button>
+                                <button type="button" id="btnAreaViewAll" class="area-poly-ctrl">Todo</button>
+                            </div>
+                            <div class="area-poly-btn-group" role="group" aria-label="Modo de color">
+                                <button type="button" id="btnAreaColorHeat" class="area-poly-ctrl is-active">Calor</button>
+                                <button type="button" id="btnAreaColorZone" class="area-poly-ctrl">Zonas</button>
+                            </div>
+                            <div class="area-poly-btn-group" role="group" aria-label="Etiquetas del mapa">
+                                <button type="button" id="btnAreaLblNum" class="area-poly-ctrl is-active">Solo #</button>
+                                <button type="button" id="btnAreaLblCode" class="area-poly-ctrl">Código + #</button>
+                            </div>
+                        </div>
+                        <div class="area-poly-map-wrap">
+                            <div id="areaPolyMap" class="area-poly-map" aria-label="Mapa de polígonos BT por área"></div>
+                            <div id="areaPolyMapStatus" class="area-poly-map-status" hidden></div>
+                            <div id="areaPolyLegend" class="area-poly-legend"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
 
         <div id="pluz24hPanel" class="pluz24h-card" hidden>
             <div class="pluz24h-header">
@@ -1722,9 +1783,10 @@
 
     <script src="assets/js/00-core.js?v=296b88a9"></script>
     <script src="assets/js/sed-geometry.js?v=3bed3b46"></script>
-    <script src="assets/js/10-map.js?v=cbaf4ff9"></script>
+    <script src="assets/js/10-map.js?v=f2610834"></script>
     <script src="assets/js/components/pluz24hMatrix.js?v=ad79a6d9"></script>
-    <script src="assets/js/20-dashboard.js?v=cd87cb76"></script>
+    <script src="assets/js/components/areaPolygonsPanel.js?v=745f8c78"></script>
+    <script src="assets/js/20-dashboard.js?v=b1b8cce1"></script>
     <script src="assets/js/22-seguimiento-dia.js?v=80c1d442"></script>
     <script src="assets/js/23-creacion-ordenes.js?v=47258cd7"></script>
     <script src="assets/js/25-contractor-report.js?v=e0f7c35d"></script>
