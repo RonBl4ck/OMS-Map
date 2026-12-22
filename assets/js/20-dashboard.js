@@ -2057,7 +2057,10 @@
         }
 
         const downloadPendingBase = () => {
-            downloadExcel(rawData, 'base_pendientes');
+            const cleanRows = (typeof DashboardManager !== 'undefined' && typeof DashboardManager.buildCleanPendingExportRows === 'function')
+                ? DashboardManager.buildCleanPendingExportRows(rawData)
+                : rawData;
+            downloadExcel(cleanRows, 'base_pendientes');
         };
 
         const exportFilteredTdOmsTable = () => {

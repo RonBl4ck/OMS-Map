@@ -637,9 +637,89 @@
         }
     }
 
+    /**
+     * Construye filas limpias y ordenadas (29 columnas operativas) para la descarga
+     * de la base de pendientes, eliminando columnas redundantes y metadatos internos.
+     */
+    function buildCleanPendingExportRows(records) {
+        if (!Array.isArray(records)) return [];
+
+        const INVALID_TOKENS = new Set(['', 'N/A', 'NAN', 'NONE', 'NULL', '-']);
+
+        function pickCleanValue(item, ...keys) {
+            if (!item || typeof item !== 'object') return '';
+            const itemKeys = Object.keys(item);
+
+            for (const key of keys) {
+                let rawVal;
+                if (Object.prototype.hasOwnProperty.call(item, key)) {
+                    rawVal = item[key];
+                } else {
+                    const target = String(key).trim().toLowerCase();
+                    const matchedKey = itemKeys.find(k => k.trim().toLowerCase() === target);
+                    if (matchedKey !== undefined) {
+                        rawVal = item[matchedKey];
+                    }
+                }
+                if (rawVal === undefined || rawVal === null) continue;
+                const trimmed = String(rawVal).trim();
+                if (!INVALID_TOKENS.has(trimmed.toUpperCase())) {
+                    return trimmed;
+                }
+            }
+            return '';
+        }
+
+        return records.map(item => {
+            let lat = pickCleanValue(item, 'Latitud', 'Latitude', 'Lat');
+            let lon = pickCleanValue(item, 'Longitud', 'Longitude', 'Lon');
+
+            if (!lat || !lon) {
+                const coords = pickCleanValue(item, 'Coordenadas', 'coordenadas');
+                if (coords && coords.includes(',')) {
+                    const parts = coords.split(',').map(p => p.trim());
+                    if (!lat && parts[0] && !INVALID_TOKENS.has(parts[0].toUpperCase())) lat = parts[0];
+                    if (!lon && parts[1] && !INVALID_TOKENS.has(parts[1].toUpperCase())) lon = parts[1];
+                }
+            }
+
+            return {
+                'Ticket': pickCleanValue(item, 'Ticket', 'Ticket de Avería', 'ticket'),
+                'ODM': pickCleanValue(item, 'ODM', 'Orden', 'odm'),
+                'Prioridad': pickCleanValue(item, 'Prioridad', 'PRIORIDAD', 'prioridad'),
+                'Estado': pickCleanValue(item, 'Estados', 'Estado', 'WO_STATUS_NAME', 'estado'),
+                'Empresa': pickCleanValue(item, 'Empresa', 'Contratista', 'CONTRATISTA', 'empresa'),
+                'Falla': pickCleanValue(item, 'Falla ODM2', 'Falla', 'Punto de Falla', 'Tipo de Equipo probable de falla', 'falla').toUpperCase(),
+                'Técnico': pickCleanValue(item, 'Tecnico', 'Técnico', 'TECNICO', 'Persona', 'tecnico'),
+                'Hora de inicio': pickCleanValue(item, 'Hora de inicio', 'Fecha Iniciio', 'Fecha Inicio', 'fecha_inicio'),
+                'Duración (h)': pickCleanValue(item, 'Duración', 'Duracion', 'duracion'),
+                'Intervalo': pickCleanValue(item, 'Intervalo', 'PERIODO', 'intervalo'),
+                'SLA Máx (h)': pickCleanValue(item, 'SLA_MAX_HORAS', 'sla_max_horas'),
+                'Fecha Límite SLA': pickCleanValue(item, 'FECHA_LIMITE_SLA', 'fecha_limite_sla'),
+                'ETR': pickCleanValue(item, 'Tiempo estimado de reposición (ETR)', 'ETR', 'etr'),
+                'Tensión': pickCleanValue(item, 'Tensión', 'Tension', 'VOL_TYPE', 'tension'),
+                'Zona': pickCleanValue(item, 'Zona', 'ZONA', 'zona'),
+                'SET': pickCleanValue(item, 'SET', 'set'),
+                'Alimentador': pickCleanValue(item, 'Alimentador', 'ALIMENTADOR', 'ALIMENTADOR MT', 'alimentador'),
+                'SED': pickCleanValue(item, 'SED', 'SED_CANONICA', 'sed 3', 'sed 2', 'sed'),
+                'Alimentador BT': pickCleanValue(item, 'Alimentador BT', 'ALIMENTADOR BT'),
+                'Suministro': pickCleanValue(item, 'Suministro', 'suministro', 'SUMINISTRO'),
+                'Dirección': pickCleanValue(item, 'Dirección', 'Direccion', 'direccion'),
+                'Distrito': pickCleanValue(item, 'Distrito2', 'Distrito', 'distrito'),
+                'Afectación': pickCleanValue(item, 'Afectación', 'Afectacion', 'Afectacin', 'afectacion'),
+                'Llamadas': pickCleanValue(item, 'Llamadas', 'llamadas'),
+                'Origen de interrupción': pickCleanValue(item, 'Origen de interrupción', 'Origen de interrupcion'),
+                'Fallas SED 7D': pickCleanValue(item, 'Conteo_Fallas_SED_7D', 'Fallas_SED_7D'),
+                'Fallas Suministro 7D': pickCleanValue(item, 'Conteo_Fallas_Suministro_7D', 'Fallas_Suministro_7D'),
+                'Latitud': lat,
+                'Longitud': lon
+            };
+        });
+    }
+
     const downloadPendingBase = () => {
         const raw = (typeof rawData !== 'undefined') ? rawData : [];
-        downloadExcel(raw, 'base_pendientes');
+        downloadExcel(buildCleanPendingExportRows(raw), 'base_pendientes');
     };
 
     /**
@@ -831,6 +911,7 @@
         applyTdFilters,
         ensureXlsxLoaded,
         downloadExcel,
+        buildCleanPendingExportRows,
         downloadPendingBase,
         downloadExecutedBase,
         exportFilteredTdOmsTable
