@@ -317,8 +317,9 @@
             updateList(mapLocations);
 
             if (typeof window !== 'undefined') {
-                if (window.mapCtrlEstadoPluz && Array.isArray(mapLocations)) {
-                    const mapOpts = mapLocations.map(m => m.estado_pluz || getTicketPluzStatus(m.ticket));
+                const mapSource = (Array.isArray(tdOmsRecords) && tdOmsRecords.length > 0) ? tdOmsRecords : mapLocations;
+                if (window.mapCtrlEstadoPluz && Array.isArray(mapSource)) {
+                    const mapOpts = mapSource.map(m => m.estado_pluz || getTicketPluzStatus(m.ticket));
                     if (typeof window.mapCtrlEstadoPluz.setBaseOptions === 'function') {
                         window.mapCtrlEstadoPluz.setBaseOptions(mapOpts);
                     }
@@ -326,8 +327,8 @@
                         window.mapCtrlEstadoPluz.setOptions(mapOpts);
                     }
                 }
-                if (window.mapCtrlTecnicoPluz && Array.isArray(mapLocations)) {
-                    const mapTecOpts = mapLocations.map(m => m.tecnico_pluz || getTicketPluzTechnician(m.ticket));
+                if (window.mapCtrlTecnicoPluz && Array.isArray(mapSource)) {
+                    const mapTecOpts = mapSource.map(m => m.tecnico_pluz || getTicketPluzTechnician(m.ticket));
                     if (typeof window.mapCtrlTecnicoPluz.setBaseOptions === 'function') {
                         window.mapCtrlTecnicoPluz.setBaseOptions(mapTecOpts);
                     }

@@ -252,16 +252,19 @@
         const mapJcContr = (typeof mapCtrlJcContratista !== 'undefined') ? mapCtrlJcContratista : (typeof window !== 'undefined' ? window.mapCtrlJcContratista : null);
         const mapCapaSed = (typeof mapCtrlCapaSed !== 'undefined') ? mapCtrlCapaSed : (typeof window !== 'undefined' ? window.mapCtrlCapaSed : null);
 
-        const selDias = mapDia ? mapDia.getSelected() : [];
-        const selEsts = mapEst ? mapEst.getSelected() : [];
-        const selEmps = mapEmp ? mapEmp.getSelected() : [];
-        const selFallas = mapFal ? mapFal.getSelected() : [];
-        const selDistritos = mapDist ? mapDist.getSelected() : [];
-        const selEstPluz = mapEstPluz ? mapEstPluz.getSelected() : [];
-        const selTecPluz = mapTecPluz ? mapTecPluz.getSelected() : [];
-        const selEstContr = mapEstContr ? mapEstContr.getSelected() : [];
+        const getActiveMultiSelection = (ctrl) => (!ctrl || (typeof ctrl.isAllSelected === 'function' && ctrl.isAllSelected()))
+            ? []
+            : (typeof ctrl.getSelected === 'function' ? ctrl.getSelected() : []);
+        const selDias = getActiveMultiSelection(mapDia);
+        const selEsts = getActiveMultiSelection(mapEst);
+        const selEmps = getActiveMultiSelection(mapEmp);
+        const selFallas = getActiveMultiSelection(mapFal);
+        const selDistritos = getActiveMultiSelection(mapDist);
+        const selEstPluz = getActiveMultiSelection(mapEstPluz);
+        const selTecPluz = getActiveMultiSelection(mapTecPluz);
+        const selEstContr = getActiveMultiSelection(mapEstContr);
         const hasEstContrCtrl = Boolean(mapEstContr);
-        const selJcContr = mapJcContr ? mapJcContr.getSelected() : [];
+        const selJcContr = getActiveMultiSelection(mapJcContr);
         const hasJcContrCtrl = Boolean(mapJcContr);
         const contrSvc = getContractorSupervisionSvc();
         const canEditContr = Boolean(contrSvc && typeof contrSvc.canEditContractorSupervision === 'function' && contrSvc.canEditContractorSupervision());
@@ -458,12 +461,33 @@
             updated++;
         });
 
+        const tdRecords = (typeof tdOmsRecords !== 'undefined' && Array.isArray(tdOmsRecords) && tdOmsRecords.length > 0)
+            ? tdOmsRecords
+            : ((typeof window !== 'undefined' && Array.isArray(window.tdOmsRecords) && window.tdOmsRecords.length > 0) ? window.tdOmsRecords : null);
+
         const mapEstContr = (typeof window !== 'undefined' && window.mapCtrlEstadoContratista)
             ? window.mapCtrlEstadoContratista
             : (root && root.mapCtrlEstadoContratista ? root.mapCtrlEstadoContratista : null);
         if (mapEstContr) {
             const statusValues = [];
-            if (typeof mm.forEach === 'function') {
+            if (tdRecords) {
+                const seenRefs = new Set();
+                tdRecords.forEach((rec) => {
+                    if (rec && typeof rec === 'object') {
+                        const st = getTicketContractorStatusForMap(rec.ticket);
+                        rec.estado_contratista = st;
+                        statusValues.push(st);
+                        seenRefs.add(rec);
+                    }
+                });
+                if (typeof mm.forEach === 'function') {
+                    mm.forEach((entry) => {
+                        if (entry && entry.loc && !seenRefs.has(entry.loc)) {
+                            entry.loc.estado_contratista = getTicketContractorStatusForMap(entry.loc.ticket);
+                        }
+                    });
+                }
+            } else if (typeof mm.forEach === 'function') {
                 mm.forEach((entry) => {
                     if (entry && entry.loc) {
                         const st = getTicketContractorStatusForMap(entry.loc.ticket);
@@ -495,7 +519,24 @@
             : (root && root.mapCtrlJcContratista ? root.mapCtrlJcContratista : null);
         if (mapJcContr) {
             const jcValues = [];
-            if (typeof mm.forEach === 'function') {
+            if (tdRecords) {
+                const seenRefs = new Set();
+                tdRecords.forEach((rec) => {
+                    if (rec && typeof rec === 'object') {
+                        const jc = getTicketContractorJcForMap(rec.ticket, rec);
+                        rec.jc_contratista = jc;
+                        jcValues.push(jc);
+                        seenRefs.add(rec);
+                    }
+                });
+                if (typeof mm.forEach === 'function') {
+                    mm.forEach((entry) => {
+                        if (entry && entry.loc && !seenRefs.has(entry.loc)) {
+                            entry.loc.jc_contratista = getTicketContractorJcForMap(entry.loc.ticket, entry.loc);
+                        }
+                    });
+                }
+            } else if (typeof mm.forEach === 'function') {
                 mm.forEach((entry) => {
                     if (entry && entry.loc) {
                         const jc = getTicketContractorJcForMap(entry.loc.ticket, entry.loc);

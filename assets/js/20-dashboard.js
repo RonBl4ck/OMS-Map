@@ -54,13 +54,18 @@
 
         function getFilteredTdOms(options) {
             const ignoreAreaFilter = Boolean(options && options.ignoreAreaFilter);
-            const selDias = tdCtrlDia ? tdCtrlDia.getSelected() : [];
-            const selIntervalos = tdCtrlIntervalo ? tdCtrlIntervalo.getSelected() : [];
-            const selEmps = tdCtrlEmpresa ? tdCtrlEmpresa.getSelected() : [];
-            const selFallas = tdCtrlFalla ? tdCtrlFalla.getSelected() : [];
-            const selStates = tdCtrlEstado ? tdCtrlEstado.getSelected() : [];
-            const selDistritos = (typeof tdCtrlDistrito !== 'undefined' && tdCtrlDistrito) ? tdCtrlDistrito.getSelected() : (typeof window !== 'undefined' && window.tdCtrlDistrito ? window.tdCtrlDistrito.getSelected() : []);
-            const selEstPluz = (typeof tdCtrlEstadoPluz !== 'undefined' && tdCtrlEstadoPluz) ? tdCtrlEstadoPluz.getSelected() : (typeof window !== 'undefined' && window.tdCtrlEstadoPluz ? window.tdCtrlEstadoPluz.getSelected() : []);
+            const getActiveMultiSelection = (ctrl) => (!ctrl || (typeof ctrl.isAllSelected === 'function' && ctrl.isAllSelected()))
+                ? []
+                : (typeof ctrl.getSelected === 'function' ? ctrl.getSelected() : []);
+            const selDias = getActiveMultiSelection(tdCtrlDia);
+            const selIntervalos = getActiveMultiSelection(tdCtrlIntervalo);
+            const selEmps = getActiveMultiSelection(tdCtrlEmpresa);
+            const selFallas = getActiveMultiSelection(tdCtrlFalla);
+            const selStates = getActiveMultiSelection(tdCtrlEstado);
+            const distCtrl = (typeof tdCtrlDistrito !== 'undefined' && tdCtrlDistrito) ? tdCtrlDistrito : (typeof window !== 'undefined' ? window.tdCtrlDistrito : null);
+            const selDistritos = getActiveMultiSelection(distCtrl);
+            const estPluzCtrl = (typeof tdCtrlEstadoPluz !== 'undefined' && tdCtrlEstadoPluz) ? tdCtrlEstadoPluz : (typeof window !== 'undefined' ? window.tdCtrlEstadoPluz : null);
+            const selEstPluz = getActiveMultiSelection(estPluzCtrl);
             const selCapasSed = (typeof tdCtrlCapaSed !== 'undefined' && tdCtrlCapaSed) ? tdCtrlCapaSed.getSelected() : (typeof window !== 'undefined' && window.tdCtrlCapaSed ? window.tdCtrlCapaSed.getSelected() : []);
             const chk7Modal = document.getElementById("chk7LlamadasModal");
             const only7Llamadas = chk7Modal ? chk7Modal.checked : false;

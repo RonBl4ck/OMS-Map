@@ -203,7 +203,8 @@
 
         function applyMapFilters() {
             const controls = { mapMultiDia: mapCtrlDia, mapMultiEstado: mapCtrlEstado, mapMultiEmpresa: mapCtrlEmpresa, mapMultiFalla: mapCtrlFalla, mapMultiDistrito: mapCtrlDistrito, mapMultiEstadoPluz: mapCtrlEstadoPluz, mapMultiTecnicoPluz: mapCtrlTecnicoPluz, mapMultiEstadoContratista: mapCtrlEstadoContratista, mapMultiJcContratista: mapCtrlJcContratista };
-            refreshFacetedControls(mapLocations, MAP_FILTER_FIELDS, controls);
+            const mapFilterSource = (tdOmsRecords && tdOmsRecords.length > 0) ? tdOmsRecords : mapLocations;
+            refreshFacetedControls(mapFilterSource, MAP_FILTER_FIELDS, controls);
             filterMapMarkers();
         }
 
@@ -497,25 +498,26 @@
                 return nextCtrl;
             }
 
-            // Filtros en el Mapa
-            mapCtrlDia = syncMultiSelectControl(mapCtrlDia, "mapMultiDia", "Día", mapLocations.map(m => m.dia), applyMapFilters);
-            mapCtrlEstado = syncMultiSelectControl(mapCtrlEstado, "mapMultiEstado", "Estado", mapLocations.map(m => m.estado), applyMapFilters);
-            mapCtrlEmpresa = syncMultiSelectControl(mapCtrlEmpresa, "mapMultiEmpresa", "Empresa", mapLocations.map(m => m.empresa), applyMapFilters);
-            mapCtrlFalla = syncMultiSelectControl(mapCtrlFalla, "mapMultiFalla", "Falla", mapLocations.map(m => m.falla), applyMapFilters);
+            // Filtros en el Mapa (construidos sobre tdOmsRecords para incluir incidencias sin GPS)
+            const mapFilterSource = (tdOmsRecords && tdOmsRecords.length > 0) ? tdOmsRecords : mapLocations;
+            mapCtrlDia = syncMultiSelectControl(mapCtrlDia, "mapMultiDia", "Día", mapFilterSource.map(m => m.dia), applyMapFilters);
+            mapCtrlEstado = syncMultiSelectControl(mapCtrlEstado, "mapMultiEstado", "Estado", mapFilterSource.map(m => m.estado), applyMapFilters);
+            mapCtrlEmpresa = syncMultiSelectControl(mapCtrlEmpresa, "mapMultiEmpresa", "Empresa", mapFilterSource.map(m => m.empresa), applyMapFilters);
+            mapCtrlFalla = syncMultiSelectControl(mapCtrlFalla, "mapMultiFalla", "Falla", mapFilterSource.map(m => m.falla), applyMapFilters);
             mapCtrlDistrito = syncMultiSelectControl(
                 mapCtrlDistrito,
                 "mapMultiDistrito",
                 "Distrito",
-                mapLocations.map(m => m.distrito),
+                mapFilterSource.map(m => m.distrito),
                 applyMapFilters,
                 { searchable: true, searchPlaceholder: "Buscar distrito..." }
             );
-            mapCtrlEstadoPluz = syncMultiSelectControl(mapCtrlEstadoPluz, "mapMultiEstadoPluz", "Estado (PLUZ)", mapLocations.map(m => m.estado_pluz), applyMapFilters);
+            mapCtrlEstadoPluz = syncMultiSelectControl(mapCtrlEstadoPluz, "mapMultiEstadoPluz", "Estado (PLUZ)", mapFilterSource.map(m => m.estado_pluz), applyMapFilters);
             mapCtrlTecnicoPluz = syncMultiSelectControl(
                 mapCtrlTecnicoPluz,
                 "mapMultiTecnicoPluz",
                 "Técnico",
-                mapLocations.map(m => m.tecnico_pluz),
+                mapFilterSource.map(m => m.tecnico_pluz),
                 applyMapFilters,
                 { searchable: true, searchPlaceholder: "Buscar técnico..." }
             );
@@ -523,14 +525,14 @@
                 mapCtrlEstadoContratista,
                 "mapMultiEstadoContratista",
                 "Estado (Contr.)",
-                mapLocations.map(m => getTicketContractorStatusForMap(m.ticket)),
+                mapFilterSource.map(m => getTicketContractorStatusForMap(m.ticket)),
                 applyMapFilters
             );
             mapCtrlJcContratista = syncMultiSelectControl(
                 mapCtrlJcContratista,
                 "mapMultiJcContratista",
                 "JC",
-                mapLocations.map(m => getTicketContractorJcForMap(m.ticket, m)),
+                mapFilterSource.map(m => getTicketContractorJcForMap(m.ticket, m)),
                 applyMapFilters,
                 {
                     searchable: true,
@@ -1472,16 +1474,19 @@
             }
             const searchType = document.getElementById("searchTypeMap") ? document.getElementById("searchTypeMap").value : "ticket";
             const query = document.getElementById("inputTicket").value.trim().toLowerCase();
-            const selDias = mapCtrlDia ? mapCtrlDia.getSelected() : [];
-            const selEsts = mapCtrlEstado ? mapCtrlEstado.getSelected() : [];
-            const selEmps = mapCtrlEmpresa ? mapCtrlEmpresa.getSelected() : [];
-            const selFallas = mapCtrlFalla ? mapCtrlFalla.getSelected() : [];
-            const selDistritos = mapCtrlDistrito ? mapCtrlDistrito.getSelected() : [];
-            const selEstPluz = mapCtrlEstadoPluz ? mapCtrlEstadoPluz.getSelected() : [];
-            const selTecPluz = mapCtrlTecnicoPluz ? mapCtrlTecnicoPluz.getSelected() : [];
-            const selEstContr = mapCtrlEstadoContratista ? mapCtrlEstadoContratista.getSelected() : [];
+            const getActiveMultiSelection = (ctrl) => (!ctrl || (typeof ctrl.isAllSelected === 'function' && ctrl.isAllSelected()))
+                ? []
+                : (typeof ctrl.getSelected === 'function' ? ctrl.getSelected() : []);
+            const selDias = getActiveMultiSelection(mapCtrlDia);
+            const selEsts = getActiveMultiSelection(mapCtrlEstado);
+            const selEmps = getActiveMultiSelection(mapCtrlEmpresa);
+            const selFallas = getActiveMultiSelection(mapCtrlFalla);
+            const selDistritos = getActiveMultiSelection(mapCtrlDistrito);
+            const selEstPluz = getActiveMultiSelection(mapCtrlEstadoPluz);
+            const selTecPluz = getActiveMultiSelection(mapCtrlTecnicoPluz);
+            const selEstContr = getActiveMultiSelection(mapCtrlEstadoContratista);
             const hasEstContrCtrl = Boolean(mapCtrlEstadoContratista);
-            const selJcContr = mapCtrlJcContratista ? mapCtrlJcContratista.getSelected() : [];
+            const selJcContr = getActiveMultiSelection(mapCtrlJcContratista);
             const hasJcContrCtrl = Boolean(mapCtrlJcContratista);
             const canEditContr = Boolean(
                 typeof window !== 'undefined' &&

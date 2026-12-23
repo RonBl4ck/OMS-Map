@@ -145,8 +145,8 @@ test('syncRecordsPluzStatus actualiza tecnico_pluz en tdOmsRecords y mapLocation
 
     assert.equal(rec1.tecnico_pluz, 'PEDRO RAMOS');
     assert.equal(rec2.tecnico_pluz, 'SIN TÉCNICO');
-    assert.deepEqual(Array.from(updatedBase.at(-1)), ['PEDRO RAMOS']);
-    assert.deepEqual(Array.from(updatedOpts.at(-1)), ['PEDRO RAMOS']);
+    assert.deepEqual(Array.from(updatedBase.at(-1)), ['PEDRO RAMOS', 'SIN TÉCNICO']);
+    assert.deepEqual(Array.from(updatedOpts.at(-1)), ['PEDRO RAMOS', 'SIN TÉCNICO']);
 });
 
 test('parseSedListInput and recordMatchesSedLayers filter tickets by named SED layers (e.g. DAN)', () => {
