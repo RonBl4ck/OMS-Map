@@ -1242,3 +1242,89 @@ test('ContractorSupervisionService.saveContractorBatchLog: actualiza estado opti
         global.applyDashboardFilters = prevApplyFilters;
     }
 });
+
+test('update-contractor-status: retorna 409 cuando GAS bloquea ticket individual o batch completo con Cerrado_OMS=SI, y 200 parcial en lote mixto', async () => {
+    const handler = require('../api/update-contractor-status.js');
+    const alfacoToken = createAuthToken({ user: 'u_alfaco', role: 'contractor', contractor: 'ALFACO' });
+    const originalFetch = global.fetch;
+
+    try {
+        await withEnv({
+            CONTRACTOR_SUPERVISION_ENABLED: 'ALFACO',
+            GOOGLE_SCRIPT_CONTRACTOR_URL: 'https://script.google.com/macros/s/test-locked-gas/exec',
+            VERCEL: '1'
+        }, async () => {
+            // 1. POST individual bloqueado -> 409
+            global.fetch = async () => ({
+                ok: true,
+                status: 200,
+                async text() {
+                    return JSON.stringify({
+                        success: false,
+                        locked: 1,
+                        lockedTickets: ['T-LOCKED'],
+                        message: 'Ticket(s) ya cerrado(s) en OMS (Cerrado_OMS=SI) y bloqueado(s) contra edición: T-LOCKED.'
+                    });
+                }
+            });
+            const resSingle = createMockRes();
+            await handler({
+                method: 'POST',
+                headers: { authorization: `Bearer ${alfacoToken}` },
+                body: { ticket: 'T-LOCKED', estado: 'PENDIENTE', tecnico: 'BAQUERIZO' }
+            }, resSingle);
+            assert.equal(resSingle.getStatus(), 409);
+            assert.equal(resSingle.getJson().success, false);
+            assert.equal(resSingle.getJson().locked, true);
+            assert.deepEqual(resSingle.getJson().lockedTickets, ['T-LOCKED']);
+
+            // 2. POST batch todos bloqueados -> 409
+            const resBatchAllLocked = createMockRes();
+            await handler({
+                method: 'POST',
+                headers: { authorization: `Bearer ${alfacoToken}` },
+                body: {
+                    entries: [{ ticket: 'T-LOCKED', estado: 'PENDIENTE', tecnico: 'BAQUERIZO' }]
+                }
+            }, resBatchAllLocked);
+            assert.equal(resBatchAllLocked.getStatus(), 409);
+            assert.equal(resBatchAllLocked.getJson().success, false);
+            assert.equal(resBatchAllLocked.getJson().locked, true);
+
+            // 3. POST batch mixto -> 200 filtrando ticket bloqueado
+            global.fetch = async () => ({
+                ok: true,
+                status: 200,
+                async text() {
+                    return JSON.stringify({
+                        success: true,
+                        updated: 1,
+                        locked: 1,
+                        lockedTickets: ['T-LOCKED'],
+                        message: 'SEGUIMIENTO_CONTRATISTA: 1 actualizados, 1 bloqueados (Cerrado_OMS).'
+                    });
+                }
+            });
+            const resBatchMixed = createMockRes();
+            await handler({
+                method: 'POST',
+                headers: { authorization: `Bearer ${alfacoToken}` },
+                body: {
+                    entries: [
+                        { ticket: 't-locked', estado: 'PENDIENTE', tecnico: 'BAQUERIZO' },
+                        { ticket: 'T-OPEN', estado: 'EN CAMINO', tecnico: 'BAQUERIZO' }
+                    ]
+                }
+            }, resBatchMixed);
+            assert.equal(resBatchMixed.getStatus(), 200);
+            const mixedPayload = resBatchMixed.getJson();
+            assert.equal(mixedPayload.success, true);
+            assert.equal(mixedPayload.count, 1);
+            assert.deepEqual(mixedPayload.entries.map((e) => e.ticket), ['T-OPEN']);
+            assert.equal(mixedPayload.locked, 1);
+            assert.deepEqual(mixedPayload.lockedTickets, ['T-LOCKED']);
+        });
+    } finally {
+        global.fetch = originalFetch;
+    }
+});

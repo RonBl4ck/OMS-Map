@@ -931,6 +931,7 @@ const handler = async (req, res) => {
 
             let syncedToSheets = false;
             let syncMsg = '';
+            let gasData = null;
 
             if (webhookUrl && webhookUrl.startsWith('http')) {
                 try {
@@ -945,7 +946,6 @@ const handler = async (req, res) => {
                     }, 18000);
 
                     if (gasResp && gasResp.ok) {
-                        let gasData = null;
                         try {
                             const rawText = typeof gasResp.text === 'function' ? await gasResp.text() : '';
                             if (rawText) gasData = JSON.parse(rawText);
@@ -968,19 +968,40 @@ const handler = async (req, res) => {
                 }
             }
 
-            appendLocalBackup(sanitizedEntries);
-            patchLiveLogsCacheOnUpsert(sanitizedEntries);
-            if (sanitizedEntries.some(e => e && e.closeOms === true)) {
+            if (gasData && gasData.success === false && Number(gasData.locked) > 0) {
+                return sendJson(res, 409, {
+                    success: false,
+                    locked: true,
+                    lockedTickets: Array.isArray(gasData.lockedTickets) ? gasData.lockedTickets : [],
+                    message: gasData.message || 'Ticket(s) ya cerrado(s) en OMS y bloqueado(s) contra edición.'
+                });
+            }
+
+            let entriesToPersist = sanitizedEntries;
+            const lockedTickets = (gasData && Array.isArray(gasData.lockedTickets)) ? gasData.lockedTickets : [];
+            const lockedSet = new Set(lockedTickets.map((t) => String(t || '').trim().toUpperCase()).filter(Boolean));
+            if (lockedSet.size > 0) {
+                entriesToPersist = sanitizedEntries.filter((e) => !lockedSet.has(String(e.ticket || '').trim().toUpperCase()));
+            }
+
+            appendLocalBackup(entriesToPersist);
+            patchLiveLogsCacheOnUpsert(entriesToPersist);
+            if (entriesToPersist.some(e => e && e.closeOms === true)) {
                 clearClosuresCache();
             }
 
-            return sendJson(res, 200, {
+            const batchResponse = {
                 success: true,
                 syncedToSheets,
-                count: sanitizedEntries.length,
-                entries: sanitizedEntries,
-                message: syncMsg || `${sanitizedEntries.length} registro(s) registrados exitosamente.`
-            });
+                count: entriesToPersist.length,
+                entries: entriesToPersist,
+                message: syncMsg || `${entriesToPersist.length} registro(s) registrados exitosamente.`
+            };
+            if (lockedSet.size > 0) {
+                batchResponse.locked = Number(gasData.locked) || lockedSet.size;
+                batchResponse.lockedTickets = lockedTickets;
+            }
+            return sendJson(res, 200, batchResponse);
         }
 
         // 3. Ruta individual (backward compatible) forzando empresa y usuario desde el token
@@ -1015,6 +1036,7 @@ const handler = async (req, res) => {
 
         let syncedToSheets = false;
         let syncMsg = '';
+        let gasData = null;
 
         // 4. Envío a Google Apps Script
         if (webhookUrl && webhookUrl.startsWith('http')) {
@@ -1031,7 +1053,6 @@ const handler = async (req, res) => {
                 }, 18000);
 
                 if (gasResp && gasResp.ok) {
-                    let gasData = null;
                     try {
                         const rawText = typeof gasResp.text === 'function' ? await gasResp.text() : '';
                         if (rawText) gasData = JSON.parse(rawText);
@@ -1052,6 +1073,15 @@ const handler = async (req, res) => {
                 console.error('Error enviando estado de contratista a Google Apps Script:', err);
                 syncMsg = 'No se pudo conectar con Google Sheets (guardado localmente).';
             }
+        }
+
+        if (gasData && gasData.success === false && Number(gasData.locked) > 0) {
+            return sendJson(res, 409, {
+                success: false,
+                locked: true,
+                lockedTickets: Array.isArray(gasData.lockedTickets) ? gasData.lockedTickets : [entry.ticket],
+                message: gasData.message || 'El ticket ya está cerrado en OMS y bloqueado contra edición.'
+            });
         }
 
         // 5. Respaldo local (solo fuera de Vercel)

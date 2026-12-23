@@ -1068,6 +1068,8 @@ function upsertContractorEntries(ss, rawEntries) {
     var updated = 0;
     var skipped = 0;
     var forbidden = 0;
+    var locked = 0;
+    var lockedTickets = [];
     var dirtyRows = {};
     var rowsToAppend = [];
 
@@ -1143,6 +1145,12 @@ function upsertContractorEntries(ss, rawEntries) {
         var curUser = cleanSupField(row[idx.usuario]) || "CONTRATISTA";
         var curOrdenRuta = idx.ordenRuta >= 0 ? cleanSupField(row[idx.ordenRuta]) : "";
         var curCerradoOms = idx.cerradoOms >= 0 ? cleanSupField(row[idx.cerradoOms]).toUpperCase() : "";
+
+        if (curCerradoOms === "SI" && !isClosingNow) {
+          locked++;
+          lockedTickets.push(ticket);
+          continue;
+        }
 
         var tecnicoChanged = hasExplicitTecnico && (cleanSupField(tecnico).toUpperCase() !== curTecnico.toUpperCase());
 
@@ -1281,14 +1289,29 @@ function upsertContractorEntries(ss, rawEntries) {
       sheet.getRange(lastRow + 1, 1, rowsToAppend.length, numCols).setValues(rowsToAppend);
     }
 
-    if (forbidden > 0 && inserted === 0 && updated === 0 && skipped === 0) {
+    if (forbidden > 0 && inserted === 0 && updated === 0 && skipped === 0 && locked === 0) {
       return {
         success: false,
         inserted: 0,
         updated: 0,
         skipped: 0,
         forbidden: forbidden,
+        locked: 0,
+        lockedTickets: [],
         message: "No autorizado: el ticket pertenece a otra contratista."
+      };
+    }
+
+    if (locked > 0 && inserted === 0 && updated === 0 && skipped === 0 && forbidden === 0) {
+      return {
+        success: false,
+        inserted: 0,
+        updated: 0,
+        skipped: 0,
+        forbidden: 0,
+        locked: locked,
+        lockedTickets: lockedTickets,
+        message: "Ticket(s) ya cerrado(s) en OMS (Cerrado_OMS=SI) y bloqueado(s) contra edición: " + lockedTickets.join(", ") + "."
       };
     }
 
@@ -1297,6 +1320,7 @@ function upsertContractorEntries(ss, rawEntries) {
     if (updated > 0) msgParts.push(updated + " actualizados");
     if (skipped > 0) msgParts.push(skipped + " sin cambios");
     if (forbidden > 0) msgParts.push(forbidden + " omitidos por otra contratista");
+    if (locked > 0) msgParts.push(locked + " bloqueados (Cerrado_OMS)");
     var summaryMsg = msgParts.length > 0
       ? CONTRACTOR_SHEET_NAME + ": " + msgParts.join(", ") + "."
       : "Sin cambios para registrar.";
@@ -1307,6 +1331,8 @@ function upsertContractorEntries(ss, rawEntries) {
       updated: updated,
       skipped: skipped,
       forbidden: forbidden,
+      locked: locked,
+      lockedTickets: lockedTickets,
       message: summaryMsg
     };
   } finally {

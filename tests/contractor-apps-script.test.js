@@ -1029,3 +1029,96 @@ test('upsert_contractor_status and close_oms_contractor block cross-tenant overw
   });
   assert.equal(closeHijack.success, false);
 });
+
+test('upsert_contractor_status blocks normal updates on tickets with Cerrado_OMS=SI', () => {
+  const { ctx, activeSs } = createGasContext();
+
+  const closeRes = postJson(ctx, {
+    action: 'close_oms_contractor',
+    entry: {
+      ticket: '2600296368',
+      empresa: 'ALFACO',
+      estado: 'EJECUTADO',
+      tecnico: 'CENTENO',
+      codigo: 'IMP04',
+      horaInicio: '2026-12-22 14:48:47',
+      horaRestauracion: '2026-12-22 23:30:00',
+      descargo: 'TOMA CON SERVICIO NORMAL'
+    }
+  });
+  assert.equal(closeRes.success, true);
+
+  const overwriteRes = postJson(ctx, {
+    action: 'upsert_contractor_status',
+    entry: {
+      ticket: '2600296368',
+      empresa: 'ALFACO',
+      estado: 'PENDIENTE',
+      tecnico: 'BAQUERIZO',
+      ordenRuta: 1
+    }
+  });
+  assert.equal(overwriteRes.success, false);
+  assert.equal(overwriteRes.locked, 1);
+  assert.deepEqual(overwriteRes.lockedTickets, ['2600296368']);
+
+  const sheet = activeSs.getSheetByName('SEGUIMIENTO_CONTRATISTA');
+  const row = sheet._dump().find((r) => r[1] === '2600296368');
+  assert.equal(row[4], 'EJECUTADO', 'Estado must remain EJECUTADO');
+  assert.equal(row[5], 'CENTENO', 'Tecnico must remain CENTENO');
+  assert.equal(row[8], 'TOMA CON SERVICIO NORMAL', 'Descargo must remain intact');
+  assert.equal(row[16], '', 'Orden_Ruta must not be modified');
+  assert.equal(row[17], 'SI', 'Cerrado_OMS must remain SI');
+});
+
+test('upsert_contractor_batch updates open tickets and skips tickets locked with Cerrado_OMS=SI', () => {
+  const { ctx, activeSs } = createGasContext();
+
+  postJson(ctx, {
+    action: 'close_oms_contractor',
+    entry: {
+      ticket: 'T-LOCKED-1',
+      empresa: 'ALFACO',
+      estado: 'EJECUTADO',
+      tecnico: 'CENTENO',
+      codigo: 'IMP04',
+      horaInicio: '2026-12-22 14:00:00',
+      horaRestauracion: '2026-12-22 16:00:00',
+      descargo: 'Normalizado'
+    }
+  });
+
+  postJson(ctx, {
+    action: 'upsert_contractor_status',
+    entry: {
+      ticket: 'T-OPEN-1',
+      empresa: 'ALFACO',
+      estado: 'PENDIENTE',
+      tecnico: 'CENTENO'
+    }
+  });
+
+  const batchRes = postJson(ctx, {
+    action: 'upsert_contractor_batch',
+    entries: [
+      { ticket: 'T-LOCKED-1', empresa: 'ALFACO', estado: 'PENDIENTE', tecnico: 'BAQUERIZO', ordenRuta: 1 },
+      { ticket: 'T-OPEN-1', empresa: 'ALFACO', estado: 'EN CAMINO', tecnico: 'BAQUERIZO', ordenRuta: 2 }
+    ]
+  });
+
+  assert.equal(batchRes.success, true);
+  assert.equal(batchRes.updated, 1);
+  assert.equal(batchRes.locked, 1);
+  assert.deepEqual(batchRes.lockedTickets, ['T-LOCKED-1']);
+
+  const rows = activeSs.getSheetByName('SEGUIMIENTO_CONTRATISTA')._dump();
+  const lockedRow = rows.find((r) => r[1] === 'T-LOCKED-1');
+  const openRow = rows.find((r) => r[1] === 'T-OPEN-1');
+  assert.equal(lockedRow[4], 'EJECUTADO');
+  assert.equal(lockedRow[5], 'CENTENO');
+  assert.equal(lockedRow[16], '');
+  assert.equal(lockedRow[17], 'SI');
+  assert.equal(openRow[4], 'EN CAMINO');
+  assert.equal(openRow[5], 'BAQUERIZO');
+  assert.equal(openRow[16], '2');
+});
