@@ -33,12 +33,95 @@
             if (seconds > 2 * 3600) return { key: 'attention', label: 'Atención requerida' };
             return { key: 'recent', label: 'Activo recientemente' };
         }
+        function techTicketCategory(ticket) {
+            const explicit = String(ticket?.categoria || '').trim().toLowerCase();
+            if (explicit === 'asignado' || explicit === 'reasignado' || explicit === 'cierre') return explicit;
+            const st = String(ticket?.estado || '').trim().toLowerCase();
+            if (st.includes('reasign')) return 'reasignado';
+            if (st.includes('asign') || st.includes('desplaz') || st.includes('llegada') || st.includes('inicio de trabajo') || st.includes('tomando en carga')) {
+                return 'asignado';
+            }
+            return 'cierre';
+        }
+        function techRowActivityStatus(row) {
+            const opState = String(row?.['Estado operativo'] || '').trim();
+            const opLower = opState.toLowerCase();
+            if (opLower.includes('sin cierres')) return { key: 'alert', label: opState || 'Sin cierres (con carga)' };
+            if (opLower.includes('solo reasign')) return { key: 'attention', label: opState || 'Solo reasignados' };
+            if (opLower === 'libre') return { key: 'free', label: 'Libre' };
+            if (opLower === 'detenido') return { key: 'alert', label: 'Detenido' };
+            if (opLower === 'atención' || opLower === 'atencion') return { key: 'attention', label: 'Atención' };
+            if (opLower === 'activo') return { key: 'recent', label: 'Activo' };
+            return techActivityStatus(techSecondsSinceLast(row));
+        }
+        function techNumericCount(row, field, fallbackCategory) {
+            const raw = row?.[field];
+            if (raw !== undefined && raw !== null) {
+                const str = String(raw).trim();
+                if (str !== '' && /^\d+(\.\d+)?$/.test(str)) {
+                    const parsed = Number(str);
+                    if (Number.isFinite(parsed)) return Math.max(0, Math.floor(parsed));
+                }
+            }
+            if (fallbackCategory) {
+                const tickets = parseTechTickets(row);
+                if (tickets.length) {
+                    return tickets.filter(t => techTicketCategory(t) === fallbackCategory).length;
+                }
+            }
+            return 0;
+        }
+        function techExecCount(row) {
+            const raw = row?.['En ejecución'];
+            if (raw !== undefined && raw !== null) {
+                const str = String(raw).trim();
+                if (str !== '' && /^\d+(\.\d+)?$/.test(str)) {
+                    const parsed = Number(str);
+                    if (Number.isFinite(parsed)) return Math.max(0, Math.floor(parsed));
+                }
+            }
+            const tickets = parseTechTickets(row);
+            if (tickets.length) {
+                return tickets.filter(t => techTicketCategory(t) === 'asignado' && Boolean(t?.en_ejecucion)).length;
+            }
+            return 0;
+        }
+        function techPaceMinutes(row) {
+            const tickets = parseTechTickets(row).filter(t => techTicketCategory(t) === 'cierre');
+            if (tickets.length < 2) return null;
+            const times = tickets
+                .map(t => techDateValue(t?.fin || t?.inicio)?.getTime() || 0)
+                .filter(ts => ts > 0)
+                .sort((a, b) => a - b);
+            if (times.length < 2) return null;
+            let totalMin = 0;
+            for (let i = 1; i < times.length; i += 1) {
+                totalMin += Math.max(0, Math.floor((times[i] - times[i - 1]) / 60000));
+            }
+            return Math.round(totalMin / (times.length - 1));
+        }
+        function techPriorityRank(row) {
+            if (row?.__isSynthetic) return 6;
+            const st = techRowActivityStatus(row);
+            const label = String(st.label || '').toLowerCase();
+            if (label === 'detenido') return 0;
+            if (label.includes('sin cierres')) return 1;
+            if (st.key === 'alert') return 1;
+            if (label.includes('atención') || label.includes('atencion')) return 2;
+            if (label.includes('solo reasign')) return 3;
+            if (st.key === 'attention') return 3;
+            if (st.key === 'recent') return 4;
+            if (st.key === 'free') return 5;
+            return 6;
+        }
         const TECH_FILTER_FIELDS = {'día':'techDate', Empresa:'techCompany', 'Tecnico visible':'techName', Skill:'techSkill', 'Zona / SET':'techZone', 'Estado de orden':'techState'};
         const TECH_FILTER_LABELS = {techDate:'Fecha', techCompany:'Empresa', techName:'Técnico', techSkill:'Skill', techZone:'Zona / SET', techState:'Estado'};
         let techFilterControls = {};
         let techChartMode = 'hierarchy';
-        let currentTechSortCol = 'dia';
-        let currentTechSortDir = 'desc';
+        let techChartMetric = 'cierres';
+        let currentTechDetailCategory = 'all';
+        let currentTechSortCol = 'alerta';
+        let currentTechSortDir = 'asc';
         function techPickField(row, keys) {
             if (!row || typeof row !== 'object') return '';
             for (const key of keys) {
@@ -83,6 +166,7 @@
             const assignedTicketKeys = new Set();
             (Array.isArray(baseTechRecords) ? baseTechRecords : []).forEach(row => {
                 parseTechTickets(row).forEach(ticket => {
+                    if (techTicketCategory(ticket) !== 'cierre') return;
                     const key = techSearchKey(ticket?.ticket);
                     if (key) assignedTicketKeys.add(key);
                 });
@@ -255,8 +339,35 @@
             }
             renderTecnicos();
         }
+        function setTechChartMetric(metric) {
+            if (metric === 'cierres' || metric === 'asignados' || metric === 'reasignados') {
+                techChartMetric = metric;
+                renderTecnicos();
+            }
+        }
+        function drillDownTechChart(field, value) {
+            const controlId = TECH_FILTER_FIELDS[field];
+            const ctrl = controlId ? techFilterControls[controlId] : null;
+            if (!ctrl || !value) return;
+            ctrl.setSelected([value], false);
+            applyTechFilters();
+        }
         function techSortValue(row, key) {
-            const values = {dia: row['día'], tecnico: row['Tecnico visible'], skill: row.Skill, empresa: row.Empresa, zona: row['Zona / SET'], estado: row['Estado de orden'], primer: techDateValue(row['Primer trabajo'])?.getTime() || 0, ultimo: techDateValue(row['Último trabajo'])?.getTime() || 0, trabajos: Number(row['Cantidad de trabajos']) || 0, tiempo: techSecondsSinceLast(row), alerta: techSecondsSinceLast(row) > 4 * 3600 ? 1 : 0};
+            const values = {
+                dia: row['día'],
+                tecnico: row['Tecnico visible'],
+                skill: row.Skill,
+                empresa: row.Empresa,
+                zona: row['Zona / SET'],
+                estado: row['Estado de orden'],
+                primer: techDateValue(row['Primer trabajo'])?.getTime() || 0,
+                ultimo: techDateValue(row['Último trabajo'])?.getTime() || 0,
+                trabajos: Number(row['Cantidad de trabajos']) || 0,
+                asignados: techNumericCount(row, 'Asignados activos', 'asignado'),
+                reasignados: techNumericCount(row, 'Reasignados', 'reasignado'),
+                tiempo: techSecondsSinceLast(row),
+                alerta: techPriorityRank(row)
+            };
             return values[key] ?? '';
         }
         function updateTechSortHeaderIcons() {
@@ -285,9 +396,12 @@
             const filters = techFilterValues();
             const companies = filters.techCompany || [];
             const skills = filters.techSkill || [];
-            if (techChartMode === 'technicians' || skills.length) return { field:'Tecnico visible', label:'técnico', title:'Cierres por técnico', subtitle:skills.length ? `Skill: ${skills.join(', ')}` : 'Comparación general de técnicos' };
-            if (companies.length) return { field:'Skill', label:'skill', title:'Cierres por skill', subtitle:companies.join(', ') };
-            return { field:'Empresa', label:'empresa', title:'Cierres por contratista', subtitle:'Vista general' };
+            const metricLabel = techChartMetric === 'asignados'
+                ? 'Asignados activos'
+                : (techChartMetric === 'reasignados' ? 'Reasignados' : 'Cierres');
+            if (techChartMode === 'technicians' || skills.length) return { field:'Tecnico visible', label:'técnico', title:`${metricLabel} por técnico`, subtitle:skills.length ? `Skill: ${skills.join(', ')}` : 'Comparación general de técnicos' };
+            if (companies.length) return { field:'Skill', label:'skill', title:`${metricLabel} por skill`, subtitle:companies.join(', ') };
+            return { field:'Empresa', label:'empresa', title:`${metricLabel} por contratista`, subtitle:'Vista general' };
         }
         function renderTechCharts(records) {
             const target = document.getElementById('techCharts');
@@ -297,12 +411,21 @@
                 target.innerHTML = `<section class="tech-chart-card tech-chart-card--full"><h3 class="tech-chart-title">${escapeHtml(scope.title)}</h3><p class="tech-chart-subtitle">No hay registros para los filtros seleccionados.</p></section>`;
                 return;
             }
+            const metricUnit = techChartMetric === 'asignados'
+                ? 'asignados'
+                : (techChartMetric === 'reasignados' ? 'reasignados' : 'cierres');
             const grouped = new Map();
             records.forEach(row => {
                 const label = String(row[scope.field] || `Sin ${scope.label}`);
-                grouped.set(label, (grouped.get(label) || 0) + (Number(row['Cantidad de trabajos']) || 0));
+                if (!grouped.has(label)) grouped.set(label, { cierres: 0, asignados: 0, reasignados: 0 });
+                const entry = grouped.get(label);
+                entry.cierres += Number(row['Cantidad de trabajos']) || 0;
+                entry.asignados += techNumericCount(row, 'Asignados activos', 'asignado');
+                entry.reasignados += techNumericCount(row, 'Reasignados', 'reasignado');
             });
-            const rows = [...grouped.entries()].map(([label, value]) => ({label, value})).sort((a,b) => b.value - a.value || a.label.localeCompare(b.label, 'es'));
+            const rows = [...grouped.entries()]
+                .map(([label, counts]) => ({ label, value: counts[techChartMetric], ...counts }))
+                .sort((a,b) => b.value - a.value || a.label.localeCompare(b.label, 'es'));
             const average = rows.reduce((sum, row) => sum + row.value, 0) / rows.length;
             const maxValue = Math.max(1, ...rows.map(row => row.value), average);
             const width = 680, left = 172, right = 40, top = 25, rowHeight = 25, height = Math.max(210, top + rows.length * rowHeight + 24), plotWidth = width - left - right;
@@ -310,61 +433,87 @@
             const bars = rows.map((row, index) => {
                 const y = top + index * rowHeight + 4, barWidth = Math.max(1, (row.value / maxValue) * plotWidth);
                 const label = row.label.length > 25 ? `${row.label.slice(0, 24)}…` : row.label;
-                const color = row.value < average ? 'var(--pluz-yellow)' : 'var(--pluz-green)';
-                return `<text x="${left - 9}" y="${y + 12}" text-anchor="end" font-size="11" font-weight="600" fill="var(--ink-primary)">${escapeHtml(label)}</text><rect x="${left}" y="${y}" width="${barWidth}" height="15" rx="4" fill="${color}"><title>${escapeHtml(row.label)}: ${row.value} cierres</title></rect><text x="${Math.min(width - right + 3, left + barWidth + 6)}" y="${y + 12}" font-size="11" font-weight="700" fill="var(--ink-secondary)">${row.value}</text>`;
+                const color = techChartMetric === 'asignados'
+                    ? 'var(--pluz-blue)'
+                    : (techChartMetric === 'reasignados' ? 'var(--plazo-warning)' : (row.value < average ? 'var(--pluz-yellow)' : 'var(--pluz-green)'));
+                const tip = `${row.label}: ${row.cierres} cierres · ${row.asignados} asignados · ${row.reasignados} reasignados (clic para filtrar)`;
+                return `<g class="tech-bar-group" onclick="drillDownTechChart('${escapeHtml(scope.field)}', '${escapeHtml(row.label.replace(/'/g, "\\'"))}')"><title>${escapeHtml(tip)}</title><text x="${left - 9}" y="${y + 12}" text-anchor="end" font-size="11" font-weight="600" fill="var(--ink-primary)">${escapeHtml(label)}</text><rect x="${left}" y="${y}" width="${barWidth}" height="15" rx="4" fill="${color}"/><text x="${Math.min(width - right + 3, left + barWidth + 6)}" y="${y + 12}" font-size="11" font-weight="700" fill="var(--ink-secondary)">${row.value}</text></g>`;
             }).join('');
             const realRecords = records.filter(row => !row.__isSynthetic);
-            const totalJobs = records.reduce((sum,row) => sum + (Number(row['Cantidad de trabajos']) || 0), 0);
-            let closed = 0, restored = 0, forced = 0, other = 0;
-            const addStateCount = (stateText, weight) => {
+            let closed = 0, restored = 0, forced = 0, reassigned = 0, assignedActive = 0, other = 0;
+            const addClosureState = (stateText, weight) => {
                 const st = String(stateText || '').toLowerCase();
                 if (st.includes('forzos')) forced += weight;
                 else if (st.includes('cerrad')) closed += weight;
                 else if (st.includes('restaur')) restored += weight;
+                else if (st.includes('reasign')) reassigned += weight;
                 else other += weight;
             };
             records.forEach(row => {
-                if (row.__isSynthetic) {
-                    const tickets = parseTechTickets(row);
-                    if (tickets.length) {
-                        tickets.forEach(ticket => addStateCount(ticket?.estado, 1));
-                    } else {
-                        addStateCount(row['Estado de orden'], Number(row['Cantidad de trabajos']) || 0);
-                    }
+                const tickets = parseTechTickets(row);
+                if (tickets.length) {
+                    tickets.forEach(ticket => {
+                        const cat = techTicketCategory(ticket);
+                        if (cat === 'cierre') addClosureState(ticket?.estado, 1);
+                    });
                 } else {
-                    addStateCount(row['Estado de orden'], Number(row['Cantidad de trabajos']) || 0);
+                    addClosureState(row['Estado de orden'], Number(row['Cantidad de trabajos']) || 0);
                 }
+                assignedActive += techNumericCount(row, 'Asignados activos', 'asignado');
+                reassigned += techNumericCount(row, 'Reasignados', 'reasignado');
             });
+            const totalManaged = closed + restored + forced + other + reassigned;
+            const totalJobs = closed + restored + forced + other;
             const outcomes = [
                 {label:'Cerrados', value:closed, modifier:'closed'},
                 {label:'Restaurados', value:restored, modifier:'restored'},
                 ...(forced ? [{label:'Cierre Forzoso', value:forced, modifier:'forced'}] : []),
+                {label:'Reasignados', value:reassigned, modifier:'reassigned'},
                 ...(other ? [{label:'Otros estados', value:other, modifier:'other'}] : [])
             ];
             const outcomeHtml = outcomes.map(item => {
-                const pct = totalJobs ? (item.value / totalJobs * 100).toFixed(1) : '0.0';
-                return `<div class="tech-outcome-card tech-outcome-card--${item.modifier}"><div class="tech-outcome-lbl">${item.label}</div><div class="tech-outcome-val">${item.value}</div><div class="tech-outcome-pct">${pct}% de trabajos</div></div>`;
+                const denom = item.modifier === 'reassigned' ? totalManaged : totalJobs;
+                const pct = denom ? (item.value / denom * 100).toFixed(1) : '0.0';
+                const pctLabel = item.modifier === 'reassigned' ? `${pct}% de gestión` : `${pct}% de cierres`;
+                return `<div class="tech-outcome-card tech-outcome-card--${item.modifier}"><div class="tech-outcome-lbl">${item.label}</div><div class="tech-outcome-val">${item.value}</div><div class="tech-outcome-pct">${pctLabel}</div></div>`;
             }).join('');
             const activityCounts = realRecords.reduce((summary, row) => {
-                summary[techActivityStatus(techSecondsSinceLast(row)).key] += 1;
+                const key = techRowActivityStatus(row).key;
+                if (key === 'free') summary.free += 1;
+                else if (key === 'attention') summary.attention += 1;
+                else if (key === 'alert') summary.alert += 1;
+                else summary.recent += 1;
                 return summary;
-            }, { recent: 0, attention: 0, alert: 0 });
+            }, { recent: 0, free: 0, attention: 0, alert: 0 });
             const activityHtml = [
-                { key:'recent', label:'Activos recientemente', color:'var(--pluz-green)' },
-                { key:'attention', label:'Atención requerida', color:'var(--plazo-warning)' },
-                { key:'alert', label:'Sin cierre >4h', color:'var(--plazo-overdue)' }
+                { key:'recent', label:'Activos', color:'var(--pluz-green)' },
+                { key:'free', label:'Libres', color:'var(--ink-muted)' },
+                { key:'attention', label:'Atención', color:'var(--plazo-warning)' },
+                { key:'alert', label:'Detenidos / sin cierres', color:'var(--plazo-overdue)' }
             ].map(item => `<div class="tech-activity-summary tech-activity-summary--${item.key}" style="--activity-color:${item.color}"><strong>${activityCounts[item.key]}</strong><span>${item.label}</span></div>`).join('');
+            const metricToggleHtml = `
+                <div class="tech-chart-metric-toggle" role="group" aria-label="Métrica del gráfico">
+                    <button type="button" class="tech-metric-btn ${techChartMetric === 'cierres' ? 'is-active' : ''}" onclick="setTechChartMetric('cierres')">Cierres</button>
+                    <button type="button" class="tech-metric-btn ${techChartMetric === 'asignados' ? 'is-active' : ''}" onclick="setTechChartMetric('asignados')">Asignados</button>
+                    <button type="button" class="tech-metric-btn ${techChartMetric === 'reasignados' ? 'is-active' : ''}" onclick="setTechChartMetric('reasignados')">Reasignados</button>
+                </div>`;
             target.innerHTML = `
                 <section class="tech-chart-card">
-                    <h3 class="tech-chart-title">${escapeHtml(scope.title)} <span class="tech-average-legend"><i></i>Promedio: ${average.toFixed(1)}</span></h3>
-                    <p class="tech-chart-subtitle">${escapeHtml(scope.subtitle)} · ${rows.length} ${scope.label}${rows.length === 1 ? '' : 's'} · barras ámbar bajo el promedio</p>
+                    <div class="tech-chart-header-row">
+                        <h3 class="tech-chart-title">${escapeHtml(scope.title)} <span class="tech-average-legend"><i></i>Promedio: ${average.toFixed(1)}</span></h3>
+                        ${metricToggleHtml}
+                    </div>
+                    <p class="tech-chart-subtitle">${escapeHtml(scope.subtitle)} · ${rows.length} ${scope.label}${rows.length === 1 ? '' : 's'} · métrica: ${metricUnit}</p>
                     <div class="tech-chart-scroll" tabindex="0" role="region" aria-label="${escapeHtml(scope.title)}"><svg class="tech-chart-svg" viewBox="0 0 ${width} ${height}" height="${height}" role="img" aria-label="${escapeHtml(scope.title)}"><line x1="${avgX}" y1="${top - 8}" x2="${avgX}" y2="${height - 14}" stroke="var(--pluz-yellow)" stroke-width="2" stroke-dasharray="5 4"/>${bars}</svg></div>
                 </section>
                 <section class="tech-chart-card">
                     <h3 class="tech-chart-title">Resumen operativo</h3>
-                    <p class="tech-chart-subtitle">${escapeHtml(scope.subtitle)} · actividad reciente y resultado de los cierres</p>
-                    <div class="tech-activity-grid">${activityHtml}</div>
-                    <div class="tech-total-banner"><div class="tech-total-banner-lbl">Trabajos registrados</div><div class="tech-total-banner-num">${totalJobs}</div></div>
+                    <p class="tech-chart-subtitle">${escapeHtml(scope.subtitle)} · actividad reciente, carga activa y resultado de gestión</p>
+                    <div class="tech-activity-grid tech-activity-grid--4">${activityHtml}</div>
+                    <div class="tech-total-banner-row">
+                        <div class="tech-total-banner"><div class="tech-total-banner-lbl">Trabajos cerrados</div><div class="tech-total-banner-num">${totalJobs}</div></div>
+                        <div class="tech-total-banner tech-total-banner--assigned"><div class="tech-total-banner-lbl">Asignados activos</div><div class="tech-total-banner-num">${assignedActive}</div></div>
+                    </div>
                     <div class="tech-total-arrow" aria-hidden="true"></div>
                     <div class="tech-outcome-list">${outcomeHtml}</div>
                 </section>`;
@@ -456,6 +605,23 @@
         function openTechDetailModal(row) {
             currentActiveTechRow = row;
             currentActiveTechTickets = parseTechTickets(row);
+            currentTechDetailCategory = 'all';
+            const catCounts = currentActiveTechTickets.reduce((acc, item) => {
+                const cat = techTicketCategory(item);
+                acc[cat] = (acc[cat] || 0) + 1;
+                return acc;
+            }, { cierre: 0, asignado: 0, reasignado: 0 });
+            const cAll = document.getElementById('techCatCountAll');
+            const cCie = document.getElementById('techCatCountCierre');
+            const cAsi = document.getElementById('techCatCountAsignado');
+            const cRea = document.getElementById('techCatCountReasignado');
+            if (cAll) cAll.innerText = currentActiveTechTickets.length;
+            if (cCie) cCie.innerText = catCounts.cierre;
+            if (cAsi) cAsi.innerText = catCounts.asignado;
+            if (cRea) cRea.innerText = catCounts.reasignado;
+            document.querySelectorAll('#techDetailCategoryFilters .tech-cat-pill').forEach(btn => {
+                btn.classList.toggle('is-active', btn.dataset.cat === 'all');
+            });
             const selectedNote = document.getElementById('techTimelineNote');
             if (selectedNote) {
                 selectedNote.classList.remove('is-visible');
@@ -536,6 +702,16 @@
             }
         }
 
+        function setTechDetailCategory(category) {
+            currentTechDetailCategory = category || 'all';
+            if (typeof document !== 'undefined') {
+                document.querySelectorAll('#techDetailCategoryFilters .tech-cat-pill').forEach(btn => {
+                    btn.classList.toggle('is-active', btn.dataset.cat === currentTechDetailCategory);
+                });
+            }
+            renderTechDetailTable();
+        }
+
         function renderTechDetailTimeline(tickets, firstDate, lastDate) {
             const track = document.getElementById('techTimelineTrack');
             const legend = document.getElementById('techTimelineLegend');
@@ -547,11 +723,19 @@
                 return;
             }
 
-            if (legend) {
-                legend.innerText = `${tickets.length} trabajos registrados · Haz clic en un cierre para ver su nota`;
+            const timelineTickets = tickets.filter(item => techTicketCategory(item) !== 'asignado');
+            if (!timelineTickets.length) {
+                track.innerHTML = '<div class="tech-timeline-empty">Este técnico tiene tickets asignados activos pero aún no registra cierres ni reasignaciones hoy.</div>';
+                if (legend) legend.innerText = `${tickets.length} asignado(s) activo(s) en cola`;
+                currentTechTimelineTickets = [];
+                return;
             }
 
-            const sorted = [...tickets].sort((a, b) => {
+            if (legend) {
+                legend.innerText = `${timelineTickets.length} gestiones registradas · Haz clic para ver la nota`;
+            }
+
+            const sorted = [...timelineTickets].sort((a, b) => {
                 const dateA = techDateValue(a.fin || a.inicio)?.getTime() || 0;
                 const dateB = techDateValue(b.fin || b.inicio)?.getTime() || 0;
                 return dateA - dateB;
@@ -564,6 +748,7 @@
             sorted.forEach((item, idx) => {
                 const itemDate = techDateValue(item.fin || item.inicio);
                 const timeStr = itemDate ? itemDate.toLocaleTimeString('es-PE', {hour:'2-digit', minute:'2-digit'}) : (item.fin || item.inicio || '--');
+                const isReassigned = techTicketCategory(item) === 'reasignado';
 
                 // Intervalo con el trabajo anterior
                 if (prevDate && itemDate) {
@@ -580,15 +765,15 @@
                 }
 
                 html += `
-                    <button type="button" class="tech-timeline-item" data-timeline-idx="${idx}" aria-pressed="false" onclick="showTechTimelineNote(${idx})" title="Clic para ver la nota del ticket ${escapeHtml(item.ticket)}">
+                    <button type="button" class="tech-timeline-item ${isReassigned ? 'is-reassigned' : ''}" data-timeline-idx="${idx}" aria-pressed="false" onclick="showTechTimelineNote(${idx})" title="Clic para ver la nota del ticket ${escapeHtml(item.ticket)}">
                         <div class="tech-timeline-item-time">
-                            <span>#${idx + 1}</span> <span>${escapeHtml(timeStr)}</span>
+                            <span>#${idx + 1}${isReassigned ? ' ↪' : ''}</span> <span>${escapeHtml(timeStr)}</span>
                         </div>
                         <div class="tech-timeline-item-ticket">
                             T: ${escapeHtml(item.ticket || '--')}
                         </div>
                         <div class="tech-timeline-item-loc">
-                            ${escapeHtml(item.sed || item.distrito || 'SED/Distrito')}
+                            ${escapeHtml(isReassigned ? 'Reasignado' : (item.sed || item.distrito || 'SED/Distrito'))}
                         </div>
                     </button>
                 `;
@@ -622,6 +807,7 @@
 
             const query = String(input ? input.value : '').trim().toLowerCase();
             let rows = currentActiveTechTickets.filter(item => {
+                if (currentTechDetailCategory !== 'all' && techTicketCategory(item) !== currentTechDetailCategory) return false;
                 if (!query) return true;
                 return Object.values(item).some(val => String(val || '').toLowerCase().includes(query));
             });
@@ -629,17 +815,23 @@
             if (count) count.innerText = rows.length;
 
             if (!rows.length) {
-                body.innerHTML = `<tr><td colspan="11" class="tech-empty-cell">${currentActiveTechTickets.length ? 'No hay tickets que coincidan con la búsqueda.' : 'No hay detalle de tickets en este registro.'}</td></tr>`;
+                body.innerHTML = `<tr><td colspan="11" class="tech-empty-cell">${currentActiveTechTickets.length ? 'No hay tickets que coincidan con el filtro actual.' : 'No hay detalle de tickets en este registro.'}</td></tr>`;
                 return;
             }
 
             body.innerHTML = rows.map((item, idx) => {
+                const cat = techTicketCategory(item);
                 const st = String(item.estado || '').toLowerCase();
-                const stateClass = st.includes('cerrad')
-                    ? 'tech-state-text--closed'
-                    : (st.includes('restaur') ? 'tech-state-text--restored' : 'tech-state-text--other');
+                const stateClass = cat === 'asignado'
+                    ? (item.en_ejecucion ? 'tech-state-text--inexec' : 'tech-state-text--assigned')
+                    : (cat === 'reasignado'
+                        ? 'tech-state-text--reassigned'
+                        : (st.includes('cerrad')
+                            ? 'tech-state-text--closed'
+                            : (st.includes('restaur') ? 'tech-state-text--restored' : 'tech-state-text--other')));
+                const rowExecClass = (cat === 'asignado' && item.en_ejecucion) ? ' class="tech-row--inexec"' : '';
                 return `
-                    <tr>
+                    <tr${rowExecClass}>
                         <td data-label="#" class="tech-cell-index">${idx + 1}</td>
                         <td data-label="Ticket" class="tech-cell-mono">
                             <div class="ticket-cell">
@@ -677,10 +869,23 @@
                 return result * (currentTechSortDir === 'asc' ? 1 : -1);
             });
             const realRecords = records.filter(row => !row.__isSynthetic);
-            const durations = realRecords.map(techSecondsSinceLast);
-            const alerts = durations.filter(seconds => seconds > 4 * 3600).length;
+            const durations = realRecords.filter(row => Number(row['Cantidad de trabajos']) > 0).map(techSecondsSinceLast);
+            const alerts = realRecords.filter(row => techRowActivityStatus(row).key === 'alert').length;
+            const totalClosed = records.reduce((sum,row) => sum + (Number(row['Cantidad de trabajos']) || 0), 0);
+            const totalAssigned = records.reduce((sum, row) => sum + techNumericCount(row, 'Asignados activos', 'asignado'), 0);
+            const totalExec = records.reduce((sum, row) => sum + techExecCount(row), 0);
+            const totalReassigned = records.reduce((sum, row) => sum + techNumericCount(row, 'Reasignados', 'reasignado'), 0);
+            const freeTechs = realRecords.filter(row => techRowActivityStatus(row).key === 'free').length;
             document.getElementById('techKpiActive').innerText = new Set(realRecords.map(row => row['Tecnico visible'])).size;
-            document.getElementById('techKpiJobs').innerText = records.reduce((sum,row) => sum + (Number(row['Cantidad de trabajos']) || 0), 0);
+            const kpiActiveSub = document.getElementById('techKpiActiveSub');
+            if (kpiActiveSub) kpiActiveSub.innerText = `${freeTechs} libre${freeTechs === 1 ? '' : 's'} sin cola`;
+            document.getElementById('techKpiJobs').innerText = totalClosed;
+            const kpiReassignedSub = document.getElementById('techKpiReassignedSub');
+            if (kpiReassignedSub) kpiReassignedSub.innerText = `${totalReassigned} reasignados`;
+            const kpiAssignedEl = document.getElementById('techKpiAssigned');
+            if (kpiAssignedEl) kpiAssignedEl.innerText = totalAssigned;
+            const kpiExecSub = document.getElementById('techKpiExecSub');
+            if (kpiExecSub) kpiExecSub.innerText = `${totalExec} en ejecución`;
             document.getElementById('techKpiAlerts').innerText = alerts;
             document.getElementById('techKpiAverage').innerText = durations.length ? techDurationLabel(durations.reduce((a,b)=>a+b,0)/durations.length) : '--';
             renderTechCharts(records);
@@ -688,15 +893,28 @@
             body.innerHTML = records.length ? records.map((row, idx) => {
                 const isSynthetic = Boolean(row.__isSynthetic);
                 const seconds = isSynthetic ? 0 : techSecondsSinceLast(row);
-                const activity = techActivityStatus(seconds);
+                const activity = techRowActivityStatus(row);
+                const paceMin = isSynthetic ? null : techPaceMinutes(row);
+                const activityTitle = paceMin !== null
+                    ? `Cierra c/${paceMin}m · último cierre hace ${techDurationLabel(seconds)}`
+                    : (row['Último trabajo'] ? `Último cierre hace ${techDurationLabel(seconds)}` : activity.label);
                 const first = techDateValue(row['Primer trabajo']); const last = techDateValue(row['Último trabajo']);
                 const hour = value => value ? value.toLocaleTimeString('es-PE',{hour:'2-digit',minute:'2-digit'}) : '--';
-                const sinceLastCell = isSynthetic ? '--' : techDurationLabel(seconds);
+                const sinceLastCell = (isSynthetic || !row['Último trabajo']) ? '--' : techDurationLabel(seconds);
+                const assignedCount = techNumericCount(row, 'Asignados activos', 'asignado');
+                const execCount = techExecCount(row);
+                const reassignedCount = techNumericCount(row, 'Reasignados', 'reasignado');
+                const assignedCell = assignedCount > 0
+                    ? `<span class="tech-count-pill tech-count-pill--assigned" title="${execCount ? execCount + ' en ejecución' : 'Asignados en cola'}">${assignedCount}${execCount > 0 ? ` <small>(${execCount})</small>` : ''}</span>`
+                    : (isSynthetic ? '--' : '<span class="tech-count-pill tech-count-pill--free">Libre</span>');
+                const reassignedCell = reassignedCount > 0
+                    ? `<span class="tech-count-pill tech-count-pill--reassigned">${reassignedCount}</span>`
+                    : (isSynthetic ? '--' : '0');
                 const activityBadge = isSynthetic
                     ? '<span class="tech-activity-status tech-activity-status--oms">Solo OMS</span>'
-                    : `<span class="tech-activity-status tech-activity-status--${activity.key}">${activity.label}</span>`;
-                return `<tr class="tech-row-clickable" onclick="if(!event.target.closest('button')) openTechDetailByIndex(${idx})" title="Ver cierres y cronología de ${escapeHtml(row['Tecnico visible'])}"><td data-label="Fecha" class="tech-cell-mono">${escapeHtml(row['día'])}</td><td data-label="Técnico"><button type="button" class="tech-name-trigger" onclick="event.stopPropagation(); openTechDetailByIndex(${idx})">${escapeHtml(row['Tecnico visible'])}</button></td><td data-label="Skill">${escapeHtml(row.Skill)}</td><td data-label="Empresa">${escapeHtml(row.Empresa)}</td><td data-label="Zona / SET">${escapeHtml(row['Zona / SET'])}</td><td data-label="Estado">${escapeHtml(row['Estado de orden'])}</td><td data-label="Primer cierre" class="tech-cell-mono">${hour(first)}</td><td data-label="Último cierre" class="tech-cell-mono">${hour(last)}</td><td data-label="Trabajos" class="tech-cell-num">${escapeHtml(row['Cantidad de trabajos'])}</td><td data-label="Desde último cierre" class="tech-cell-mono">${sinceLastCell}</td><td data-label="Estado de actividad">${activityBadge}</td></tr>`;
-            }).join('') : '<tr><td colspan="11" class="tech-empty-cell">No hay registros para el filtro actual.</td></tr>';
+                    : `<span class="tech-activity-status tech-activity-status--${activity.key}" title="${escapeHtml(activityTitle)}">${escapeHtml(activity.label)}</span>`;
+                return `<tr class="tech-row-clickable" onclick="if(!event.target.closest('button')) openTechDetailByIndex(${idx})" title="Ver cierres y cronología de ${escapeHtml(row['Tecnico visible'])}"><td data-label="Fecha" class="tech-cell-mono">${escapeHtml(row['día'])}</td><td data-label="Técnico"><button type="button" class="tech-name-trigger" onclick="event.stopPropagation(); openTechDetailByIndex(${idx})">${escapeHtml(row['Tecnico visible'])}</button></td><td data-label="Skill">${escapeHtml(row.Skill)}</td><td data-label="Empresa">${escapeHtml(row.Empresa)}</td><td data-label="Zona / SET">${escapeHtml(row['Zona / SET'])}</td><td data-label="Estado">${escapeHtml(row['Estado de orden'])}</td><td data-label="Primer cierre" class="tech-cell-mono">${hour(first)}</td><td data-label="Último cierre" class="tech-cell-mono">${hour(last)}</td><td data-label="Trabajos" class="tech-cell-num">${escapeHtml(row['Cantidad de trabajos'])}</td><td data-label="Asignados" class="tech-cell-num">${assignedCell}</td><td data-label="Reasignados" class="tech-cell-num">${reassignedCell}</td><td data-label="Desde último cierre" class="tech-cell-mono">${sinceLastCell}</td><td data-label="Estado de actividad">${activityBadge}</td></tr>`;
+            }).join('') : '<tr><td colspan="13" class="tech-empty-cell">No hay registros para el filtro actual.</td></tr>';
         }
 
         if (typeof window !== 'undefined') {

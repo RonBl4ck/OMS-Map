@@ -170,6 +170,30 @@ test('3. Technician with FSM ticket (Romario R.) + manual CIERRE_OMS (ROMARIO RA
     assert.equal(workloadNoCandidates[0].key, 'ROMARIO RAMIREZ');
     assert.equal(workloadNoCandidates[0].channel, 'fsm');
     assert.equal(workloadNoCandidates[0].total, 2);
+
+    const tecnicosRecords3 = [
+        {
+            'día': '2026-12-05',
+            Empresa: 'ALFACO',
+            'Tecnico visible': 'Romario Ram.',
+            'Cantidad de trabajos': 1,
+            Tickets_Detalle: JSON.stringify([{ ticket: 'TK-301' }])
+        }
+    ];
+    const cierreOmsRows3 = [
+        { Ticket: 'TK-302', Empresa: 'ALFACO', Estado: 'C. CAMPO', Tecnico: 'ROMARIO RAMIREZ', Fecha_Registro: '2026-12-05 11:00:00' }
+    ];
+    const workload3 = viewMod.computeContractorTechWorkload([], {
+        cierreOmsRows: cierreOmsRows3,
+        tecnicosRecords: tecnicosRecords3,
+        targetDate: '2026-12-05',
+        role: 'contractor',
+        assignedContractor: 'ALFACO'
+    });
+    assert.equal(workload3.length, 1);
+    assert.equal(workload3[0].key, 'ROMARIO RAMIREZ');
+    assert.equal(workload3[0].channel, 'fsm');
+    assert.equal(workload3[0].total, 2);
 });
 
 test('4. Company isolation: CIERRE_OMS and tecnicosRecords from another company are excluded for role: contractor', () => {

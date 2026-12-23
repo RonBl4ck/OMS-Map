@@ -1381,3 +1381,206 @@
     transform: none;
   }
 }
+
+/* --- ASIGNADOS ACTIVOS, REASIGNADOS Y FILTROS DE CATEGORÍA --- */
+.kpi-num,
+.tech-cell-num,
+.tech-count-pill,
+.tech-outcome-val {
+  font-variant-numeric: tabular-nums;
+}
+
+.kpi-sub {
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.tech-kpi-assigned .kpi-num {
+  color: var(--pluz-blue);
+}
+
+.tech-kpi-reassigned .kpi-num {
+  color: var(--plazo-warning);
+}
+
+.tech-chart-header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.tech-bar-group {
+  cursor: pointer;
+}
+
+.tech-bar-group:hover rect {
+  opacity: 0.86;
+}
+
+.tech-chart-metric-toggle {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+}
+
+.tech-metric-btn {
+  border: 0;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 8px;
+  border-radius: calc(var(--radius-sm) - 2px);
+  cursor: pointer;
+  transition: transform 150ms var(--ease-out),
+    background-color 150ms var(--ease-out),
+    color 150ms var(--ease-out);
+}
+
+.tech-metric-btn:active {
+  transform: scale(0.97);
+}
+
+.tech-metric-btn.is-active {
+  background: var(--pluz-dark);
+  color: #ffffff;
+}
+
+.tech-activity-grid--4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.tech-total-banner-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.tech-total-banner--assigned {
+  border-color: var(--pluz-blue);
+  background: var(--pluz-blue-subtle);
+}
+
+.tech-total-banner--assigned .tech-total-banner-num {
+  color: var(--pluz-blue);
+}
+
+.tech-outcome-card--reassigned {
+  border: 1px solid var(--plazo-warning);
+  background: var(--plazo-warning-subtle);
+}
+
+.tech-count-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.tech-count-pill--assigned {
+  background: var(--pluz-blue-subtle);
+  color: var(--pluz-blue);
+}
+
+.tech-count-pill--reassigned {
+  background: var(--plazo-warning-subtle);
+  color: var(--plazo-warning);
+}
+
+.tech-count-pill--free {
+  background: var(--surface-subtle);
+  color: var(--ink-muted);
+}
+
+.tech-activity-status--free {
+  background: var(--surface-subtle);
+  color: var(--ink-muted);
+}
+
+.tech-detail-category-filters {
+  display: inline-flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.tech-cat-pill {
+  border: 1px solid var(--border-strong);
+  background: var(--surface-card);
+  color: var(--ink-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  transition: transform 150ms var(--ease-out),
+    background-color 150ms var(--ease-out),
+    color 150ms var(--ease-out),
+    border-color 150ms var(--ease-out);
+}
+
+.tech-cat-pill:active {
+  transform: scale(0.97);
+}
+
+.tech-cat-pill.is-active {
+  background: var(--pluz-blue);
+  border-color: var(--pluz-blue);
+  color: #ffffff;
+}
+
+.tech-timeline-item.is-reassigned {
+  border-color: var(--plazo-warning);
+  border-style: dashed;
+}
+
+.tech-state-text--assigned {
+  color: var(--pluz-blue);
+  font-weight: 700;
+}
+
+.tech-state-text--inexec {
+  color: var(--pluz-green);
+  font-weight: 700;
+}
+
+.tech-state-text--reassigned {
+  color: var(--plazo-warning);
+  font-weight: 700;
+}
+
+.tech-row--inexec {
+  background: var(--plazo-ok-subtle);
+}
+
+@media (max-width: 768px) {
+  .tech-activity-grid--4,
+  .tech-total-banner-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tech-metric-btn,
+  .tech-cat-pill {
+    transition: background-color 120ms ease, color 120ms ease;
+    transform: none;
+  }
+
+  .tech-metric-btn:active,
+  .tech-cat-pill:active {
+    transform: none;
+  }
+}

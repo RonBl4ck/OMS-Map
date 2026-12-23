@@ -429,28 +429,31 @@
             }
             if (allInLarger) return true;
 
-            // Regla 4: soporte para iniciales abreviadas en cualquiera de los dos lados
-            // (ej. "Romario R." <-> "ROMARIO RAMIREZ" o "ROMARIO RAMIREZ LOPEZ")
+            // Regla 4: soporte para iniciales abreviadas (1-3 letras) en cualquiera de los dos lados
+            // (ej. "Romario R." o "Romario Ram." <-> "ROMARIO RAMIREZ" o "ROMARIO RAMIREZ LOPEZ")
             const matchesWithInitials = (shortArr, longArr) => {
                 const used = new Set();
+                const remaining = [];
                 let fullMatches = 0;
                 for (let i = 0; i < shortArr.length; i++) {
                     const tok = shortArr[i];
                     if (tok.length >= 2) {
                         const idx = longArr.findIndex((lt, li) => !used.has(li) && lt === tok);
-                        if (idx === -1) return false;
-                        used.add(idx);
-                        fullMatches += 1;
+                        if (idx !== -1) {
+                            used.add(idx);
+                            fullMatches += 1;
+                            continue;
+                        }
                     }
+                    remaining.push(tok);
                 }
                 if (fullMatches < 1) return false;
-                for (let i = 0; i < shortArr.length; i++) {
-                    const tok = shortArr[i];
-                    if (tok.length === 1) {
-                        const idx = longArr.findIndex((lt, li) => !used.has(li) && lt.startsWith(tok));
-                        if (idx === -1) return false;
-                        used.add(idx);
-                    }
+                for (let i = 0; i < remaining.length; i++) {
+                    const tok = remaining[i];
+                    if (tok.length < 1 || tok.length > 3) return false;
+                    const idx = longArr.findIndex((lt, li) => !used.has(li) && lt.startsWith(tok));
+                    if (idx === -1) return false;
+                    used.add(idx);
                 }
                 return true;
             };

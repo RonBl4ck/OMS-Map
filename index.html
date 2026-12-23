@@ -24,7 +24,7 @@
     <link rel="stylesheet" href="assets/css/00-foundation.css?v=29194fe5">
     <link rel="stylesheet" href="assets/css/10-map.css?v=134a78ac">
     <link rel="stylesheet" href="assets/css/20-dashboard.css?v=52179b73">
-    <link rel="stylesheet" href="assets/css/40-technicians.css?v=34f5ec1c">
+    <link rel="stylesheet" href="assets/css/40-technicians.css?v=51d69752">
     <link rel="stylesheet" href="assets/css/90-modern.css?v=67955345">
     <link rel="stylesheet" href="assets/css/30-responsive.css?v=04dab7d0">
 </head>
@@ -695,7 +695,7 @@
                 </button>
             </div>
         </div>
-        <div class="kpi-cards-grid"><div class="exec-kpi-card"><div class="kpi-lbl">Técnicos con actividad</div><div class="kpi-num" id="techKpiActive">0</div></div><div class="exec-kpi-card"><div class="kpi-lbl">Trabajos cerrados</div><div class="kpi-num" id="techKpiJobs">0</div></div><div class="exec-kpi-card"><div class="kpi-lbl">Prom. desde último trabajo</div><div class="kpi-num" id="techKpiAverage">--</div></div><div class="exec-kpi-card kpi-pending"><div class="kpi-lbl">Sin cierre &gt;4h</div><div class="kpi-num" id="techKpiAlerts">0</div></div></div>
+        <div class="kpi-cards-grid"><div class="exec-kpi-card"><div class="kpi-lbl">Técnicos con actividad</div><div class="kpi-num" id="techKpiActive">0</div><div class="kpi-sub" id="techKpiActiveSub">—</div></div><div class="exec-kpi-card"><div class="kpi-lbl">Gestión del día</div><div class="kpi-num" id="techKpiJobs">0</div><div class="kpi-sub" id="techKpiReassignedSub">0 reasignados</div></div><div class="exec-kpi-card tech-kpi-assigned"><div class="kpi-lbl">Cola asignada</div><div class="kpi-num" id="techKpiAssigned">0</div><div class="kpi-sub" id="techKpiExecSub">0 en ejecución</div></div><div class="exec-kpi-card kpi-pending"><div class="kpi-lbl">Requieren acción</div><div class="kpi-num" id="techKpiAlerts">0</div><div class="kpi-sub">Prom. sin cierre: <span id="techKpiAverage">--</span></div></div></div>
         <div class="table-section-card tech-table-card">
             <div class="tech-table-card-header"><div><h3 class="tech-section-title">Cierres diarios</h3><p id="techStatus" class="tech-status-text"></p></div><div class="tech-global-search"><input id="inputFilterTecnicos" placeholder="Buscar Ticket, ODM, técnico o empresa" class="tech-control" autocomplete="off" aria-label="Buscar en seguimiento técnico" aria-controls="techGlobalSearchResults"><div id="techGlobalSearchResults" class="tech-global-search-results" role="listbox"></div></div></div>
             <div id="techFilters" class="tech-filters-grid">
@@ -709,7 +709,7 @@
                 <button id="btnResetTechFilters" class="btn-action-sm btn-reset" type="button">Limpiar filtros</button>
             </div>
             <div id="techCharts" class="tech-charts-grid" aria-live="polite"></div>
-            <div class="tech-table-scroll" tabindex="0" role="region" aria-label="Tabla de rendimiento de técnicos"><table class="tech-table"><thead><tr class="tech-table-head-row"><th data-tech-sort="dia" data-label="Fecha" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('dia')" title="Ordenar por Fecha">Fecha <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th><th data-tech-sort="tecnico" data-label="Técnico" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('tecnico')" title="Ordenar por Técnico">Técnico <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th><th data-tech-sort="skill" data-label="Skill" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('skill')" title="Ordenar por Skill">Skill <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th><th data-tech-sort="empresa" data-label="Empresa" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('empresa')" title="Ordenar por Empresa">Empresa <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th><th data-tech-sort="zona" data-label="Zona / SET" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('zona')" title="Ordenar por Zona / SET">Zona / SET <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th><th data-tech-sort="estado" data-label="Estado" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('estado')" title="Ordenar por Estado">Estado <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th><th data-tech-sort="primer" data-label="Primer cierre" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('primer')" title="Ordenar por primer cierre">Primer cierre <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th><th data-tech-sort="ultimo" data-label="Último cierre" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('ultimo')" title="Ordenar por último cierre">Último cierre <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th><th data-tech-sort="trabajos" data-label="Trabajos" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('trabajos')" title="Ordenar por Trabajos">Trabajos <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th><th data-tech-sort="tiempo" data-label="Tiempo desde último" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('tiempo')" title="Ordenar por Tiempo desde último">Tiempo desde último <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th><th data-tech-sort="alerta" data-label="Alerta" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('alerta')" title="Ordenar por Alerta">Alerta <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th></tr></thead><tbody id="tecnicosTableBody"><tr><td colspan="11" class="tech-empty-cell">Cargando registros de técnicos...</td></tr></tbody></table></div>
+            <div class="tech-table-scroll" tabindex="0" role="region" aria-label="Tabla de rendimiento de técnicos"><table class="tech-table"><thead><tr class="tech-table-head-row"><th data-tech-sort="dia" data-label="Fecha" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('dia')" title="Ordenar por Fecha">Fecha <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th><th data-tech-sort="tecnico" data-label="Técnico" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('tecnico')" title="Ordenar por Técnico">Técnico <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th><th data-tech-sort="skill" data-label="Skill" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('skill')" title="Ordenar por Skill">Skill <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th><th data-tech-sort="empresa" data-label="Empresa" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('empresa')" title="Ordenar por Empresa">Empresa <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th><th data-tech-sort="zona" data-label="Zona / SET" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('zona')" title="Ordenar por Zona / SET">Zona / SET <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th><th data-tech-sort="estado" data-label="Estado" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('estado')" title="Ordenar por Estado">Estado <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th><th data-tech-sort="primer" data-label="Primer cierre" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('primer')" title="Ordenar por primer cierre">Primer cierre <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th><th data-tech-sort="ultimo" data-label="Último cierre" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('ultimo')" title="Ordenar por último cierre">Último cierre <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th><th data-tech-sort="trabajos" data-label="Trabajos" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('trabajos')" title="Ordenar por Trabajos">Trabajos <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th><th data-tech-sort="asignados" data-label="Asignados" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('asignados')" title="Ordenar por Asignados activos">Asignados <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th><th data-tech-sort="reasignados" data-label="Reasignados" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('reasignados')" title="Ordenar por Reasignados">Reasignados <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th><th data-tech-sort="tiempo" data-label="Tiempo desde último" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('tiempo')" title="Ordenar por Tiempo desde último">Tiempo desde último <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th><th data-tech-sort="alerta" data-label="Alerta" aria-sort="none"><button type="button" class="tech-sort-btn" onclick="sortTecnicosTable('alerta')" title="Ordenar por Alerta">Alerta <span class="tech-sort-indicator" aria-hidden="true">↕</span></button></th></tr></thead><tbody id="tecnicosTableBody"><tr><td colspan="13" class="tech-empty-cell">Cargando registros de técnicos...</td></tr></tbody></table></div>
         </div>
     </div>
 
@@ -778,6 +778,12 @@
                             <button id="btnExportTechTickets" class="btn-action-sm tech-btn-export-sm" type="button">
                                 📥 Exportar Excel
                             </button>
+                        </div>
+                        <div class="tech-detail-category-filters" id="techDetailCategoryFilters" role="tablist" aria-label="Filtrar tickets por categoría">
+                            <button type="button" class="tech-cat-pill is-active" data-cat="all" onclick="setTechDetailCategory('all')">Todos (<span id="techCatCountAll">0</span>)</button>
+                            <button type="button" class="tech-cat-pill" data-cat="cierre" onclick="setTechDetailCategory('cierre')">Cierres (<span id="techCatCountCierre">0</span>)</button>
+                            <button type="button" class="tech-cat-pill" data-cat="asignado" onclick="setTechDetailCategory('asignado')">Asignados (<span id="techCatCountAsignado">0</span>)</button>
+                            <button type="button" class="tech-cat-pill" data-cat="reasignado" onclick="setTechDetailCategory('reasignado')">Reasignados (<span id="techCatCountReasignado">0</span>)</button>
                         </div>
                         <input type="text" id="inputFilterTechDetail" placeholder="🔍 Buscar ticket, ODM, SED, distrito..." class="tech-control tech-detail-search-input" aria-label="Filtrar tickets del técnico">
                     </div>
@@ -1779,24 +1785,24 @@
     <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 
     <!-- Paquete unificado de Estado, Utilidades, Componentes y Servicios Modulares (1 petición en lugar de 13) -->
-    <script src="assets/js/00-modules.bundle.js?v=960cb418"></script>
+    <script src="assets/js/00-modules.bundle.js?v=eb34dc4d"></script>
 
-    <script src="assets/js/00-core.js?v=296b88a9"></script>
+    <script src="assets/js/00-core.js?v=e924cb7f"></script>
     <script src="assets/js/sed-geometry.js?v=3bed3b46"></script>
-    <script src="assets/js/10-map.js?v=f2610834"></script>
+    <script src="assets/js/10-map.js?v=ffbbbfed"></script>
     <script src="assets/js/components/pluz24hMatrix.js?v=ad79a6d9"></script>
     <script src="assets/js/components/areaPolygonsPanel.js?v=4c9cf06a"></script>
-    <script src="assets/js/20-dashboard.js?v=b1b8cce1"></script>
+    <script src="assets/js/20-dashboard.js?v=41d9a6f5"></script>
     <script src="assets/js/22-seguimiento-dia.js?v=80c1d442"></script>
     <script src="assets/js/23-creacion-ordenes.js?v=47258cd7"></script>
     <script src="assets/js/25-contractor-report.js?v=e0f7c35d"></script>
     <script src="assets/js/30-llamadas.js?v=4ee3d2ac"></script>
     <script src="assets/js/35-critical-panel.js?v=5dcc7473"></script>
-    <script src="assets/js/40-tecnicos.js?v=08577d57"></script>
+    <script src="assets/js/40-tecnicos.js?v=e81fb122"></script>
     <script src="assets/js/services/cerradosService.js?v=5af52dff"></script>
     <script src="assets/js/42-seguimiento-cerrados.js?v=111056f7"></script>
     <script src="assets/js/45-historial-pluz.js?v=0174e6f1"></script>
-    <script src="assets/js/46-contratista-view.js?v=83919d72"></script>
+    <script src="assets/js/46-contratista-view.js?v=ed302c50"></script>
     <script src="assets/js/50-navigation.js?v=3ce96c7d"></script>
     <script src="assets/js/60-auth.js?v=191c0248"></script>
     <script src="assets/js/70-admin.js?v=79ad589e"></script>
