@@ -2250,6 +2250,26 @@
         const downloadExecutedBase = async () => {
                 let downloaded = false;
 
+                const enrichForExport = async (filteredData, assignedContractor) => {
+                    const contractorUpper = String(assignedContractor || '*').trim().toUpperCase();
+                    let cierreOmsRecords = [];
+                    if (contractorUpper === '*' || contractorUpper === 'ALFACO') {
+                        const existing = Array.isArray(window.contractorCierreOmsRecords) ? window.contractorCierreOmsRecords : [];
+                        if (existing.length > 0) {
+                            cierreOmsRecords = existing;
+                        } else if (typeof loadContractorClosureHistory === 'function') {
+                            try {
+                                await loadContractorClosureHistory();
+                            } catch (_) {}
+                            cierreOmsRecords = Array.isArray(window.contractorCierreOmsRecords) ? window.contractorCierreOmsRecords : [];
+                        }
+                    }
+                    if (typeof DashboardManager !== 'undefined' && typeof DashboardManager.buildEnrichedExecutedExportRows === 'function') {
+                        return DashboardManager.buildEnrichedExecutedExportRows(filteredData, cierreOmsRecords);
+                    }
+                    return filteredData;
+                };
+
                 if (Array.isArray(window.ejecutadosRecords) && window.ejecutadosRecords.length > 0) {
                     const assignedContractor = sessionStorage.getItem("oms_assigned_contractor") || "*";
                     const filteredData = filterRecordsForAssignedContractor(window.ejecutadosRecords, assignedContractor);
@@ -2257,7 +2277,8 @@
                         alert('⚠️ No hay registros ejecutados para tu empresa en este período.');
                         return;
                     }
-                    downloadExcel(filteredData, 'base_ejecutados');
+                    const exportRows = await enrichForExport(filteredData, assignedContractor);
+                    downloadExcel(exportRows, 'base_ejecutados');
                     return;
                 }
 
@@ -2285,7 +2306,8 @@
                                             alert('⚠️ No hay registros ejecutados para tu empresa en este período.');
                                             return;
                                         }
-                                        downloadExcel(filteredData, 'base_ejecutados');
+                                        const exportRows = await enrichForExport(filteredData, assignedContractor);
+                                        downloadExcel(exportRows, 'base_ejecutados');
                                         downloaded = true;
                                     }
                                 }

@@ -19708,6 +19708,129 @@
         downloadExcel(buildCleanPendingExportRows(raw), 'base_pendientes');
     };
 
+    const MISSING_TECH_TOKENS = new Set(['', 'sin asignar', 'nan', 'none', 'null', 'n/a', '-', '--']);
+
+    function normalizeExecutedTicketKey(val) {
+        return String(val == null ? '' : val).trim().replace(/\.0$/, '');
+    }
+
+    function isMissingExecutedTech(val) {
+        if (val === null || val === undefined) return true;
+        return MISSING_TECH_TOKENS.has(String(val).trim().toLowerCase());
+    }
+
+    function pickExecutedField(obj, keys) {
+        if (!obj || typeof obj !== 'object') return '';
+        for (const key of keys) {
+            if (Object.prototype.hasOwnProperty.call(obj, key) && obj[key] !== null && obj[key] !== undefined) {
+                return obj[key];
+            }
+        }
+        return '';
+    }
+
+    /**
+     * Enriquece (sin mutar los registros originales ni normalizar nombres) el campo Tecnico
+     * de filas ALFACO faltantes usando CIERRE_OMS únicamente para la descarga de base_ejecutados,
+     * agregando la columna Fuente_Tecnico inmediatamente después de Tecnico.
+     */
+    function buildEnrichedExecutedExportRows(rows, cierreOmsRecords = []) {
+        if (!Array.isArray(rows)) return [];
+
+        const cierreOmsByTicket = new Map();
+        if (Array.isArray(cierreOmsRecords)) {
+            for (const rec of cierreOmsRecords) {
+                if (!rec || typeof rec !== 'object') continue;
+                const recEmpresa = String(pickExecutedField(rec, ['Empresa', 'empresa', 'EMPRESA'])).trim().toUpperCase();
+                if (recEmpresa !== 'ALFACO') continue;
+                const tk = normalizeExecutedTicketKey(pickExecutedField(rec, ['Ticket', 'ticket', 'TICKET']));
+                if (!tk) continue;
+                const rawRecTech = pickExecutedField(rec, ['Tecnico', 'Técnico', 'tecnico', 'TECNICO']);
+                if (isMissingExecutedTech(rawRecTech)) continue;
+                // Sin normalización: conservar el texto literal tal como viene en CIERRE_OMS.
+                cierreOmsByTicket.set(tk, String(rawRecTech).trim());
+            }
+        }
+
+        const techKeys = ['Tecnico', 'Técnico', 'tecnico', 'TECNICO'];
+
+        return rows.map((row) => {
+            if (!row || typeof row !== 'object') return row;
+
+            const existingKeys = Object.keys(row);
+            let techKey = techKeys.find((k) => Object.prototype.hasOwnProperty.call(row, k));
+            if (!techKey) techKey = 'Tecnico';
+
+            const rawTech = row[techKey];
+            const empresaUpper = String(pickExecutedField(row, ['Empresa', 'empresa', 'EMPRESA'])).trim().toUpperCase();
+            const tkKey = normalizeExecutedTicketKey(pickExecutedField(row, ['Ticket', 'ticket', 'TICKET']));
+
+            let finalTech = rawTech;
+            let fuenteTecnico = 'Sin asignar';
+
+            if (!isMissingExecutedTech(rawTech)) {
+                finalTech = rawTech;
+                fuenteTecnico = 'FSM';
+            } else if (empresaUpper === 'ALFACO' && tkKey && cierreOmsByTicket.has(tkKey)) {
+                finalTech = cierreOmsByTicket.get(tkKey);
+                fuenteTecnico = 'CIERRE_OMS';
+            }
+
+            const cloned = {};
+            let insertedSource = false;
+            for (const k of existingKeys) {
+                if (k === techKey) {
+                    cloned[k] = finalTech;
+                    cloned['Fuente_Tecnico'] = fuenteTecnico;
+                    insertedSource = true;
+                } else if (k === 'Fuente_Tecnico') {
+                    continue;
+                } else {
+                    cloned[k] = row[k];
+                }
+            }
+            if (!insertedSource) {
+                cloned[techKey] = finalTech;
+                cloned['Fuente_Tecnico'] = fuenteTecnico;
+            }
+            return cloned;
+        });
+    }
+
+    async function ensureCierreOmsRecordsForExport(assignedContractor) {
+        const contractorUpper = String(assignedContractor || '*').trim().toUpperCase();
+        if (contractorUpper !== '*' && contractorUpper !== 'ALFACO') {
+            return [];
+        }
+
+        const readExisting = () => {
+            if (typeof window !== 'undefined' && Array.isArray(window.contractorCierreOmsRecords)) {
+                return window.contractorCierreOmsRecords;
+            }
+            if (typeof globalThis !== 'undefined' && Array.isArray(globalThis.contractorCierreOmsRecords)) {
+                return globalThis.contractorCierreOmsRecords;
+            }
+            return [];
+        };
+
+        const existing = readExisting();
+        if (existing.length > 0) return existing;
+
+        const loaderFn = (typeof loadContractorClosureHistory === 'function')
+            ? loadContractorClosureHistory
+            : ((typeof window !== 'undefined' && typeof window.loadContractorClosureHistory === 'function')
+                ? window.loadContractorClosureHistory
+                : null);
+
+        if (loaderFn) {
+            try {
+                await loaderFn();
+            } catch (_) {}
+        }
+
+        return readExisting();
+    }
+
     /**
      * Exporta la base de tickets ejecutados reutilizando datos en memoria
      */
@@ -19724,7 +19847,9 @@
                 if (typeof alert === 'function') alert('⚠️ No hay registros ejecutados para tu empresa en este período.');
                 return;
             }
-            downloadExcel(filteredData, 'base_ejecutados');
+            const cierreOmsRecords = await ensureCierreOmsRecordsForExport(assignedContractor);
+            const exportRows = buildEnrichedExecutedExportRows(filteredData, cierreOmsRecords);
+            downloadExcel(exportRows, 'base_ejecutados');
             return;
         }
 
@@ -19754,7 +19879,9 @@
                                     if (typeof alert === 'function') alert('⚠️ No hay registros ejecutados para tu empresa en este período.');
                                     return;
                                 }
-                                downloadExcel(filteredData, 'base_ejecutados');
+                                const cierreOmsRecords = await ensureCierreOmsRecordsForExport(assignedContractor);
+                                const exportRows = buildEnrichedExecutedExportRows(filteredData, cierreOmsRecords);
+                                downloadExcel(exportRows, 'base_ejecutados');
                                 downloaded = true;
                             }
                         }
@@ -19898,6 +20025,7 @@
         ensureXlsxLoaded,
         downloadExcel,
         buildCleanPendingExportRows,
+        buildEnrichedExecutedExportRows,
         downloadPendingBase,
         downloadExecutedBase,
         exportFilteredTdOmsTable
