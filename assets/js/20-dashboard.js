@@ -2251,20 +2251,25 @@
                 let downloaded = false;
 
                 const enrichForExport = async (filteredData, assignedContractor) => {
-                    const contractorUpper = String(assignedContractor || '*').trim().toUpperCase();
-                    let cierreOmsRecords = [];
-                    if (contractorUpper === '*' || contractorUpper === 'ALFACO') {
-                        const existing = Array.isArray(window.contractorCierreOmsRecords) ? window.contractorCierreOmsRecords : [];
-                        if (existing.length > 0) {
-                            cierreOmsRecords = existing;
-                        } else if (typeof loadContractorClosureHistory === 'function') {
-                            try {
-                                await loadContractorClosureHistory();
-                            } catch (_) {}
-                            cierreOmsRecords = Array.isArray(window.contractorCierreOmsRecords) ? window.contractorCierreOmsRecords : [];
-                        }
-                    }
                     if (typeof DashboardManager !== 'undefined' && typeof DashboardManager.buildEnrichedExecutedExportRows === 'function') {
+                        let cierreOmsRecords = [];
+                        if (typeof DashboardManager.ensureCierreOmsRecordsForExport === 'function') {
+                            cierreOmsRecords = await DashboardManager.ensureCierreOmsRecordsForExport(assignedContractor);
+                        } else {
+                            const contractorUpper = String(assignedContractor || '*').trim().toUpperCase();
+                            const isEligible = contractorUpper === '*' || contractorUpper.split(',').some(c => c.trim() === 'ALFACO');
+                            if (isEligible) {
+                                const existing = Array.isArray(window.contractorCierreOmsRecords) ? window.contractorCierreOmsRecords : [];
+                                if (existing.length > 0) {
+                                    cierreOmsRecords = existing;
+                                } else if (typeof loadContractorClosureHistory === 'function') {
+                                    try {
+                                        await loadContractorClosureHistory();
+                                    } catch (_) {}
+                                    cierreOmsRecords = Array.isArray(window.contractorCierreOmsRecords) ? window.contractorCierreOmsRecords : [];
+                                }
+                            }
+                        }
                         return DashboardManager.buildEnrichedExecutedExportRows(filteredData, cierreOmsRecords);
                     }
                     return filteredData;

@@ -901,7 +901,7 @@ async function loadData(options = {}) {
         // 1. Revisar si config-data está en caché (TTL 60 min), evitando invocar Serverless si es reciente
         const assignedContractorUpper = String((typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('oms_assigned_contractor') : '') || '').trim().toUpperCase();
         let cfg = getSessionCache('oms_config_data_' + userRole, CONFIG_DATA_CACHE_TTL_MS);
-        if (cfg && (cfg.contractor_supervision_active === undefined || (cfg.contractor_supervision_active && cfg.sheets_url_contractor_supervisor === undefined))) {
+        if (cfg && (cfg.contractor_supervision_active === undefined || (cfg.contractor_supervision_active && (cfg.sheets_url_contractor_supervisor === undefined || cfg.sheets_url_cierre_oms === undefined)))) {
             cfg = null;
         }
         if (!isAdmin && !isOca && cfg && assignedContractorUpper && assignedContractorUpper !== '*') {
@@ -958,8 +958,8 @@ async function loadData(options = {}) {
             CONTRACTOR_SUPERVISION_ACTIVE = Boolean(cfg.contractor_supervision_active);
             CONTRACTOR_SUPERVISION_ENABLED = Array.isArray(cfg.contractor_supervision_enabled) ? cfg.contractor_supervision_enabled : [];
             GOOGLE_SHEET_CONTRACTOR_SUPERVISOR_URL = (CONTRACTOR_SUPERVISION_ACTIVE && cfg.sheets_url_contractor_supervisor) ? String(cfg.sheets_url_contractor_supervisor).trim() : "";
-            const cierreOmsUrl = (isAdmin && cfg.sheets_url_cierre_oms) ? String(cfg.sheets_url_cierre_oms).trim() : "";
-            const contractorClosedUrl = (isAdmin && cfg.sheets_url_contractor_closed) ? String(cfg.sheets_url_contractor_closed).trim() : "";
+            const cierreOmsUrl = (CONTRACTOR_SUPERVISION_ACTIVE && cfg.sheets_url_cierre_oms) ? String(cfg.sheets_url_cierre_oms).trim() : "";
+            const contractorClosedUrl = (CONTRACTOR_SUPERVISION_ACTIVE && cfg.sheets_url_contractor_closed) ? String(cfg.sheets_url_contractor_closed).trim() : "";
             if (typeof window !== 'undefined') {
                 window.CONTRACTOR_SUPERVISION_ACTIVE = CONTRACTOR_SUPERVISION_ACTIVE;
                 window.CONTRACTOR_SUPERVISION_ENABLED = CONTRACTOR_SUPERVISION_ENABLED;

@@ -813,7 +813,8 @@
 
     async function ensureCierreOmsRecordsForExport(assignedContractor) {
         const contractorUpper = String(assignedContractor || '*').trim().toUpperCase();
-        if (contractorUpper !== '*' && contractorUpper !== 'ALFACO') {
+        const isEligible = contractorUpper === '*' || contractorUpper.split(',').some((c) => c.trim() === 'ALFACO');
+        if (!isEligible) {
             return [];
         }
 
@@ -829,6 +830,39 @@
 
         const existing = readExisting();
         if (existing.length > 0) return existing;
+
+        const directUrl = (typeof window !== 'undefined' && window.GOOGLE_SHEET_CIERRE_OMS_URL)
+            ? String(window.GOOGLE_SHEET_CIERRE_OMS_URL).trim()
+            : ((typeof globalThis !== 'undefined' && globalThis.GOOGLE_SHEET_CIERRE_OMS_URL)
+                ? String(globalThis.GOOGLE_SHEET_CIERRE_OMS_URL).trim()
+                : '');
+
+        if (
+            directUrl &&
+            directUrl.includes('gviz/tq') &&
+            !directUrl.includes('/pub') &&
+            typeof fetch === 'function' &&
+            typeof Papa !== 'undefined' &&
+            typeof Papa.parse === 'function'
+        ) {
+            try {
+                let queryUrl = directUrl;
+                if (!/[?&]tq=/.test(queryUrl)) {
+                    queryUrl += (queryUrl.includes('?') ? '&' : '?') + 'tq=select%20B%2CD%2CF';
+                }
+                queryUrl += (queryUrl.includes('?') ? '&' : '?') + '_nocache=' + Date.now();
+                const res = await fetch(queryUrl, { method: 'GET' });
+                if (res && res.ok) {
+                    const text = await res.text();
+                    if (text && text.trim().length > 0 && !text.includes('<!DOCTYPE html>')) {
+                        const parsed = Papa.parse(text, { header: true, skipEmptyLines: true });
+                        if (parsed && Array.isArray(parsed.data) && parsed.data.length > 0) {
+                            return parsed.data;
+                        }
+                    }
+                }
+            } catch (_) {}
+        }
 
         const loaderFn = (typeof loadContractorClosureHistory === 'function')
             ? loadContractorClosureHistory
@@ -1040,6 +1074,7 @@
         downloadExcel,
         buildCleanPendingExportRows,
         buildEnrichedExecutedExportRows,
+        ensureCierreOmsRecordsForExport,
         downloadPendingBase,
         downloadExecutedBase,
         exportFilteredTdOmsTable

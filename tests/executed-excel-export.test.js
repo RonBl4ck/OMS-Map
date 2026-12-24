@@ -129,3 +129,48 @@ test('buildEnrichedExecutedExportRows: NO muta el arreglo ni los objetos origina
     assert.equal(result[0].Tecnico, 'PUYO SAMNY');
     assert.equal(result[0].Fuente_Tecnico, 'CIERRE_OMS');
 });
+
+test('ensureCierreOmsRecordsForExport: consulta gviz directo con select B,D,F, soporta lista separada por comas y omite COBRA', async () => {
+    const prevFetch = globalThis.fetch;
+    const prevPapa = globalThis.Papa;
+    const prevUrl = globalThis.GOOGLE_SHEET_CIERRE_OMS_URL;
+    const prevRecords = globalThis.contractorCierreOmsRecords;
+
+    const requestedUrls = [];
+    globalThis.contractorCierreOmsRecords = [];
+    globalThis.GOOGLE_SHEET_CIERRE_OMS_URL = 'https://docs.google.com/spreadsheets/d/1TEST/gviz/tq?tqx=out:csv&sheet=CIERRE_OMS';
+    globalThis.fetch = async (url) => {
+        requestedUrls.push(String(url));
+        return {
+            ok: true,
+            text: async () => '"Ticket","Empresa","Tecnico"\n"2600286350","ALFACO","PUYO SAMNY"'
+        };
+    };
+    globalThis.Papa = {
+        parse: (text) => ({
+            data: text.includes('PUYO SAMNY')
+                ? [{ Ticket: '2600286350', Empresa: 'ALFACO', Tecnico: 'PUYO SAMNY' }]
+                : []
+        })
+    };
+
+    try {
+        // Contratista no elegible (COBRA): no hace fetch
+        const cobraRows = await DashboardManager.ensureCierreOmsRecordsForExport('COBRA');
+        assert.deepEqual(cobraRows, []);
+        assert.equal(requestedUrls.length, 0);
+
+        // Contratista multi-empresa incluyendo ALFACO: usa gviz directo con select B,D,F
+        const alfacoRows = await DashboardManager.ensureCierreOmsRecordsForExport('COBRA, ALFACO');
+        assert.equal(requestedUrls.length, 1);
+        assert.match(requestedUrls[0], /tq=select%20B%2CD%2CF/);
+        assert.equal(alfacoRows.length, 1);
+        assert.equal(alfacoRows[0].Tecnico, 'PUYO SAMNY');
+        assert.deepEqual(globalThis.contractorCierreOmsRecords, []);
+    } finally {
+        globalThis.fetch = prevFetch;
+        globalThis.Papa = prevPapa;
+        globalThis.GOOGLE_SHEET_CIERRE_OMS_URL = prevUrl;
+        globalThis.contractorCierreOmsRecords = prevRecords;
+    }
+});
